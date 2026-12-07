@@ -121,7 +121,8 @@ cmd_run() {
 
   is_running && die "an agent display is already running (pid $(cat "$PID_FILE")); stop it first"
 
-  local app="$APP_DIR/$build/Sumi"
+  # AGENT_DISPLAY_APP runs another binary in the session, e.g. the Qt host (sumi-qt/build/SumiQt)
+  local app="${AGENT_DISPLAY_APP:-$APP_DIR/$build/Sumi}"
   [[ -x "$app" ]] || die "no binary at $app - build it first"
   need cage "install with: sudo pacman -S cage"
 
@@ -305,7 +306,7 @@ cmd_stop() {
   # name: the user may have their own Sumi open, and a name match killed it.
   local app_pid
   app_pid="$(cat "$APP_PID_FILE" 2>/dev/null || true)"
-  if [[ -n "$app_pid" ]] && [[ "$(ps -o comm= -p "$app_pid" 2>/dev/null)" =~ ^(Sumi|Write)$ ]]; then
+  if [[ -n "$app_pid" ]] && [[ "$(ps -o comm= -p "$app_pid" 2>/dev/null)" =~ ^(Sumi|SumiQt|Write)$ ]]; then
     kill "$app_pid" 2>/dev/null || true
     sleep 0.3
     kill -9 "$app_pid" 2>/dev/null || true

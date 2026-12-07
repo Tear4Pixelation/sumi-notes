@@ -5,6 +5,9 @@
 #include "ugui/svggui.h"
 #include "scribbleapp.h"
 #include "scribbleview.h"
+#if SUMI_QT_HOST
+#include "scribblearea.h"
+#endif
 #include "canvaslayer.h"
 #include "scribbleconfig.h"
 #include "sumiwindowicon.h"
@@ -527,6 +530,17 @@ void PLATFORM_setImeText(const char* text, int selStart, int selEnd) {}
 void Application::setupUIScale(float horzdpi)
 {
   float pxRatio = 1.0f;
+#if SUMI_QT_HOST
+  // no SDL window: Qt reports the ratio, and the scale is iOS's (150 units per inch at 1x)
+  pxRatio = hostPxRatio;
+  horzdpi = horzdpi > 0 && horzdpi < 700 ? horzdpi : pxRatio * 150;
+  gui->paintScale = std::max(90, int(horzdpi + 0.5f))/150.0;
+  gui->inputScale = pxRatio/gui->paintScale;
+  ScribbleView::unitsPerPx = 1/gui->paintScale;
+  SvgLength::defaultDpi = 150;
+  painter->setAtlasTextThreshold(24 * gui->paintScale);
+  return;
+#endif
   int winWidth, winHeight;
   SDL_GetWindowSize(sdlWindow, &winWidth, &winHeight);
   int fbWidth = winWidth, fbHeight = winHeight;
@@ -864,6 +878,174 @@ int SDL_main(int argc, char* argv[])
   return 0;
 }
 
+#if SUMI_QT_HOST
+// Qt Quick host (sumi-qt/, docs/agent/qt-spike.md).  The same start-up as SDL_main() minus everything
+//  window related: Qt has created the window and made its GL context current, so only nanovg is set up on
+//  it.  SDL runs for its event queue and timers alone - SvgGui's timers and the core's background threads
+//  post SDL events, which the host drains (qthost.cpp, pumpEvents()).
+float Application::hostPxRatio = 1;
+int Application::hostScreenWidth = 0;
+int Application::hostScreenHeight = 0;
+static Painter* hostBoundsPainter = NULL;
+static SvgPainter* hostBoundsCalc = NULL;
+
+bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(const char*), float pxRatio,
+    int screenWidth, int screenHeight)
+{
+  runApplication = true;
+  hostPxRatio = pxRatio > 0 ? pxRatio : 1;
+  // the first-run page size is made from the screen (ScribbleApp::getScreenPageDims)
+  hostScreenWidth = screenWidth;
+  hostScreenHeight = screenHeight;
+  unet_init();
+  SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER);
+  const char* sdlBasePath = SDL_GetBasePath();
+  appDir = sdlBasePath ? sdlBasePath : "";
+  SDL_free((void*)sdlBasePath);
+
+  ScribbleApp* scribbleApp = new ScribbleApp(argc, argv);
+  ScribbleApp::app = scribbleApp;
+
+  // the window's framebuffer is Qt's and is not sRGB, so nanovg must not assume one
+  int nvgFlags = NVG_AUTOW_DEFAULT | NVG_NO_FONTSTASH;
+  nvglFBFlags = 0;
+  if(!gladLoadGLLoader((GLADloadproc)glGetProcAddress)) {
+    PLATFORM_LOG("gladLoadGLLoader failed\n");
+    return false;
+  }
+  int cfgFlags = ScribbleApp::cfg->Int("nvgGlFlags", 0);
+#if !USE_NANOVG_VTEX
+  if(!cfgFlags) cfgFlags |= NVGL_NO_FB_FETCH;
+#endif
+  NVGcontext* nvgContext = nvglCreate(nvgFlags | cfgFlags | (SCRIBBLE_DEBUG ? NVGL_DEBUG : 0));
+  if(!nvgContext) {
+    PLATFORM_LOG("nvglCreate failed\n");
+    return false;
+  }
+#if !USE_NANOVG_VTEX
+  NVGparams* params = nvgInternalParams(nvgContext);
+  nvglRenderFillClipped = params->renderFill;
+  params->renderFill = nvglRenderFillWinding;
+#endif
+  glRender = true;
+  sdlWindow = NULL;
+
+  Painter::initFontStash(FONS_DELAY_LOAD | FONS_SUMMED);
+  nvgSetFontStash(nvgContext, Painter::fontStash);
+  painter = new Painter(nvgContext);
+  Painter::cachingPainter = painter;
+  // the canvas is drawn into this and blitted to Qt's framebuffer, as layoutAndDrawGL() does to SDL's
+  nvglFB = nvgluCreateFramebuffer(nvgContext, 0, 0, NVGLU_NO_NVG_IMAGE | nvglFBFlags);
+
+  hostBoundsPainter = new Painter(Painter::PAINT_NULL);
+  hostBoundsCalc = new SvgPainter(hostBoundsPainter);
+  SvgDocument::sharedBoundsCalc = hostBoundsCalc;
+
+  setupResources();
+  const char* cfgLocale = ScribbleApp::cfg->String("locale", "");
+  scribbleApp->hasI18n = setupI18n(cfgLocale[0] ? cfgLocale : getLocale());
+  SvgGui::headless = true;
+  gui = new SvgGui();
+  gui->setWindowStylesheet(std::unique_ptr<SvgCssStylesheet>(createStylesheet()));
+  Dim dpi = ScribbleApp::cfg->Int("screenDPI");
+  setupUIScale(dpi >= 10 && dpi <= 1200 ? dpi : 0);
+
+  // builds the whole ugui window too: it is never laid out or drawn, but ScribbleApp and ScribbleArea still
+  //  reach into it (pen toolbar, overlay widget, timers) - replacing those is the migration itself
+  scribbleApp->init();
+  return runApplication;
+}
+
+void Application::hostRender(int fbWidth, int fbHeight)
+{
+  ScribbleArea* area = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
+  if(!area || !painter || fbWidth <= 0 || fbHeight <= 0)
+    return;
+  // the canvas fills the window; in UI units (device pixels / paintScale) like the rest of the core
+  Rect uiRect = Rect::wh(fbWidth/gui->paintScale, fbHeight/gui->paintScale);
+  if(area->screenRect != uiRect) {
+    area->screenOrigin = Point(0, 0);
+    area->doResizeEvent(uiRect);
+  }
+  painter->deviceRect = Rect::wh(fbWidth, fbHeight);
+  // canvas layers render their retained content first, in frames of their own (SvgGui::onBeforeDraw)
+  ScribbleView::prepareLayers(painter, uiRect);
+  painter->beginFrame();
+  painter->scale(gui->paintScale);
+  painter->clipRect(area->screenRect);
+  painter->setsRGBAdjAlpha(false);
+  // Qt redraws its whole window every frame, so the whole canvas is drawn every frame (SvgGui would draw
+  //  only the dirty rect into a retained framebuffer) - see docs/agent/qt-spike.md, performance
+  area->doPaintEvent(painter, Rect());
+  int prev = nvgluBindFramebuffer(nvglFB);
+  nvgluSetFramebufferSize(nvglFB, fbWidth, fbHeight, nvglFBFlags);
+  painter->endFrame();
+  nvgluSetScissor(0, 0, 0, 0);
+  nvgluBlitFramebuffer(nvglFB, prev);  // to Qt's framebuffer, and rebinds it
+}
+
+// What ScribbleWidget's handler and SvgGui's pointer translation do for an SDL window, done here directly:
+//  the ugui window is never laid out, so SvgGui cannot hit test into it.  x, y are the window's logical
+//  pixels; the canvas is the whole window (hostRender), so they are the canvas's too.
+void Application::hostPointer(int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure)
+{
+  ScribbleView* view = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
+  if(!view || !gui)
+    return;
+  SDL_Event event = {};
+  event.type = sdlType;
+  event.tfinger.timestamp = SDL_GetTicks();
+  event.tfinger.touchId = touchId;
+  event.tfinger.fingerId = buttons;
+  event.tfinger.x = x*gui->inputScale;
+  event.tfinger.y = y*gui->inputScale;
+  event.tfinger.pressure = pressure;
+  if(view->scribbleInput->sdlEvent(gui, &event))
+    view->doRefresh();
+}
+
+void Application::hostWheel(float dx, float dy, bool ctrl, bool shift, float x, float y)
+{
+  ScribbleView* view = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
+  if(!view || !gui)
+    return;
+  // ScribbleWidget's math below expects SvgGui's wheel units, 120 per notch (svggui.cpp rescales SDL's)
+  dx *= 120;
+  dy *= 120;
+  if(ctrl) {
+    Dim speed = ScribbleApp::cfg->Float("wheelZoomSpeed")/120.0;
+    Point pos = Point(x, y)*gui->inputScale - view->screenOrigin;
+    view->zoomBy(std::pow(1.25, speed*dy), pos.x, pos.y);
+  }
+  else {
+    Dim speed = ScribbleApp::cfg->Float("wheelScrollSpeed");
+    if(shift)
+      view->scrollBy(speed*dy, -speed*dx);
+    else
+      view->scrollBy(-speed*dx, speed*dy);
+  }
+  view->doRefresh();
+}
+
+void Application::hostShutdown()
+{
+  delete ScribbleApp::app;
+  ScribbleApp::app = NULL;
+  delete gui;
+  gui = NULL;
+  delete painter;
+  painter = NULL;
+  if(nvglFB)
+    nvgluDeleteFramebuffer(nvglFB);
+  nvglFB = NULL;
+  SvgDocument::sharedBoundsCalc = NULL;
+  delete hostBoundsCalc;
+  delete hostBoundsPainter;
+  SDL_Quit();
+  unet_terminate();
+}
+#endif  // SUMI_QT_HOST
+
 void Application::layoutAndDraw()
 {
   glRender ? layoutAndDrawGL() : layoutAndDrawSW();
@@ -1112,6 +1294,12 @@ void Application::execWindow(Window* w)
 
 int Application::execDialog(Dialog* dialog)
 {
+#if SUMI_QT_HOST
+  // a modal ugui dialog would run its own event loop with nothing on screen: cancelled, until it has a QML
+  //  version (docs/agent/qt-spike.md)
+  PLATFORM_LOG("Qt host: modal dialog skipped\n");
+  return Dialog::CANCELLED;
+#endif
   execWindow(dialog);
   return dialog->result;
 }

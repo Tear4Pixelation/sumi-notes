@@ -1,0 +1,49 @@
+# Sumi on Qt Quick - the spike (docs/agent/qt-spike.md).
+# The C++ core is built by syncscribble's Makefile as a static library first:
+#   cd syncscribble && ../tools/build-gate.sh make QT_HOST=1 DEBUG=1 USE_SYSTEM_SDL=1 PDF_IMPORT=0 corelib
+# then this project links it:
+#   cmake -S sumi-qt -B sumi-qt/build && ../tools/build-gate.sh cmake --build sumi-qt/build
+cmake_minimum_required(VERSION 3.21)
+project(SumiQt LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(Qt6 6.7 REQUIRED COMPONENTS Gui Quick Svg)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED sdl2)
+qt_standard_project_setup(REQUIRES 6.7)
+
+set(SUMI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(SUMI_CORE_LIB "${SUMI_ROOT}/syncscribble/QtHostDebug/libsumicore.a" CACHE FILEPATH
+    "The core library (make QT_HOST=1 corelib)")
+
+qt_add_executable(SumiQt
+  main.cpp
+  sumicanvas.h sumicanvas.cpp
+  iconprovider.h iconprovider.cpp
+)
+
+set_source_files_properties(qml/Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(SumiQt
+  URI Sumi
+  VERSION 1.0
+  QML_FILES
+    qml/Main.qml
+    qml/Tokens.qml
+    qml/FloatingToolbar.qml
+    qml/ToolbarSegment.qml
+    qml/BarButton.qml
+)
+
+target_include_directories(SumiQt PRIVATE "${SUMI_ROOT}/syncscribble/qthost")
+# icons are read from the source tree for now (a real build embeds them)
+target_compile_definitions(SumiQt PRIVATE SUMI_ICON_DIR="${SUMI_ROOT}/scribbleres/icons")
+
+target_link_libraries(SumiQt PRIVATE
+  Qt6::Gui Qt6::Quick Qt6::Svg
+  "${SUMI_CORE_LIB}"
+  ${SDL2_LIBRARIES}
+  X11 Xi dl pthread
+)

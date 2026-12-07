@@ -31,6 +31,18 @@ public:
   // nanovg_gl fills: bounds whose fill quad covers every winding quad of the paths (application.cpp)
   static void windingFillBounds(const NVGpath* paths, int npaths, const float* clipped, float* out);
 
+#if SUMI_QT_HOST
+  // Qt Quick host (sumi-qt/, qthost/qthost.cpp): Qt owns the window, the GL context and the input
+  static bool hostInit(int argc, char* argv[], void* (*glGetProcAddress)(const char*), float pxRatio,
+      int screenWidth, int screenHeight);
+  static void hostRender(int fbWidth, int fbHeight);
+  static void hostPointer(int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure);
+  static void hostWheel(float dx, float dy, bool ctrl, bool shift, float x, float y);
+  static void hostShutdown();
+  static float hostPxRatio;
+  static int hostScreenWidth, hostScreenHeight;  // device pixels
+#endif
+
 //private:
   static bool runApplication;
   static bool glRender;

@@ -1,0 +1,31 @@
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QSurfaceFormat>
+#include "iconprovider.h"
+#include "sumicanvas.h"
+
+int main(int argc, char* argv[])
+{
+  // The core is single threaded: its input, timers and drawing all run on one thread.  The basic render
+  //  loop renders on the GUI thread, so SumiCanvas can call into the core from its render hook too.
+  qputenv("QSG_RENDER_LOOP", "basic");
+  // nanovg's GL backend draws the canvas into Qt's framebuffer, so Qt Quick must render with OpenGL
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+  QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+  format.setRenderableType(QSurfaceFormat::OpenGL);
+  format.setVersion(3, 3);  // nanovg's gl3 backend
+  format.setProfile(QSurfaceFormat::CoreProfile);
+  QSurfaceFormat::setDefaultFormat(format);
+
+  QGuiApplication app(argc, argv);
+  app.setApplicationName("Sumi");
+  SumiCanvas::setCommandLine(argc, argv);
+
+  QQmlApplicationEngine engine;
+  engine.addImageProvider("icon", new IconProvider());
+  QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+      [](){ QCoreApplication::exit(1); }, Qt::QueuedConnection);
+  engine.loadFromModule("Sumi", "Main");
+  return app.exec();
+}

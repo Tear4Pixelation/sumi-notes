@@ -17,6 +17,10 @@ test-docs/
 syncscribble/EmRelease/
 syncscribble/ReleaseB/
 syncscribble/ReleaseSDL/
+# Qt spike: the core library build and the CMake build (docs/agent/qt-spike.md)
+syncscribble/QtHost/
+syncscribble/QtHostDebug/
+sumi-qt/build/
 SDL-wasm/
 __pycache__/
 .nimbalyst/

@@ -78,6 +78,9 @@ public:
 
 protected:
   friend class ScribbleWidget;
+#if SUMI_QT_HOST
+  friend class Application;  // Application::hostRender() does ScribbleWidget's layout and draw for Qt
+#endif
 
   virtual void drawImage(Painter* imgpaint, const Rect& dirty) {}
   virtual void drawScreen(Painter* painter, const Rect& dirty) {}

@@ -414,7 +414,35 @@ DISTRES = \
   ../scribbleres/linux/setup.sh \
   ../scribbleres/linux/INSTALL
 
+# QT_HOST=1: the core as a static library for the Qt Quick host (sumi-qt/, docs/agent/qt-spike.md) -
+#  `make QT_HOST=1 corelib` writes QtHost/libsumicore.a (QtHostDebug/ with DEBUG=1)
+QT_HOST ?= 0
+ifneq ($(QT_HOST),0)
+  DEFS += SUMI_QT_HOST=1
+  SOURCES += qthost/qthost.cpp
+  # plain objects: an LTO archive needs gcc-ar and would hide main from objcopy; and the host's own link
+  #  does not pull in the sanitizer runtimes
+  LTO ?= 0
+  SANITIZE ?= 0
+  ifneq ($(DEBUG),0)
+    BUILDDIR ?= QtHostDebug
+  else
+    BUILDDIR ?= QtHost
+  endif
+endif
+
 include Makefile.unix
+
+ifneq ($(QT_HOST),0)
+.PHONY: corelib
+corelib: $(BUILDDIR)/libsumicore.a
+
+# linuxtablet.c holds the Linux main() that calls SDL_main(); the host brings its own, so rename it here
+$(BUILDDIR)/libsumicore.a: $(OBJ)
+	rm -f $@
+	ar rcs $@ $^
+	objcopy --redefine-sym main=sumi_sdl_main_unused $@
+endif
 
 # chroot build enviroment for Linux releases (.symver trick is no longer viable):
 

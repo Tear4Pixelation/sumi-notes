@@ -45,6 +45,11 @@ public:
   enum Mode { PEN_MODE, SELECTION_MODE } mode = PEN_MODE;
 
   void saveConfig(ScribbleConfig* cfg) const;
+#if SUMI_QT_HOST
+  // the swatch row as the pen in hand would get it (toolColor), for the Qt quick settings
+  size_t hostSwatchCount() const { return swatches.size(); }
+  Color hostSwatch(size_t idx) const { return toolColor(swatchColor(idx)); }
+#endif
   // Repopulates the swatches from the active document's theme (COLORS_SPEC.md §6). Called when the
   //  theme changes and when the document changes; harmless when theming is off.
   void refreshPalette();

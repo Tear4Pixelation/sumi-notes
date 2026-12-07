@@ -507,6 +507,11 @@ ScribbleApp::~ScribbleApp()
 std::string ScribbleApp::messageBox(MessageType type,
     std::string title, std::string message, std::vector<std::string> buttons)
 {
+#if SUMI_QT_HOST
+  // the Qt host has no ugui window to show it in: answered as dismissed, until it has a QML version
+  PLATFORM_LOG("Qt host: message box skipped: %s\n", title.c_str());
+  return "";
+#endif
   // copied from usvg/test/mainwindow.cpp ... can we deduplicate?
   Dialog* dialog = createPopupDialog(title.c_str());
   Widget* dialogBody = dialog->selectFirst(".body-container");
@@ -1615,8 +1620,11 @@ void ScribbleApp::getScreenPageDims(int* w, int* h)
 //  int screenw = androiddims >> 16;
 //  int screenh = androiddims & 0x0000FFFF;
 //#else
-  SDL_Rect r;
-#if PLATFORM_IOS
+  SDL_Rect r = {};  // left as is if SDL fails, e.g. with no video subsystem
+#if SUMI_QT_HOST
+  r.w = Application::hostScreenWidth;  // device pixels, from Qt (no SDL video subsystem)
+  r.h = Application::hostScreenHeight;
+#elif PLATFORM_IOS
   SDL_GL_GetDrawableSize(sdlWindow, &r.w, &r.h);
 #else
   SDL_GetDisplayBounds(std::max(0, SDL_GetWindowDisplayIndex(sdlWindow)), &r);  // or SDL_GetDisplayUsableBounds
