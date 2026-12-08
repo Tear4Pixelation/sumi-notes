@@ -2,6 +2,8 @@
 
 Each document carries a **theme**: a short recipe from which a palette of ink, paper and accent colors
 is *generated*. Designed in `COLORS_SPEC.md`; that document is the rationale, this is the summary.
+A Dec 2026 review of the generator (cohesion, family count, UI match, a successor prototype) is in
+[themes-review.md](themes-review.md).
 **Phases 1-5 are implemented.** `COLORS_HANDOFF.md` is the state-of-play document - what is built,
 every trap, and the open decisions; read it before working on this. The remaining work is the theme
 creation UI.
