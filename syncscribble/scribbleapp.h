@@ -248,6 +248,8 @@ public:
   // the tab menu's Rename (the active tab tapped again): the library's prompt; an open document is saved
   //  under the new name, keeping its undo history
   bool renameTab(int idx);
+  bool renameTabToName(int idx, const std::string& name);  // renameTab without the prompt (Qt host)
+  bool renameTabTo(int idx, const FSPath& newPath);
   // a tab dragged out of the sidebar or the top bar and released over a pane at `pos` (window
   //  coordinates): onto the existing pane of a split, or - unsplit - into a new pane on the edge nearest
   //  the drop.  The active tab too: unsplit, both panes then show its document

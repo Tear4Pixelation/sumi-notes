@@ -296,9 +296,31 @@ bool ScribbleApp::renameTab(int idx)
   FSPath newPath = TagDocList::askRenamePath(FSPath(path));
   if(newPath.isEmpty())
     return false;
-  idx = tabs.find(path);  // the dialog ran an event loop
-  if(idx < 0)
+  return renameTabTo(tabs.find(path), newPath);  // the dialog ran an event loop
+}
+
+// The rename without the prompt, for a host that asks for the name its own way (the Qt UI's text dialog)
+bool ScribbleApp::renameTabToName(int idx, const std::string& name)
+{
+  if(idx < 0 || idx >= tabs.size())
     return false;
+  FSPath path(tabs[idx].path);
+  std::string trimmed = StringRef(name).trimmed().toString();
+  if(trimmed.empty() || trimmed == path.baseName())
+    return false;
+  FSPath newPath = path.parent().child(trimmed + "." + path.extension());
+  if(newPath.exists()) {
+    messageBox(Error, _("Rename Document"), fstring(_("\"%s\" already exists."), newPath.fileName().c_str()));
+    return false;
+  }
+  return renameTabTo(idx, newPath);
+}
+
+bool ScribbleApp::renameTabTo(int idx, const FSPath& newPath)
+{
+  if(idx < 0 || idx >= tabs.size())
+    return false;
+  std::string path = tabs[idx].path;
   ScribbleDoc* doc = tabs[idx].doc;
   if(doc && doc->document) {
     doc->checkAndClearErrors(true);
@@ -330,6 +352,9 @@ void ScribbleApp::moveTab(int from, int to)
 {
   tabs.move(from, to);
   refreshUI(activeDoc(), UIState::SetDoc);
+  // the order is a user choice worth keeping if the app is killed rather than quit (openTabs)
+  saveConfig();
+  writeConfigFile();
 }
 
 ScribbleArea* ScribbleApp::areaAt(Point pos) const

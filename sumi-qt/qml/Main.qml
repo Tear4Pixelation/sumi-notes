@@ -27,10 +27,10 @@ Window {
         sidebarOpen = canvas.configInt("sidebarVisible", 0) !== 0
         sidebarPinned = canvas.configInt("sidebarPinned", 1) !== 0
         sidebarOnLeft = canvas.configInt("sidebarLeft", 1) !== 0
-        // the ugui view enum: OUTLINE 0, LAYERS 1, PAGES 2, TABS 3; the Qt sidebar has the first three
+        // the ugui view enum: OUTLINE 0, LAYERS 1, PAGES 2, TABS 3; the Tabs view shows only with the top bar off (ugui: the bar replaces it)
         sidebarView = sidebarViewNames[canvas.configInt("sidebarView", 0)] || "outline"
     }
-    readonly property var sidebarViewNames: ["outline", "layers", "pages"]
+    readonly property var sidebarViewNames: ["outline", "layers", "pages", "tabs"]
     onSidebarOpenChanged: if (canvas.ready) canvas.setConfigInt("sidebarVisible", sidebarOpen ? 1 : 0)
     onSidebarPinnedChanged: if (canvas.ready) canvas.setConfigInt("sidebarPinned", sidebarPinned ? 1 : 0)
     onSidebarOnLeftChanged: if (canvas.ready) canvas.setConfigInt("sidebarLeft", sidebarOnLeft ? 1 : 0)
@@ -72,6 +72,12 @@ Window {
         // home again goes back to the document, if one is open
         onHomeClicked: window.homeShown = !window.homeShown || canvas.tabs.length === 0
         onTabClicked: window.homeShown = false
+        onTabMenuRequested: (index, chip) => {
+            tabMenu.tabIndex = index
+            tabMenu.chip = chip
+            tabMenu.openBelow(chip, false, Tokens.menuOffset)
+        }
+        onTabDragInBar: splitPanes.cancelTabDrop()
         onViewClicked: button => menus.toggle(menus.view, button, true)
         onOverflowClicked: button => menus.toggle(menus.overflow, button, true)
         // a tab dragged onto the canvas splits it (SplitPanes.qml); not over the home screen
@@ -99,6 +105,7 @@ Window {
         view: window.sidebarView
         onViewPicked: picked => window.sidebarView = picked
         onPinToggled: window.sidebarPinned = false
+        onLibraryRequested: window.homeShown = true
         onSideToggled: window.sidebarOnLeft = !window.sidebarOnLeft
         onCloseClicked: window.sidebarOpen = false
     }
@@ -281,6 +288,7 @@ Window {
             view: window.sidebarView
             onViewPicked: picked => window.sidebarView = picked
             onPinToggled: window.sidebarPinned = true
+            onLibraryRequested: { window.homeShown = true; window.sidebarOpen = false }
             onSideToggled: window.sidebarOnLeft = !window.sidebarOnLeft
             onCloseClicked: window.sidebarOpen = false
             onNavigated: window.sidebarOpen = false
@@ -361,6 +369,31 @@ Window {
     PageTagMenu {
         id: pageTagMenu
         canvas: canvas
+    }
+
+    // the active tab tapped again (ugui's MainWindow::onTab): Rename, Manage Tags
+    MenuPopup {
+        id: tabMenu
+        canvas: canvas
+        property int tabIndex: -1
+        property Item chip: null
+        readonly property string tabTitle: tabIndex >= 0 && tabIndex < canvas.tabs.length ? canvas.tabs[tabIndex] : ""
+        groups: [[
+            { text: qsTr("Rename"), icon: "ic_menu_editbox", onTriggered: () => {
+                const index = tabMenu.tabIndex
+                textDialog.ask(qsTr("Rename Document"), tabMenu.tabTitle, qsTr("Rename"), name => canvas.renameTab(index, name))
+            } },
+            { text: qsTr("Manage Tags…"), icon: "ic_tag", onTriggered: () => notebookTagsMenu.openBelow(tabMenu.chip, false) }
+        ]]
+    }
+    // the open notebook's tags in the tag menu (the toolbar tag button's Whole Notebook list, opened on it
+    // directly): each tick is saved into the document at once and the menu stays open
+    TagMenu {
+        id: notebookTagsMenu
+        canvas: canvas
+        label: qsTr("Tag notebook")
+        onAboutToShow: checkedIds = canvas.notebookTags()
+        onToggled: canvas.setNotebookTags(checkedIds)
     }
     // Escape drops tags riding on the pointer (ScribbleApp::keyPressEvent): a hovering pointer never presses
     //  the canvas, so nothing else would see it.  Not while a menu is up: its own Escape closes it

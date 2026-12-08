@@ -14,10 +14,27 @@ Item {
     property bool joinRight: false
     signal clicked()
     signal closeClicked()
+    // right click (the active tab's menu: Rename, Manage Tags)
+    signal menuRequested()
     // dragged past the drag distance: positions in the scene (the split view takes a tab dropped on the
     //  canvas, SplitPanes.qml); a drag is no click
     signal dragMoved(point scenePos)
     signal dragReleased(point scenePos)
+
+    // reordering along the bar (TopBar.qml): the chip is moved by `shift` from its place in the row.  The
+    //  chips the dragged one passes slide a slot aside (animated); the dragged one follows the pointer
+    //  (not animated) and is drawn above the others
+    property real shift: 0
+    property bool dragged: false
+    property bool shiftAnimated: false
+    // where the press landed, in the scene: the origin of a drag's distance
+    property point pressScenePos
+    transform: Translate { x: tab.shift }
+    z: dragged ? 1 : 0
+    Behavior on shift {
+        enabled: tab.shiftAnimated && !tab.dragged
+        SpringAnimation { spring: Tokens.spatialSpring; damping: Tokens.spatialDamping }
+    }
 
     implicitHeight: Tokens.tabHeight
     implicitWidth: Tokens.tabPaddingH * 2 + label.implicitWidth
@@ -57,11 +74,16 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         preventStealing: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         property point pressPos
         property bool dragging: false
-        onPressed: event => { pressPos = Qt.point(event.x, event.y); dragging = false }
+        onPressed: event => {
+            pressPos = Qt.point(event.x, event.y)
+            tab.pressScenePos = mapToItem(null, event.x, event.y)
+            dragging = false
+        }
         onPositionChanged: event => {
-            if (!pressed)
+            if (!(pressedButtons & Qt.LeftButton))
                 return
             if (!dragging && Math.hypot(event.x - pressPos.x, event.y - pressPos.y) >= Qt.styleHints.startDragDistance)
                 dragging = true
@@ -69,10 +91,15 @@ Item {
                 tab.dragMoved(mapToItem(null, event.x, event.y))
         }
         onReleased: event => {
-            if (dragging)
+            if (dragging && event.button === Qt.LeftButton)
                 tab.dragReleased(mapToItem(null, event.x, event.y))
         }
-        onClicked: if (!dragging) tab.clicked()
+        onClicked: event => {
+            if (event.button === Qt.RightButton)
+                tab.menuRequested()
+            else if (!dragging)
+                tab.clicked()
+        }
     }
 
     Text {

@@ -307,6 +307,36 @@ its `chip*` tokens): one control, as ugui had.
   `key 5` did. Not verified: long press (no touch here), the Pages select bar's lift over the bar, a document
   with 10+ pages (readout widening by a digit), the light theme.
 
+## Tab management (`TopBar.qml`, `TabChip.qml`, `TabsView.qml`; core: [editor-tabs.md](editor-tabs.md))
+
+Parity with the ugui tab bar. Host calls `SumiHost::moveTab(from, to)` and `renameTab(idx, name)` (`SumiCanvas::moveTab`,
+`renameTab`); the core got `ScribbleApp::renameTabToName` / `renameTabTo` (`renameTab` is now the prompt plus that,
+so ugui behaves as before).
+
+- **Reorder along the top bar.** A `TabChip` drag past the drag distance goes to `TopBar.dragTab`: while the pointer
+  is inside the bar vertically it is a reorder (the chip follows the pointer, clamped to the row, the chips it
+  passes slide one slot aside on the spatial spring, `dragIndex/dragTarget/dragShift`); leaving the bar downwards
+  is the split drop as before (`tabDragMoved`/`tabDropped` to `SplitPanes`), and coming back calls
+  `splitPanes.cancelTabDrop()` (`tabDragInBar`). Release inside the bar = `canvas.moveTab`. The active tab follows its document.
+- **Order persists** as the core's `openTabs`: `ScribbleApp::moveTab` now also calls `saveConfig()` +
+  `writeConfigFile()`, so a kill -9 right after a move keeps the order (ugui wrote it only on quit).
+  Trap met while testing: `--library DIR` disables config saving, so persistence can only be tried without it
+  (the scratch HOME run uses `build/write.xml`, debug builds read it beside the binary).
+- **Tab menu** (`tabMenu` in `Main.qml`, `MenuPopup`): the ugui `onTab` menu - tap the active tab again (or right
+  click it) for Rename (`TextDialog`, `canvas.renameTab`: saves under the new name, old file removed, undo history
+  kept) and Manage Tags... (a `TagMenu` on the open notebook, ticks go to `setNotebookTags`). ugui has nothing else
+  (close is the x on the active tab), so Close Others and the like were not invented.
+- **Sidebar Tabs view** (`TabsView.qml`, `SidebarRow` rows): shown only while `topTabBar` is off, as in ugui
+  (the bar replaces it); with it the view switcher has four segments, the inactive ones icon-only. Row = switch,
+  x = close, + = the library, drag a row up/down to reorder (`DragHandler`, a `pageDropBar` shows the landing
+  place). Dragging a row onto the canvas to split is not wired (use the top bar).
+
+Verified in the agent display (3 notebooks made through the UI): Alpha dragged to the end of the bar and back
+(order kept, active tab followed), tab menu, Rename Charlie -> Delta (file renamed, no old file), a tag created
+and ticked (shown on its library card after a restart), Bravo dragged down-right onto the canvas still splits, Ctrl+T unsplit,
+order restored after relaunch and after kill -9, sidebar Tabs view with `topTabBar` 0 (row drag, row click).
+Not checked: touch/pen drags; a mid-drag screenshot (the stroke tool cannot capture during a drag).
+
 ## Split view (`SplitPanes.qml`, `sumipane.*`; core: [editor-tabs.md](editor-tabs.md))
 
 Two document views side by side, the ugui app's `scribbleAreas[0..1]`. The core part is unchanged: the
@@ -343,7 +373,7 @@ ordinary QML layout and the core sees two plain areas.
   `nearestDropEdge`) showing the tab; split, the tab replaces what the pane under the pointer shows. The
   preview is that half (or the whole pane) in `splitDropPreview`. `ScribbleApp::dropTabOnCanvas` was split:
   `dropTabOnArea(idx, area, edge)` is the drop once pane and edge are known, called by ugui (from widget
-  bounds) and the host (from pane items). Reordering tabs along the bar is not in the Qt bar yet.
+  bounds) and the host (from pane items). Reordering along the bar: see Tab management.
 - **The fresh second pane** shows ugui's placeholder choice (`splitPlaceholderShown`): "Open Document…"
   dismisses it and opens the library; a document picked there opens into the active pane, which is the new
   one. "This Document" keeps the active document in both.
@@ -954,7 +984,7 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
   dialog and the message boxes; the document list (Save As of an untitled document), editing a page layout,
-  reordering tabs by dragging along the top bar (dragging one onto the canvas splits). Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
+  Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
   document's page with a file picker, keeping an unchanged link). The canvas background and paper are still
   the core's.
 

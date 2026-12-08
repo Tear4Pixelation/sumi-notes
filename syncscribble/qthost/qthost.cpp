@@ -539,6 +539,22 @@ bool closeTab(int idx)
   return app && idx >= 0 && idx < app->tabs.size() && app->closeTab(idx);
 }
 
+bool moveTab(int from, int to)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  const int count = app ? app->tabs.size() : 0;
+  if(from < 0 || from >= count || to < 0 || to >= count || from == to)
+    return false;
+  app->moveTab(from, to);
+  return true;
+}
+
+bool renameTab(int idx, const char* name)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app && app->renameTabToName(idx, name);
+}
+
 // --- split view
 
 int splitLayout()

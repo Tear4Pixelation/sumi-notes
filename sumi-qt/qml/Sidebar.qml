@@ -20,8 +20,14 @@ Item {
     required property PagesController pagesController
     property bool pinned: true
     property bool onLeft: true
-    property string view: "outline"   // "outline" | "layers" | "pages"
+    property string view: "outline"   // "outline" | "layers" | "pages" | "tabs"
+    // the Tabs view is the ugui sidebar's, and with the top tab bar showing the bar replaces it
+    //  (top-tab-bar.md): the stored view falls back to the outline while the bar is on
+    readonly property string shownView: view === "tabs" && canvas.editorTabBar ? "outline" : view
+    readonly property int viewCount: canvas.editorTabBar ? 3 : 4
     signal viewPicked(string view)
+    // the Tabs view's + : the library (ugui opens it too)
+    signal libraryRequested()
     signal pinToggled()
     signal sideToggled()
     signal closeClicked()
@@ -67,31 +73,48 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Tokens.segmentGap
-                readonly property real segmentWidth: (width - 2 * spacing) / 3
+                readonly property real segmentWidth: (width - (sidebar.viewCount - 1) * spacing) / sidebar.viewCount
+                // four views do not fit with their names: the others shrink to their icon, the current one
+                //  keeps its name and takes the room
+                readonly property bool compact: sidebar.viewCount > 3
+                function widthOf(active) {
+                    return !compact ? segmentWidth
+                        : active ? width - (sidebar.viewCount - 1) * (Tokens.iconButtonSize + spacing) : Tokens.iconButtonSize
+                }
                 ViewSegment {
-                    width: views.segmentWidth
+                    width: views.widthOf(active)
                     text: qsTr("Outline")
                     icon: "ic_menu_outline"
-                    active: sidebar.view === "outline"
+                    active: sidebar.shownView === "outline"
                     joinRight: true
                     onClicked: sidebar.viewPicked("outline")
                 }
                 ViewSegment {
-                    width: views.segmentWidth
+                    width: views.widthOf(active)
                     text: qsTr("Layers")
                     icon: "ic_menu_pagesel"
-                    active: sidebar.view === "layers"
+                    active: sidebar.shownView === "layers"
                     joinLeft: true
                     joinRight: true
                     onClicked: sidebar.viewPicked("layers")
                 }
                 ViewSegment {
-                    width: views.segmentWidth
+                    width: views.widthOf(active)
                     text: qsTr("Pages")
                     icon: "ic_menu_pages"
-                    active: sidebar.view === "pages"
+                    active: sidebar.shownView === "pages"
                     joinLeft: true
+                    joinRight: sidebar.viewCount > 3
                     onClicked: sidebar.viewPicked("pages")
+                }
+                ViewSegment {
+                    visible: sidebar.viewCount > 3
+                    width: visible ? views.widthOf(active) : 0
+                    text: qsTr("Tabs")
+                    icon: "ic_menu_tabs"
+                    active: sidebar.shownView === "tabs"
+                    joinLeft: true
+                    onClicked: sidebar.viewPicked("tabs")
                 }
             }
         }
@@ -135,8 +158,8 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: Tokens.sectionHeaderPaddingStart
                 anchors.verticalCenter: addButton.verticalCenter
-                text: sidebar.view === "outline" ? qsTr("Outline") : sidebar.view === "layers" ? qsTr("Layers")
-                    : qsTr("Pages")
+                text: sidebar.shownView === "outline" ? qsTr("Outline") : sidebar.shownView === "layers" ? qsTr("Layers")
+                    : sidebar.shownView === "tabs" ? qsTr("Tabs") : qsTr("Pages")
                 color: Tokens.sectionHeaderText
                 font.family: Tokens.fontFamily
                 font.pixelSize: Tokens.labelLargeSize
@@ -150,7 +173,7 @@ Item {
                 width: Tokens.sectionHeaderButtonSize
                 height: width
                 // Pages: Select in Add's place (a page is added from the canvas), filled while select mode is on
-                readonly property bool selecting: sidebar.view === "pages" && sidebar.pagesController.active
+                readonly property bool selecting: sidebar.shownView === "pages" && sidebar.pagesController.active
                 readonly property color contentColor: selecting ? Tokens.iconOnSelected : Tokens.sectionHeaderText
                 Rectangle {
                     anchors.fill: parent
@@ -166,7 +189,7 @@ Item {
                 }
                 Icon {
                     anchors.centerIn: parent
-                    name: sidebar.view === "pages" ? "ic_menu_multiselect" : "ic_menu_plus"
+                    name: sidebar.shownView === "pages" ? "ic_menu_multiselect" : "ic_menu_plus"
                     size: Tokens.sectionHeaderIconSize
                     color: addButton.contentColor
                 }
@@ -175,10 +198,12 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     onClicked: {
-                        if (sidebar.view === "outline")
+                        if (sidebar.shownView === "outline")
                             sidebar.addOutlineEntry()
-                        else if (sidebar.view === "layers")
+                        else if (sidebar.shownView === "layers")
                             sidebar.canvas.addLayer()
+                        else if (sidebar.shownView === "tabs")
+                            sidebar.libraryRequested()
                         else if (sidebar.pagesController.active)
                             sidebar.pagesController.exit()
                         else
@@ -191,7 +216,7 @@ Item {
         // --- the list ---
         ListView {
             id: list
-            visible: sidebar.view !== "pages"
+            visible: sidebar.shownView === "outline" || sidebar.shownView === "layers"
             anchors.top: header.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -199,12 +224,23 @@ Item {
             anchors.bottomMargin: Tokens.sidebarPaddingH
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: sidebar.view === "outline" ? sidebar.canvas.outline : sidebar.view === "layers" ? sidebar.canvas.layers : []
-            delegate: sidebar.view === "outline" ? outlineRow : layerRow
+            model: sidebar.shownView === "outline" ? sidebar.canvas.outline : sidebar.shownView === "layers" ? sidebar.canvas.layers : []
+            delegate: sidebar.shownView === "outline" ? outlineRow : layerRow
+        }
+
+        TabsView {
+            visible: sidebar.shownView === "tabs"
+            anchors.top: header.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: bottomRow.top
+            anchors.bottomMargin: Tokens.sidebarPaddingH
+            canvas: sidebar.canvas
+            onNavigated: sidebar.navigated()
         }
 
         PagesView {
-            visible: sidebar.view === "pages"
+            visible: sidebar.shownView === "pages"
             anchors.top: header.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -212,12 +248,12 @@ Item {
             anchors.bottomMargin: Tokens.sidebarPaddingH
             canvas: sidebar.canvas
             controller: sidebar.pagesController
-            active: sidebar.visible && sidebar.view === "pages"
+            active: sidebar.visible && sidebar.shownView === "pages"
             onNavigated: sidebar.navigated()
         }
 
         Text {
-            visible: list.count === 0 && sidebar.view === "outline"
+            visible: list.count === 0 && sidebar.shownView === "outline"
             anchors.top: header.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -437,6 +473,7 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                visible: segment.width > Tokens.iconButtonSize + Tokens.rowIconSize
                 text: segment.text
                 color: segment.contentColor
                 font.family: Tokens.fontFamily

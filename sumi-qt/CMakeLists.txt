@@ -104,6 +104,7 @@ qt_add_qml_module(SumiQt
     qml/CropDialog.qml
     qml/ToolbarSlider.qml
     qml/PagesView.qml
+    qml/TabsView.qml
     qml/PageThumbnail.qml
     qml/PageSelectBar.qml
     qml/PagesController.qml

@@ -17,12 +17,56 @@ Rectangle {
     // a tab dragged off the bar (scene positions): the canvas splits or the pane shows it (SplitPanes.qml)
     signal tabDragMoved(int index, point scenePos)
     signal tabDropped(int index, point scenePos)
+    // the active tab asked for its menu (tapped again, or right click): Main.qml opens it under the chip
+    signal tabMenuRequested(int index, Item chip)
+    // a tab being dragged along the bar (reordering), not off it: the canvas' drop preview goes
+    signal tabDragInBar()
     signal viewClicked(Item button)
     signal overflowClicked(Item button)
     property alias viewButton: viewButton
     property alias overflowButton: overflowButton
     property bool viewMenuOpen: false
     property bool overflowMenuOpen: false
+
+    // reordering: the tab dragged along the bar and the slot it would land in (-1: none).  Dragged off the
+    //  bar, a tab is the split drop's instead (SplitPanes.qml), as in the ugui bar (RowDrag over the bar)
+    property int dragIndex: -1
+    property int dragTarget: -1
+    property real dragShift: 0
+    function dragTab(index, chip, scenePos) {
+        const local = bar.mapFromItem(null, scenePos.x, scenePos.y)
+        if (local.y < 0 || local.y > bar.height) {
+            // off the bar: the split drop; the chip goes back to its place
+            if (dragIndex >= 0)
+                endReorder()
+            bar.tabDragMoved(index, scenePos)
+            return
+        }
+        bar.tabDragInBar()
+        dragIndex = index
+        const slot = strip.tabWidth + Tokens.tabSpacing
+        const natural = index * slot
+        // the chip follows the pointer, kept inside the row of tabs
+        dragShift = Math.max(-natural, Math.min((strip.count - 1) * slot - natural, scenePos.x - chip.pressScenePos.x))
+        dragTarget = Math.max(0, Math.min(strip.count - 1, Math.round((natural + dragShift) / slot)))
+    }
+    function endReorder() {
+        dragIndex = -1
+        dragTarget = -1
+        dragShift = 0
+    }
+    function dropTab(index, scenePos) {
+        const local = bar.mapFromItem(null, scenePos.x, scenePos.y)
+        const inBar = local.y >= 0 && local.y <= bar.height
+        const target = dragTarget
+        endReorder()
+        if (inBar) {
+            if (target >= 0 && target !== index)
+                bar.canvas.moveTab(index, target)
+        } else {
+            bar.tabDropped(index, scenePos)
+        }
+    }
 
     implicitHeight: Tokens.topBarHeight
     // the window's surface shows through: the canvas color, or the frame's while the sidebar is pinned
@@ -75,6 +119,7 @@ Rectangle {
             Repeater {
                 model: bar.canvas.tabs
                 TabChip {
+                    id: chip
                     required property string modelData
                     required property int index
                     width: strip.tabWidth
@@ -82,14 +127,27 @@ Rectangle {
                     active: !bar.homeSelected && index === bar.canvas.activeTab
                     joinLeft: index > 0
                     joinRight: index < strip.count - 1 || strip.hasFiller
+                    dragged: bar.dragIndex === index
+                    shiftAnimated: bar.dragIndex >= 0
+                    // the dragged tab follows the pointer; the ones it passes make room, a slot aside
+                    shift: dragged ? bar.dragShift
+                        : bar.dragIndex < 0 ? 0
+                        : bar.dragIndex < index && index <= bar.dragTarget ? -(strip.tabWidth + Tokens.tabSpacing)
+                        : bar.dragTarget <= index && index < bar.dragIndex ? strip.tabWidth + Tokens.tabSpacing : 0
                     onClicked: {
+                        // the active tab tapped again opens its menu (ugui's onTab); from the home screen
+                        //  it only goes back to the editor
+                        const wasActive = active
                         bar.tabClicked()
                         if (index !== bar.canvas.activeTab)
                             bar.canvas.switchToTab(index)
+                        else if (wasActive)
+                            bar.tabMenuRequested(index, chip)
                     }
+                    onMenuRequested: if (active) bar.tabMenuRequested(index, chip)
                     onCloseClicked: bar.canvas.closeTab(index)
-                    onDragMoved: scenePos => bar.tabDragMoved(index, scenePos)
-                    onDragReleased: scenePos => bar.tabDropped(index, scenePos)
+                    onDragMoved: scenePos => bar.dragTab(index, chip, scenePos)
+                    onDragReleased: scenePos => bar.dropTab(index, scenePos)
                 }
             }
 
