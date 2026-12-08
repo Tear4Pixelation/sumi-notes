@@ -59,6 +59,9 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(QVariantList outline READ outline NOTIFY listsChanged)
   Q_PROPERTY(QVariantList layers READ layers NOTIFY listsChanged)
   Q_PROPERTY(int currentLayer READ currentLayer NOTIFY listsChanged)
+  // tags riding on the pointer after the tag menu's Done (This Page), 0 for none: the "Place your tag"
+  //  hint shows while there are some, and hover reaches the core only then
+  Q_PROPERTY(int pendingTagCount READ pendingTagCount NOTIFY uiChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -101,6 +104,7 @@ public:
   QVariantList outline() const { return m_outline; }
   QVariantList layers() const { return m_layers; }
   int currentLayer() const { return m_currentLayer; }
+  int pendingTagCount() const;
 
   Q_INVOKABLE void undo();
   Q_INVOKABLE void redo();
@@ -192,6 +196,16 @@ public:
   Q_INVOKABLE bool createNotebook(const QString& name, const QStringList& tagIds, bool coverOn,
       const QColor& coverSeed, const QString& layout);
 
+  // the editor's tag button (PageTagMenu.qml, the ugui TagMenu; docs/agent/page-tags.md): the library's tag
+  //  tree [{id, depth, name}] read fresh, the open notebook's own tags (set at each tick), a page's tags
+  //  (0-based), and This Page's Done: removeIds off the page as one undo step, placeIds onto the pointer
+  Q_INVOKABLE QVariantList tagTree() const;
+  Q_INVOKABLE QStringList notebookTags() const;
+  Q_INVOKABLE bool setNotebookTags(const QStringList& tagIds);
+  Q_INVOKABLE QStringList pageTags(int pagenum) const;
+  Q_INVOKABLE bool tagPage(int pagenum, const QStringList& removeIds, const QStringList& placeIds, bool todo);
+  Q_INVOKABLE void cancelTagPlacement();
+
 signals:
   void readyChanged();
   void uiChanged();
@@ -213,6 +227,7 @@ protected:
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
+  void hoverMoveEvent(QHoverEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
 
 private:

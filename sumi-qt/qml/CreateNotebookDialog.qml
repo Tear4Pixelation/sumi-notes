@@ -342,26 +342,13 @@ T.Popup {
         onAboutToShow: pagesChooser.reload()
     }
 
-    // --- tags: the library's tags as a checklist, indented as the tree, and a new one
-    MenuPopup {
+    // --- tags: the tag menu (search, a short scrolling tree, create by typing); a tick keeps it open
+    TagMenu {
         id: tagsMenu
         canvas: dialog.canvas
-        minWidth: Tokens.dropdownMinWidth
-        groups: {
-            const tagGroup = dialog.tags.map(tag => ({
-                text: " ".repeat(tag.depth) + tag.name,
-                checked: dialog.selectedTags.includes(tag.id),
-                onTriggered: () => dialog.toggleTag(tag.id)
-            }))
-            const createGroup = [{ text: qsTr("New Tag…"), icon: "ic_menu_plus", onTriggered: () => {
-                dialog.textDialog.ask(qsTr("New Tag"), "", qsTr("Add"), name => {
-                    const id = dialog.canvas.addTag(name, "")
-                    if (id !== "")
-                        dialog.selectedTags = dialog.selectedTags.concat([id])
-                })
-            } }]
-            return tagGroup.length > 0 ? [tagGroup, createGroup] : [createGroup]
-        }
+        label: qsTr("Notebook tags")
+        onAboutToShow: checkedIds = dialog.selectedTags.slice()
+        onToggled: dialog.selectedTags = checkedIds.slice()
     }
 
     // a tile: a fixed well the preview sits in, its label below; the pair joins like segmented buttons

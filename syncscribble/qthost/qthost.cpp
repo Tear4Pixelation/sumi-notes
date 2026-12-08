@@ -370,6 +370,7 @@ unsigned long long uiStateHash()
     mix(hash, doc->currentLayer());
   }
   mix(hash, lightTheme());
+  mix(hash, pendingTagCount());
   return hash;
 }
 
@@ -1338,6 +1339,97 @@ bool moveLayer(int fromIdx, int toIdx) { ScribbleDoc* doc = activeDoc();  return
 bool openDocument(const char* path)
 {
   return ScribbleApp::app && ScribbleApp::app->openDocument(std::string(path));
+}
+
+// --- tags of the open notebook and its pages (TagMenu's calls, tagmenu.cpp)
+
+// TagMenu reads the index at tagBrowserRoot(); the host's library is the managed one (libraryRootPath)
+static TagStore loadMenuTags()
+{
+  std::string root = ScribbleApp::app ? ScribbleApp::app->tagBrowserRoot() : std::string();
+  TagStore store(FSPath(root).child(".write-tags").c_str());
+  store.load();
+  return store;
+}
+
+static void writeTagTree(const TagStore& store, const std::vector<std::string>& ids, int depth, std::string& out)
+{
+  for(const std::string& id : ids) {
+    const TagNode* node = store.tag(id);
+    if(!node)
+      continue;
+    out += node->id + "\t" + std::to_string(depth) + "\t" + node->name + "\n";
+    writeTagTree(store, node->childIds, depth + 1, out);
+  }
+}
+
+int tagTree(char* out, int maxLen)
+{
+  if(!ScribbleApp::app)
+    return 0;
+  TagStore store = loadMenuTags();
+  std::string lines;
+  writeTagTree(store, store.rootTagIds(), 0, lines);
+  return copyOut(lines, out, maxLen);
+}
+
+int notebookTags(char* out, int maxLen)
+{
+  ScribbleDoc* doc = activeDoc();
+  return doc ? copyOut(doc->cfg->String("tags", ""), out, maxLen) : 0;
+}
+
+bool setNotebookTags(const char* tagIds)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc)
+    return false;
+  doc->setDocTags(TagStore::parseTagList(tagIds ? tagIds : ""));
+  return true;
+}
+
+int pageTags(int pagenum, char* out, int maxLen)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!validPage(doc, pagenum))
+    return 0;
+  return copyOut(TagStore::formatTagList(doc->document->pages[pagenum]->pageTagIds), out, maxLen);
+}
+
+bool tagPage(int pagenum, const char* removeIds, const char* placeIds, bool todo)
+{
+  ScribbleDoc* doc = activeDoc();
+  ScribbleArea* area = activeArea();
+  if(!area || !validPage(doc, pagenum))
+    return false;
+  std::vector<std::string> removed = TagStore::parseTagList(removeIds ? removeIds : "");
+  std::vector<std::pair<std::string, std::string>> toPlace;
+  TagStore store = loadMenuTags();
+  for(const std::string& id : TagStore::parseTagList(placeIds ? placeIds : "")) {
+    const TagNode* node = store.tag(id);
+    toPlace.emplace_back(id, node ? node->name : id);
+  }
+  bool changed = doc->removePageTags(pagenum, removed);
+  area->startTagPlacement(toPlace, todo);
+  // startTagPlacement refreshes only when it has tags to place; a removal alone is outside any canvas event,
+  //  where the ugui popup's own event loop would have refreshed (Undo stayed disabled otherwise)
+  if(changed && toPlace.empty()) {
+    doc->uiChanged(UIState::Command);
+    doc->doRefresh();
+  }
+  return true;
+}
+
+int pendingTagCount()
+{
+  ScribbleArea* area = activeArea();
+  return area ? int(area->numPendingTags()) : 0;
+}
+
+void cancelTagPlacement()
+{
+  if(ScribbleArea* area = activeArea())
+    area->cancelTagPlacement();
 }
 
 void shutdown()

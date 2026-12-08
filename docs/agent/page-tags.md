@@ -20,6 +20,10 @@ choice is a press inside the first view, so rebuilding would free the widget bei
 
 This replaced a modal "Tag Page..." dialog in the overflow menu, which is gone.
 
+The Qt spike has the same menu in QML (`PageTagMenu.qml`, a `TagMenu`), calling these same functions through
+`SumiHost::tagPage` and friends; placing on the pointer works there too (hover is sent to the core while tags
+are pending). See [qt-spike.md](qt-spike.md), "Page tags".
+
 ## Placing tags on the pointer
 
 `ScribbleArea::startTagPlacement()` makes the elements but keeps them out of every page (`pendingTags`);

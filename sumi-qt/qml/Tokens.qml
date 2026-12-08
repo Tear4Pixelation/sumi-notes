@@ -188,6 +188,44 @@ QtObject {
     readonly property int toolbarMenuGap: segmentGap  // a toolbar's menu below it, joined like a segment (user 2026-12-08)
     readonly property int menuShadowOffsetY: 2        // elevation level 2
     readonly property int menuShadowBlur: 6
+    // a group's label row (Hiki's HikiMenu group label: 32 high, labelLarge in the icon color)
+    readonly property int menuGroupLabelHeight: 32
+
+    // --- the tag menu (TagMenu.qml): Hiki's search menu (the /embed menu, LinkPropertyPicker): one menu group
+    //  with its label, an outlined search field (LinkSearchField) and a short scrolling list, at the menu's
+    //  max width; tag rows are Hiki's checkbox items ---
+    readonly property int tagMenuWidth: menuMaxWidth
+    readonly property int tagMenuVisibleRows: 5       // then the list scrolls (user: a short list, not the whole tree)
+    readonly property int tagMenuIndent: 16           // per tree level (Hiki's tree rows)
+    readonly property int menuSearchFieldHeight: 56   // M3 outlined text field
+    readonly property int menuSearchFieldCorner: menuItemEndCorner
+    readonly property int menuSearchFieldBorder: 1
+    readonly property int menuSearchFieldFocusedBorder: 2
+    readonly property int menuSearchFieldIconInset: 12
+    readonly property int menuSearchFieldIconSize: 24
+    readonly property int menuSearchFieldTextInset: 52   // icon 24 at 12, then 16
+    readonly property int menuSearchFieldGap: 4          // below the field, before the rows
+    readonly property int bodyLargeSize: 16
+    readonly property int menuCheckboxSize: 18        // M3 checkbox box, in the 20 icon slot
+    readonly property int menuCheckboxCorner: 2
+    readonly property int menuCheckboxBorder: 2
+    readonly property int menuCheckboxGlyphSize: 16
+    readonly property int menuScrollbarWidth: 4       // Hiki's overlay scrollbar (ui-search.md "Scrollbar")
+    readonly property int menuScrollbarHoverWidth: 6
+    readonly property int menuScrollbarHitWidth: 12
+    readonly property int menuScrollbarMinLength: 32
+    readonly property real menuScrollbarOpacity: 0.24
+    readonly property real menuScrollbarHoverOpacity: 0.40
+    readonly property real menuScrollbarPressedOpacity: 0.64
+    readonly property color menuSearchOutline: Qt.alpha(menuIcon, 0.5)
+    readonly property color menuSearchOutlineFocused: menuText
+    readonly property color menuSearchPlaceholder: Qt.alpha(menuIcon, 0.7)
+    readonly property color menuCheckboxOutline: menuIcon
+    readonly property color menuCheckboxChecked: selectedContainer
+    readonly property color iconOnMenuCheckbox: iconOnSelected
+    readonly property color menuScrollbarThumb: MaterialColors.onSurface
+    // the "Place your tag" hint under the toolbar row while tags ride on the pointer
+    readonly property int tagHintPaddingH: 16
 
     // --- top app bar with the tabs ---
     readonly property int topBarHeight: 56

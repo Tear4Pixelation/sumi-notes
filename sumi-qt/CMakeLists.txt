@@ -90,6 +90,10 @@ qt_add_qml_module(SumiQt
     qml/PaperChooser.qml
     qml/PaperTile.qml
     qml/CreateNotebookDialog.qml
+    qml/MenuSearchField.qml
+    qml/MenuCheckRow.qml
+    qml/TagMenu.qml
+    qml/PageTagMenu.qml
     qml/Symbols.js
 )
 

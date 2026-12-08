@@ -134,6 +134,7 @@ Window {
         }
 
         FloatingToolbar {
+            id: floatingToolbar
             canvas: canvas
             anchors.horizontalCenter: parent.horizontalCenter
             y: Tokens.toolbarTopMargin
@@ -147,7 +148,16 @@ Window {
             y: Tokens.toolbarTopMargin
             BarButton {
                 icon: "ic_tag"
-                onClicked: snackbar.show(qsTr("Tags aren't in the Qt UI yet"))
+                selected: pageTagMenu.visible
+                onClicked: {
+                    if (pageTagMenu.visible) {
+                        pageTagMenu.close()
+                        return
+                    }
+                    // pressed again while tags ride on the pointer: they go, and it starts over (TagMenu)
+                    canvas.cancelTagPlacement()
+                    pageTagMenu.openBelow(addingToolbar, true, Tokens.toolbarMenuGap)
+                }
             }
             BarButton {
                 id: addPageButton
@@ -166,6 +176,29 @@ Window {
                 enabled: saveAction.enabled
                 onClicked: saveAction.trigger()
                 CoreAction { id: saveAction; canvas: canvas; name: "actionSave" }
+            }
+        }
+
+        // "Place your tag" while tags ride on the pointer (MainWindow::syncTagPlaceHint), centred under the
+        //  toolbar row, with an X that drops them - the touch equivalent of Escape
+        ToolbarSegment {
+            id: tagPlaceHint
+            visible: canvas.pendingTagCount > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            // below the tools and their quick settings, which are centred like it
+            y: floatingToolbar.y + floatingToolbar.height + Tokens.toolbarTopMargin
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: Tokens.tagHintPaddingH - Tokens.toolbarPaddingH
+                text: canvas.pendingTagCount > 1 ? qsTr("Place your tags: tap where they go, or drag them there")
+                    : qsTr("Place your tag: tap where it goes, or drag it there")
+                color: Tokens.iconOnToolbar
+                font.family: Tokens.fontFamily
+                font.pixelSize: Tokens.bodyMediumSize
+            }
+            BarButton {
+                icon: "ic_menu_cancel"
+                onClicked: canvas.cancelTagPlacement()
             }
         }
 
@@ -255,6 +288,18 @@ Window {
         id: menus
         canvas: canvas
         hostWindow: window
+    }
+
+    PageTagMenu {
+        id: pageTagMenu
+        canvas: canvas
+    }
+    // Escape drops tags riding on the pointer (ScribbleApp::keyPressEvent): a hovering pointer never presses
+    //  the canvas, so nothing else would see it.  Not while a menu is up: its own Escape closes it
+    Shortcut {
+        sequence: "Escape"
+        enabled: canvas.pendingTagCount > 0 && !pageTagMenu.visible && !window.homeShown
+        onActivated: canvas.cancelTagPlacement()
     }
 
     // --- keyboard: the core's own shortcuts (MainWindow::shortcuts), since it sees no keys.  The few whose
