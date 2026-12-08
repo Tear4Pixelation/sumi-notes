@@ -2,6 +2,9 @@
 #include <time.h>
 
 #include "scribbleapp.h"
+#if SUMI_QT_HOST
+#include "qthost/qthost_api.h"
+#endif
 #include "application.h"
 #include "basics.h"
 #include "mainwindow.h"
@@ -510,6 +513,7 @@ std::string ScribbleApp::messageBox(MessageType type,
 #if SUMI_QT_HOST
   // the Qt host has no ugui window to show it in: answered as dismissed, until it has a QML version
   PLATFORM_LOG("Qt host: message box skipped: %s\n", title.c_str());
+  SumiHost::postNotice(title.c_str());
   return "";
 #endif
   // copied from usvg/test/mainwindow.cpp ... can we deduplicate?
@@ -1755,6 +1759,13 @@ void ScribbleApp::showSelToolbar(Point pos, bool pasteOnly)
   // sel toolbar only opened on pen up, so don't make pressed (because outside_pressed event will invoke 2nd
   //  call to ScribbleArea::doReleaseEvent)
   win->refreshSelPopup(pasteOnly);
+#if SUMI_QT_HOST
+  // the ugui window is never shown: the host draws its own popup at this place (qthost.cpp selectionPopup)
+  hostSelPopupOpen = true;
+  hostSelPopupPasteOnly = pasteOnly;
+  hostSelPopupPos = pos;
+  return;
+#endif
   gui->showContextMenu(win->selPopup, pos, NULL, false);   //if(!pos.isNaN())
 }
 

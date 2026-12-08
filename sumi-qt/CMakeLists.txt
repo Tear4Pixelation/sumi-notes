@@ -39,6 +39,7 @@ target_compile_options(materialcolor PRIVATE -include optional)
 qt_add_executable(SumiQt
   main.cpp
   sumicanvas.h sumicanvas.cpp
+  coreaction.h coreaction.cpp
   iconprovider.h iconprovider.cpp
   materialcolors.h materialcolors.cpp
 )
@@ -54,11 +55,24 @@ qt_add_qml_module(SumiQt
     qml/FloatingToolbar.qml
     qml/ToolbarSegment.qml
     qml/BarButton.qml
+    qml/Icon.qml
+    qml/IconButton.qml
+    qml/TopBar.qml
+    qml/TabChip.qml
+    qml/MenuPopup.qml
+    qml/MenuGroup.qml
+    qml/MenuItemDelegate.qml
+    qml/OptionsRow.qml
+    qml/SelectionBar.qml
+    qml/Snackbar.qml
+    qml/PageIndicator.qml
+    qml/EditorMenus.qml
 )
 
 target_include_directories(SumiQt PRIVATE "${SUMI_ROOT}/syncscribble/qthost")
 # icons are read from the source tree for now (a real build embeds them)
-target_compile_definitions(SumiQt PRIVATE SUMI_ICON_DIR="${SUMI_ROOT}/scribbleres/icons")
+target_compile_definitions(SumiQt PRIVATE SUMI_ICON_DIR="${SUMI_ROOT}/scribbleres/icons"
+    SUMI_FONT_DIR="${SUMI_ROOT}/scribbleres/fonts")
 
 target_link_libraries(SumiQt PRIVATE
   Qt6::Gui Qt6::Quick Qt6::Svg

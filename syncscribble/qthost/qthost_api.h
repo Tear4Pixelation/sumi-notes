@@ -23,9 +23,10 @@ bool init(int argc, char** argv, void* (*glGetProcAddress)(const char*), float d
 bool pumpEvents();
 // milliseconds until the core's next timer is due, or -1 for none
 int msUntilNextTimer();
-// draws the active canvas into the currently bound framebuffer, fbWidth x fbHeight device pixels
-void render(int fbWidth, int fbHeight);
-// x, y in the window's logical (device independent) pixels; pressure 0..1 (1 for a mouse)
+// draws the active canvas into the currently bound framebuffer (fbHeight device pixels high), into the
+//  rectangle x, y, width x height device pixels, y down from the top - the canvas item's place in the window
+void render(int x, int y, int width, int height, int fbHeight);
+// x, y in the canvas's logical (device independent) pixels; pressure 0..1 (1 for a mouse)
 void pointer(int event, int source, float x, float y, float pressure, unsigned int buttons);
 // dx, dy in wheel notches (120 angle units = 1)
 void wheel(float dx, float dy, bool ctrl, bool shift, float x, float y);
@@ -40,6 +41,60 @@ bool openDocument(const char* path);
 // the pen toolbar's swatch row, as ARGB, in the colors the current tool would draw with; returns how many
 //  were written (at most maxCount)
 int penSwatches(unsigned int* argbOut, int maxCount);
+// the draw tool's thickness presets (always WidthPresets::COUNT, thin to thick); the one the pen is on, -1
+//  for none.  Selecting one sets the pen's width, as a tap on the ugui row does.
+int penWidthCount();
+int penWidthSelected();
+void selectPenWidth(int idx);
+
+// --- commands: every MainWindow Action by its name (createAction in mainwindow.cpp, e.g. "actionUndo",
+//  "actionShape_box"), and the options rows' toggles, which are plain buttons there, as "toggle:<name>"
+//  (eraseStroke, eraseRuled, eraseSwitchBack, selectTouching, selectSwitchBack, insSpaceSkipLines,
+//  insSpaceSwitchBack, shapeHeadStart, shapeHeadEnd, shapeRounded).  Triggering runs what a click on its
+//  ugui button runs.
+enum ActionState { ACTION_EXISTS = 1, ACTION_ENABLED = 2, ACTION_CHECKED = 4, ACTION_ONCE = 8 };
+bool triggerAction(const char* name);
+int actionState(const char* name);
+// translated title with '&' removed (actions only; a toggle has none); returns the length, 0 if unknown
+int actionTitle(const char* name, char* out, int maxLen);
+// the keyboard shortcuts (MainWindow::shortcuts: the built-in ones and the user's shortcutKeys), by index:
+//  the key in QKeySequence's syntax ("Ctrl+Shift+Left"; the strings date from Write's Qt days) and the
+//  action it runs.  The host registers them itself - the core sees no keys.
+int shortcutCount();
+bool shortcutAt(int idx, char* keyOut, int keyMaxLen, char* actionOut, int actionMaxLen);
+// the shortest shortcut of an action, for a menu's trailing text; 0 if it has none
+int actionShortcut(const char* name, char* out, int maxLen);
+
+// changes whenever anything the host shows from the core may have changed - action states, tabs, pen,
+//  page, selection popup, pending notices - so the host re-reads only then
+unsigned long long uiStateHash();
+
+// --- editor tabs (docs/agent/editor-tabs.md)
+int tabCount();
+int activeTab();  // -1 for an untitled document
+int tabTitle(int idx, char* out, int maxLen);
+bool switchToTab(int idx);
+bool closeTab(int idx);
+
+// --- page position of the active pane, 1-based page
+int currentPage();
+int pageCount();
+
+// --- the selection popup: the core asks for it where ugui would open its own (ScribbleApp::showSelToolbar);
+//  x, y is the corner it is anchored at, in canvas logical pixels.  pasteOnly: a tap on empty space offering
+//  only Paste.  It closes on the next press on the canvas, or when the host closes it.
+bool selectionPopup(float* x, float* y, bool* pasteOnly);
+void closeSelectionPopup();
+
+// --- notices: things the core would have shown in a ugui window the host has no version of yet (a modal
+//  dialog, a message box).  postNotice is the core's side.
+void postNotice(const char* text);
+int takeNotice(char* out, int maxLen);  // 0 when there is none
+
+// the app's UI theme (Preferences): true for light
+bool lightTheme();
+// the top tab bar setting (docs/agent/top-tab-bar.md): true when documents show as tabs in the editor's bar
+bool editorTabBar();
 
 void shutdown();
 

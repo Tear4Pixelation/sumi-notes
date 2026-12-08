@@ -18,7 +18,28 @@ QtObject {
     readonly property color selectedContainer: vibrant ? MaterialColors.tertiary : MaterialColors.tertiaryContainer
     readonly property color iconOnSelected: vibrant ? MaterialColors.onTertiary : MaterialColors.onTertiaryContainer
     readonly property color swatchOutline: MaterialColors.outlineVariant
-    readonly property color canvas: MaterialColors.surfaceDim  // behind the pages, where the core does not draw
+    // between groups of one toolbar (the quick settings): Hiki's menu divider color
+    readonly property color toolbarDivider: Qt.alpha(iconOnToolbar, 0.3)
+    readonly property color canvas: MaterialColors.surfaceContainerHigh  // behind the pages, where the core does not draw
+    // menus (Hiki's HikiMenuDefaults.colors): the toolbar's container; standard style dims the icons
+    readonly property color menuText: iconOnToolbar
+    readonly property color menuIcon: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurfaceVariant
+    readonly property color menuDanger: MaterialColors.error
+    // top app bar (holds the tabs): the canvas' own color, so bar and floating toolbars sit on one plane
+    //  instead of a dark band over the canvas (user: the darker bar "didn't seem quite right")
+    readonly property color topBarContainer: canvas
+    readonly property color iconOnTopBar: MaterialColors.onSurfaceVariant
+    // tabs are joined surfaces like the toolbars: the open ones quiet, the active one in the toolbar's color
+    readonly property color tabContainer: MaterialColors.surfaceContainerHighest
+    readonly property color tabText: MaterialColors.onSurfaceVariant
+    readonly property color activeTabContainer: toolbarContainer
+    readonly property color textOnActiveTab: iconOnToolbar
+    // snackbar (M3): inverse surface
+    readonly property color snackbarContainer: MaterialColors.inverseSurface
+    readonly property color textOnSnackbar: MaterialColors.inverseOnSurface
+    // page indicator: a quiet chip over the canvas
+    readonly property color chipContainer: MaterialColors.surfaceContainerHighest
+    readonly property color textOnChip: MaterialColors.onSurfaceVariant
     // elevation level 3 (Hiki: shadow 6 dp): the shadow role, at the selection popup's softness
     readonly property color shadow: Qt.alpha(MaterialColors.shadow, 0.45)
     readonly property int shadowOffsetY: 3
@@ -46,6 +67,64 @@ QtObject {
     readonly property int pressedCorner: 14        // ... its corners from round (20) to 14
     readonly property int minSpringMs: 120         // a quick tap still shows the spring
     readonly property int swatchSize: 24           // a color dot in its 40 button
+    readonly property var presetLineWidths: [2, 4, 7]  // the thickness presets, thin to thick, as bars
+    readonly property int dividerHeight: 20
+
+    // --- typography (M3 type scale) ---
+    readonly property string fontFamily: "Satoshi"    // the ugui UI font, until the Qt UI picks its own
+    readonly property int labelLargeSize: 14           // menu items, tabs, snackbar action
+    readonly property int labelLargeWeight: Font.Medium
+    readonly property int bodyMediumSize: 14           // snackbar text
+    readonly property int labelMediumSize: 12          // page indicator
+
+    // --- menus (Hiki's HikiMenu, M3 Expressive vertical menu) ---
+    readonly property int menuMinWidth: 112
+    readonly property int menuMaxWidth: 280
+    readonly property int menuItemHeight: 48
+    readonly property int menuGroupPadding: 4         // all sides (Hiki, user decision 2026-11-14)
+    readonly property int menuItemPaddingH: 12
+    readonly property int menuItemGap: 2
+    readonly property int menuIconSize: 20
+    readonly property int menuIconLabelGap: 8
+    readonly property int menuTrailingGap: 8
+    readonly property int menuGroupGap: 2             // groups are separate surfaces, connected
+    readonly property int menuOuterCorner: 16
+    readonly property int menuInnerCorner: 8          // where two groups meet
+    readonly property int menuItemEndCorner: 12       // an item at the menu's top or bottom (16 - padding)
+    readonly property int menuItemInnerCorner: 4
+    readonly property int menuItemActiveCorner: 12    // hovered, pressed, selected
+    readonly property int menuOffset: 4               // from the button that opened it
+    readonly property int menuShadowOffsetY: 2        // elevation level 2
+    readonly property int menuShadowBlur: 6
+
+    // --- top app bar with the tabs ---
+    readonly property int topBarHeight: 56
+    readonly property int topBarPaddingH: 8
+    readonly property int topBarSpacing: 4
+    readonly property int iconButtonSize: 40          // M3 small icon button
+    readonly property int topBarIconSize: 24
+    readonly property int tabHeight: 40
+    readonly property int tabPaddingH: 16
+    readonly property int tabCorner: 20               // full, where a tab does not meet another (inner: innerCorner)
+    readonly property int tabSpacing: segmentGap      // joined, like the toolbars
+    readonly property int tabMinWidth: 96             // ugui's floor and cap: the tabs share the strip equally
+    readonly property int tabMaxWidth: 360            //  (user: the wide tabs were better than title-sized)
+    readonly property int tabCloseSize: 24            // close button on the active tab
+    readonly property int tabCloseIconSize: 16
+
+    // --- floating row below the top bar ---
+    readonly property int toolbarTopMargin: 12        // below the top bar
+    readonly property int selectionBarOffset: 12      // from the selection's corner
+
+    // --- snackbar, page indicator ---
+    readonly property int snackbarHeight: 48
+    readonly property int snackbarCorner: 4
+    readonly property int snackbarPaddingH: 16
+    readonly property int snackbarMargin: 24
+    readonly property int snackbarDurationMs: 4000
+    readonly property int chipHeight: 32
+    readonly property int chipCorner: 8
+    readonly property int chipPaddingH: 12
 
     // --- motion (M3 Expressive fast spatial spring; effects as short tweens) ---
     readonly property real spatialSpring: 5.0      // SpringAnimation.spring

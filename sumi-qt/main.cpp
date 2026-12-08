@@ -1,3 +1,4 @@
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -21,6 +22,8 @@ int main(int argc, char* argv[])
   QGuiApplication app(argc, argv);
   app.setApplicationName("Sumi");
   SumiCanvas::setCommandLine(argc, argv);
+  // the UI font, from the source tree like the icons (Tokens.fontFamily)
+  QFontDatabase::addApplicationFont(QStringLiteral(SUMI_FONT_DIR "/Satoshi-Medium.otf"));
 
   QQmlApplicationEngine engine;
   engine.addImageProvider("icon", new IconProvider());

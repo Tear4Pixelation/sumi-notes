@@ -7,6 +7,7 @@
 #include "scribbleview.h"
 #if SUMI_QT_HOST
 #include "scribblearea.h"
+#include "qthost/qthost_api.h"
 #endif
 #include "canvaslayer.h"
 #include "scribbleconfig.h"
@@ -956,18 +957,19 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   return runApplication;
 }
 
-void Application::hostRender(int fbWidth, int fbHeight)
+void Application::hostRender(int x, int y, int width, int height, int fbHeight)
 {
   ScribbleArea* area = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
-  if(!area || !painter || fbWidth <= 0 || fbHeight <= 0)
+  if(!area || !painter || width <= 0 || height <= 0)
     return;
-  // the canvas fills the window; in UI units (device pixels / paintScale) like the rest of the core
-  Rect uiRect = Rect::wh(fbWidth/gui->paintScale, fbHeight/gui->paintScale);
+  // the canvas fills its item; in UI units (device pixels / paintScale) like the rest of the core.  Its
+  //  origin stays 0,0: the host gives pointer positions relative to the item (qthost.cpp)
+  Rect uiRect = Rect::wh(width/gui->paintScale, height/gui->paintScale);
   if(area->screenRect != uiRect) {
     area->screenOrigin = Point(0, 0);
     area->doResizeEvent(uiRect);
   }
-  painter->deviceRect = Rect::wh(fbWidth, fbHeight);
+  painter->deviceRect = Rect::wh(width, height);
   // canvas layers render their retained content first, in frames of their own (SvgGui::onBeforeDraw)
   ScribbleView::prepareLayers(painter, uiRect);
   painter->beginFrame();
@@ -978,20 +980,30 @@ void Application::hostRender(int fbWidth, int fbHeight)
   //  only the dirty rect into a retained framebuffer) - see docs/agent/qt-spike.md, performance
   area->doPaintEvent(painter, Rect());
   int prev = nvgluBindFramebuffer(nvglFB);
-  nvgluSetFramebufferSize(nvglFB, fbWidth, fbHeight, nvglFBFlags);
+  nvgluSetFramebufferSize(nvglFB, width, height, nvglFBFlags);
+  GLint canvasFBO = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &canvasFBO);
   painter->endFrame();
   nvgluSetScissor(0, 0, 0, 0);
-  nvgluBlitFramebuffer(nvglFB, prev);  // to Qt's framebuffer, and rebinds it
+  // to the item's place in Qt's framebuffer (GL's y runs up), then Qt's framebuffer is bound again
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, canvasFBO);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev);
+  int bottom = fbHeight - y - height;
+  glBlitFramebuffer(0, 0, width, height, x, bottom, x + width, bottom + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER, prev);
 }
 
 // What ScribbleWidget's handler and SvgGui's pointer translation do for an SDL window, done here directly:
 //  the ugui window is never laid out, so SvgGui cannot hit test into it.  x, y are the window's logical
-//  pixels; the canvas is the whole window (hostRender), so they are the canvas's too.
+//  pixels relative to the canvas item, whose top left is the area's origin (hostRender).
 void Application::hostPointer(int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure)
 {
   ScribbleView* view = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
   if(!view || !gui)
     return;
+  // a press anywhere on the canvas closes the selection popup, as an outside press closes ugui's
+  if(sdlType == SDL_FINGERDOWN)
+    ScribbleApp::app->hostSelPopupOpen = false;
   SDL_Event event = {};
   event.type = sdlType;
   event.tfinger.timestamp = SDL_GetTicks();
@@ -1000,7 +1012,10 @@ void Application::hostPointer(int sdlType, long long touchId, unsigned int butto
   event.tfinger.x = x*gui->inputScale;
   event.tfinger.y = y*gui->inputScale;
   event.tfinger.pressure = pressure;
-  if(view->scribbleInput->sdlEvent(gui, &event))
+  bool handled = view->scribbleInput->sdlEvent(gui, &event);
+  // a press or release can change what the UI shows (undo, the selection) whether or not the input layer
+  //  reports it handled; the doc's refresh is what flushes that to MainWindow::refreshUI
+  if(handled || sdlType != SDL_FINGERMOTION)
     view->doRefresh();
 }
 
@@ -1298,6 +1313,7 @@ int Application::execDialog(Dialog* dialog)
   // a modal ugui dialog would run its own event loop with nothing on screen: cancelled, until it has a QML
   //  version (docs/agent/qt-spike.md)
   PLATFORM_LOG("Qt host: modal dialog skipped\n");
+  SumiHost::postNotice("");  // the host names it from the command it just ran
   return Dialog::CANCELLED;
 #endif
   execWindow(dialog);
@@ -1306,6 +1322,15 @@ int Application::execDialog(Dialog* dialog)
 
 void Application::asyncDialog(Dialog* dialog, const std::function<void(int)>& callback)
 {
+#if SUMI_QT_HOST
+  // as execDialog: a ugui window would be an invisible modal that swallows the canvas' input
+  PLATFORM_LOG("Qt host: async dialog skipped\n");
+  SumiHost::postNotice("");
+  if(callback)
+    callback(Dialog::CANCELLED);
+  SvgGui::delayDeleteWin(dialog);
+  return;
+#endif
   dialog->onFinished = [dialog, callback](int res){
     if(callback)
       callback(res);

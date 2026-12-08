@@ -91,10 +91,20 @@ void SumiCanvas::renderCanvas()
     }
   }
   if(m_ready) {
+    // the item's place in the window, in device pixels
     const qreal ratio = m_window->effectiveDevicePixelRatio();
-    SumiHost::render(int(m_window->width()*ratio + 0.5), int(m_window->height()*ratio + 0.5));
+    const QRectF rect = mapRectToScene(boundingRect());
+    const int left = int(rect.left()*ratio + 0.5), top = int(rect.top()*ratio + 0.5);
+    SumiHost::render(left, top, int(rect.right()*ratio + 0.5) - left, int(rect.bottom()*ratio + 0.5) - top,
+        int(m_window->height()*ratio + 0.5));
   }
   m_window->endExternalCommands();
+}
+
+void SumiCanvas::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry)
+{
+  QQuickItem::geometryChange(newGeometry, oldGeometry);
+  requestFrame();
 }
 
 void SumiCanvas::shutdownCore()
@@ -126,6 +136,25 @@ void SumiCanvas::syncFromCore()
 {
   if(!m_ready)
     return;
+  takeNotices();
+  const unsigned long long hash = SumiHost::uiStateHash();
+  if(hash != m_stateHash) {
+    m_stateHash = hash;
+    QStringList tabs;
+    char title[512];
+    for(int i = 0; i < SumiHost::tabCount(); ++i) {
+      SumiHost::tabTitle(i, title, sizeof(title));
+      tabs.append(QString::fromUtf8(title));
+    }
+    m_tabs = tabs;
+    float popupX = 0, popupY = 0;
+    bool pasteOnly = false;
+    m_selectionPopupOpen = SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly);
+    m_selectionPopupPos = QPointF(popupX, popupY);
+    m_selectionPopupPasteOnly = pasteOnly;
+    ++m_revision;
+    emit uiChanged();
+  }
   int tool = SumiHost::currentTool();
   if(tool != m_tool) {
     m_tool = tool;
@@ -146,6 +175,126 @@ void SumiCanvas::syncFromCore()
     m_swatches = swatches;
     emit swatchesChanged();
   }
+}
+
+void SumiCanvas::takeNotices()
+{
+  char text[512];
+  while(SumiHost::takeNotice(text, sizeof(text)) > 0) {
+    const QString message = QString::fromUtf8(text).trimmed();
+    // an empty notice is a skipped dialog, named after the command that opened it
+    if(message.isEmpty())
+      emit notice(m_lastCommandTitle.isEmpty() ? tr("This dialog isn't in the Qt UI yet")
+          : tr("%1 isn't in the Qt UI yet").arg(m_lastCommandTitle));
+    else
+      emit notice(tr("Message not shown: %1").arg(message));
+  }
+}
+
+int SumiCanvas::penWidthCount() const { return m_ready ? SumiHost::penWidthCount() : 0; }
+int SumiCanvas::penWidthSelected() const { return m_ready ? SumiHost::penWidthSelected() : -1; }
+int SumiCanvas::activeTab() const { return m_ready ? SumiHost::activeTab() : -1; }
+int SumiCanvas::currentPage() const { return m_ready ? SumiHost::currentPage() : 0; }
+int SumiCanvas::pageCount() const { return m_ready ? SumiHost::pageCount() : 0; }
+bool SumiCanvas::lightTheme() const { return m_ready && SumiHost::lightTheme(); }
+// on by default (topTabBar 2); before the core is up the bar keeps its default rather than flickering
+bool SumiCanvas::editorTabBar() const { return !m_ready || SumiHost::editorTabBar(); }
+
+void SumiCanvas::selectPenWidth(int idx)
+{
+  if(!m_ready)
+    return;
+  SumiHost::selectPenWidth(idx);
+  syncFromCore();
+}
+
+bool SumiCanvas::trigger(const QString& name)
+{
+  if(!m_ready)
+    return false;
+  // "Page Setup..." names the dialog it opens: without the dots
+  m_lastCommandTitle = title(name);
+  while(m_lastCommandTitle.endsWith('.') || m_lastCommandTitle.endsWith(QChar(0x2026)))
+    m_lastCommandTitle.chop(1);
+  const bool ran = SumiHost::triggerAction(name.toUtf8().constData());
+  syncFromCore();
+  requestFrame();
+  return ran;
+}
+
+bool SumiCanvas::exists(const QString& name) const
+{
+  return m_ready && (SumiHost::actionState(name.toUtf8().constData()) & SumiHost::ACTION_EXISTS);
+}
+
+bool SumiCanvas::isEnabled(const QString& name) const
+{
+  return m_ready && (SumiHost::actionState(name.toUtf8().constData()) & SumiHost::ACTION_ENABLED);
+}
+
+bool SumiCanvas::isChecked(const QString& name) const
+{
+  return m_ready && (SumiHost::actionState(name.toUtf8().constData()) & SumiHost::ACTION_CHECKED);
+}
+
+bool SumiCanvas::isOnce(const QString& name) const
+{
+  return m_ready && (SumiHost::actionState(name.toUtf8().constData()) & SumiHost::ACTION_ONCE);
+}
+
+QString SumiCanvas::title(const QString& name) const
+{
+  if(!m_ready)
+    return QString();
+  char text[256];
+  return SumiHost::actionTitle(name.toUtf8().constData(), text, sizeof(text)) > 0 ? QString::fromUtf8(text) : QString();
+}
+
+QString SumiCanvas::shortcut(const QString& name) const
+{
+  if(!m_ready)
+    return QString();
+  char text[128];
+  return SumiHost::actionShortcut(name.toUtf8().constData(), text, sizeof(text)) > 0 ? QString::fromUtf8(text) : QString();
+}
+
+QVariantList SumiCanvas::shortcuts() const
+{
+  QVariantList result;
+  if(!m_ready)
+    return result;
+  char key[128], action[128];
+  for(int i = 0; i < SumiHost::shortcutCount(); ++i) {
+    if(SumiHost::shortcutAt(i, key, sizeof(key), action, sizeof(action)))
+      result.append(QVariantMap{{"key", QString::fromUtf8(key)}, {"action", QString::fromUtf8(action)}});
+  }
+  return result;
+}
+
+void SumiCanvas::switchToTab(int idx)
+{
+  if(!m_ready)
+    return;
+  SumiHost::switchToTab(idx);
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::closeTab(int idx)
+{
+  if(!m_ready)
+    return;
+  SumiHost::closeTab(idx);
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::closeSelectionPopup()
+{
+  if(!m_ready)
+    return;
+  SumiHost::closeSelectionPopup();
+  syncFromCore();
 }
 
 void SumiCanvas::setTool(int tool)
@@ -170,6 +319,7 @@ void SumiCanvas::undo()
   if(!m_ready)
     return;
   SumiHost::undo();
+  syncFromCore();
   requestFrame();
 }
 
@@ -178,6 +328,7 @@ void SumiCanvas::redo()
   if(!m_ready)
     return;
   SumiHost::redo();
+  syncFromCore();
   requestFrame();
 }
 
@@ -226,15 +377,16 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
     return QQuickItem::eventFilter(watched, event);
 
   auto* tablet = static_cast<QTabletEvent*>(event);
-  const QPointF pos = tablet->position();  // window coordinates: the canvas fills the window
+  const QPointF scenePos = tablet->position();  // window coordinates
+  const QPointF pos = mapFromScene(scenePos);
   if(type == QEvent::TabletPress) {
-    if(!canvasIsTopmostAt(pos))
+    if(!canvasIsTopmostAt(scenePos))
       return false;  // a pen on the toolbar: Qt synthesizes the mouse press the button wants
     m_penOnCanvas = true;
   }
   else if(!m_penOnCanvas) {
     // hover, or a stroke that started on a control
-    if(type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton && canvasIsTopmostAt(pos)) {
+    if(type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton && canvasIsTopmostAt(scenePos)) {
       tablet->accept();
       return true;
     }
@@ -249,10 +401,9 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
       : type == QEvent::TabletRelease ? SumiHost::POINTER_RELEASE : SumiHost::POINTER_MOVE;
   SumiHost::pointer(pointerEvent, eraser ? SumiHost::SOURCE_ERASER : SumiHost::SOURCE_PEN,
       float(pos.x()), float(pos.y()), float(tablet->pressure()), buttons);
-  if(type == QEvent::TabletRelease) {
+  if(type == QEvent::TabletRelease)
     m_penOnCanvas = false;
-    syncFromCore();
-  }
+  syncFromCore();
   requestFrame();
   tablet->accept();
   return true;
@@ -264,9 +415,10 @@ void SumiCanvas::mousePressEvent(QMouseEvent* event)
     event->ignore();
     return;
   }
-  const QPointF pos = event->scenePosition();
+  const QPointF pos = event->position();
   SumiHost::pointer(SumiHost::POINTER_PRESS, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
       buttonMask(event->button()));
+  syncFromCore();
   requestFrame();
   event->accept();
 }
@@ -275,7 +427,7 @@ void SumiCanvas::mouseMoveEvent(QMouseEvent* event)
 {
   if(!m_ready)
     return;
-  const QPointF pos = event->scenePosition();
+  const QPointF pos = event->position();
   SumiHost::pointer(SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
       buttonMask(event->buttons()));
   requestFrame();
@@ -285,7 +437,7 @@ void SumiCanvas::mouseReleaseEvent(QMouseEvent* event)
 {
   if(!m_ready)
     return;
-  const QPointF pos = event->scenePosition();
+  const QPointF pos = event->position();
   SumiHost::pointer(SumiHost::POINTER_RELEASE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
       buttonMask(event->button()));
   syncFromCore();
@@ -296,11 +448,12 @@ void SumiCanvas::wheelEvent(QWheelEvent* event)
 {
   if(!m_ready)
     return;
-  const QPointF pos = event->scenePosition();
+  const QPointF pos = event->position();
   const QPoint angle = event->angleDelta();
   const Qt::KeyboardModifiers mods = event->modifiers();
   SumiHost::wheel(angle.x()/120.0f, angle.y()/120.0f, mods & Qt::ControlModifier, mods & Qt::ShiftModifier,
       float(pos.x()), float(pos.y()));
+  syncFromCore();  // the page number follows a scroll
   requestFrame();
   event->accept();
 }

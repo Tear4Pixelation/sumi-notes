@@ -258,6 +258,12 @@ public:
   void refreshUI(ScribbleDoc* doc, int reason);
   bool oneTimeTip(const char* id, Point pos = {}, const char* message = NULL);
   void showSelToolbar(Point pos, bool pasteOnly = false);
+#if SUMI_QT_HOST
+  // the Qt host draws its own selection popup where showSelToolbar would open ugui's (qthost.cpp)
+  bool hostSelPopupOpen = false;
+  bool hostSelPopupPasteOnly = false;
+  Point hostSelPopupPos;
+#endif
   void doCommand(int cmd);
   void setClipboard(Clipboard* cb, const Page* srcpage, int flags);
   void loadClipboardText(const char* clipText, size_t len = 0);

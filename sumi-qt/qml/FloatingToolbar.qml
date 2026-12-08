@@ -2,54 +2,58 @@ import QtQuick
 import Sumi
 
 // The canvas toolbar, as Hiki's formatting bar: separate M3 Expressive floating toolbars joined like a split
-//  button - the drawing tools and history side by side, and, while open, the quick settings stacked on top
-//  of both (the segmentation then runs vertically as well).  Tapping the selected pen or highlighter again
-//  opens the quick settings, as it opens the options row in the ugui app; any other tool closes them.
+//  button - Pan and the eight tools beside History - and, while open, the quick settings of the tool in hand
+//  stacked under both (the segmentation then runs vertically as well).  It sits at the top, below the top
+//  bar, as the ugui toolbar does.
+// The tools are the core's actions (checked = the tool in hand).  Tapping the tool in hand again opens or
+//  closes its quick settings, as it opens its options row in the ugui app; while they are open they follow
+//  the tool, whoever changes it (ugui's updateMode: "an options row left open follows a mode change").
 Item {
     id: toolbar
     required property SumiCanvas canvas
 
     property bool quickSettingsOpen: false
-    readonly property bool drawTool: canvas.tool === SumiCanvas.Pen || canvas.tool === SumiCanvas.Highlighter
-    readonly property bool quickSettingsShown: quickSettings.visible
+
+    readonly property var tools: [
+        { action: "actionPan", icon: "ic_menu_pan", mode: "" },
+        { action: "actionDraw", icon: "ic_menu_draw", mode: "stroke" },
+        { action: "actionErase", icon: "ic_menu_erase", mode: "erase" },
+        { action: "actionHighlight", icon: "ic_menu_highlight", mode: "stroke" },
+        { action: "actionSelect", icon: "ic_menu_select_tool", mode: "select" },
+        { action: "actionShapes", icon: "ic_menu_shapes", mode: "shapes" },
+        { action: "actionEphemeral", icon: "ic_menu_ephemeral", mode: "stroke" },
+        { action: "actionTape", icon: "ic_menu_tape", mode: "stroke" },
+        { action: "actionInsert_Space", icon: "ic_menu_insert_space", mode: "insertSpace" }
+    ]
+    // the options of the tool in hand, "" when it has none (or no tool is shown checked); read again
+    //  whenever the core's state changes
+    property string mode: ""
+    function readMode() {
+        for (const tool of tools) {
+            if (canvas.isChecked(tool.action))
+                return tool.mode
+        }
+        return ""
+    }
+    Connections {
+        target: toolbar.canvas
+        function onUiChanged() { toolbar.mode = toolbar.readMode() }
+    }
+    readonly property bool quickSettingsShown: quickSettingsOpen && mode !== ""
 
     implicitWidth: column.width
     implicitHeight: column.height
 
     function pickTool(tool) {
-        if (canvas.tool === tool && drawTool)
+        if (canvas.isChecked(tool.action))
             quickSettingsOpen = !quickSettingsOpen
         else
-            canvas.tool = tool
-    }
-
-    Connections {
-        target: toolbar.canvas
-        function onToolChanged() { if (!toolbar.drawTool) toolbar.quickSettingsOpen = false }
+            canvas.trigger(tool.action)
     }
 
     Column {
         id: column
         spacing: Tokens.segmentGap
-
-        ToolbarSegment {
-            id: quickSettings
-            joinBottom: true
-            minimumWidth: bar.width
-            opacity: toolbar.quickSettingsOpen ? 1 : 0
-            visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
-
-            Repeater {
-                model: toolbar.canvas.swatches
-                BarButton {
-                    required property color modelData
-                    swatch: modelData
-                    selected: Qt.colorEqual(modelData, toolbar.canvas.penColor)
-                    onClicked: toolbar.canvas.penColor = modelData
-                }
-            }
-        }
 
         Row {
             id: bar
@@ -57,48 +61,50 @@ Item {
 
             ToolbarSegment {
                 joinRight: true
-                joinTop: toolbar.quickSettingsShown
+                joinBottom: toolbar.quickSettingsShown
 
-                BarButton {
-                    icon: "ic_menu_draw"
-                    selected: toolbar.canvas.tool === SumiCanvas.Pen
-                    onClicked: toolbar.pickTool(SumiCanvas.Pen)
-                }
-                BarButton {
-                    icon: "ic_menu_highlight"
-                    selected: toolbar.canvas.tool === SumiCanvas.Highlighter
-                    onClicked: toolbar.pickTool(SumiCanvas.Highlighter)
-                }
-                BarButton {
-                    icon: "ic_menu_erase"
-                    selected: toolbar.canvas.tool === SumiCanvas.Eraser
-                    onClicked: toolbar.pickTool(SumiCanvas.Eraser)
-                }
-                BarButton {
-                    icon: "ic_menu_select"
-                    selected: toolbar.canvas.tool === SumiCanvas.Select
-                    onClicked: toolbar.pickTool(SumiCanvas.Select)
-                }
-                BarButton {
-                    icon: "ic_menu_pan"
-                    selected: toolbar.canvas.tool === SumiCanvas.Pan
-                    onClicked: toolbar.pickTool(SumiCanvas.Pan)
+                Repeater {
+                    model: toolbar.tools
+                    BarButton {
+                        required property var modelData
+                        icon: modelData.icon
+                        selected: toolAction.checked
+                        onClicked: toolbar.pickTool(modelData)
+                        CoreAction { id: toolAction; canvas: toolbar.canvas; name: modelData.action }
+                    }
                 }
             }
 
             ToolbarSegment {
                 joinLeft: true
-                joinTop: toolbar.quickSettingsShown
+                joinBottom: toolbar.quickSettingsShown
 
                 BarButton {
                     icon: "ic_menu_undo"
-                    onClicked: toolbar.canvas.undo()
+                    enabled: undoAction.enabled
+                    onClicked: undoAction.trigger()
+                    CoreAction { id: undoAction; canvas: toolbar.canvas; name: "actionUndo" }
                 }
                 BarButton {
                     icon: "ic_menu_redo"
-                    onClicked: toolbar.canvas.redo()
+                    enabled: redoAction.enabled
+                    onClicked: redoAction.trigger()
+                    CoreAction { id: redoAction; canvas: toolbar.canvas; name: "actionRedo" }
                 }
             }
+        }
+
+        OptionsRow {
+            id: quickSettings
+            canvas: toolbar.canvas
+            mode: toolbar.mode
+            joinTop: true
+            minimumWidth: bar.width
+            // as wide as the bar, and centred under it when wider
+            x: (bar.width - width) / 2
+            opacity: toolbar.quickSettingsShown ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
         }
     }
 }

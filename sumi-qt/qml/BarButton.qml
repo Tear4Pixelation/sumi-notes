@@ -5,13 +5,15 @@ import Sumi
 // A floating toolbar button (Hiki's BarButton): no container, a flat round state layer, a round fill in the
 //  selected colors when selected.  Pressing springs it pressWidening wider (corners round -> pressedCorner),
 //  held at least minSpringMs so a quick tap still shows it; the toolbar grows with it.
-// Shows an icon from scribbleres/icons, or a color dot when swatch is set (quick settings).
+// Shows an icon from scribbleres/icons, a color dot (swatch, quick settings), or a thickness preset as a bar
+//  of lineWidth (quick settings).
 Item {
     id: button
 
     property string icon: ""
     property color swatch: "transparent"
-    readonly property bool isSwatch: icon === ""
+    property real lineWidth: 0
+    readonly property bool isSwatch: icon === "" && lineWidth <= 0
     property bool selected: false
     signal clicked()
 
@@ -45,14 +47,24 @@ Item {
     }
 
     Image {
-        visible: !button.isSwatch
+        visible: button.icon !== ""
         anchors.centerIn: parent
         width: Tokens.iconSize
         height: Tokens.iconSize
         opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
         sourceSize: Qt.size(Tokens.iconSize * Screen.devicePixelRatio, Tokens.iconSize * Screen.devicePixelRatio)
         // the color goes without its '#', which would start the URL's fragment
-        source: button.isSwatch ? "" : "image://icon/" + button.icon + "?" + String(button.contentColor).substring(1)
+        source: button.icon === "" ? "" : "image://icon/" + button.icon + "?" + String(button.contentColor).substring(1)
+    }
+
+    Rectangle {
+        visible: button.lineWidth > 0
+        anchors.centerIn: parent
+        width: Tokens.iconSize
+        height: button.lineWidth
+        radius: height / 2
+        color: button.contentColor
+        opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
     }
 
     Rectangle {

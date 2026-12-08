@@ -1,0 +1,101 @@
+import QtQuick
+import QtQuick.Window
+import Sumi
+
+// The editor's menus, with what the ugui ones hold (docs/agent/top-tab-bar.md, "Overflow menu cleanup";
+//  mainwindow.cpp createViewPopup, addMenuActions, AddPageMenu).  Entries name the core's actions, so a
+//  title, a shortcut and whether an item is on or available come from the core; an action that opens a
+//  ugui dialog runs, and the Qt UI tells that the dialog is not here yet (Main.qml, notice).
+// Left out on purpose, because the Qt UI shows one canvas and no ugui chrome: Split View, Status Bar,
+//  Whiteboard while syncing, Testing.  The Add Page popup's paper chooser is a ugui widget: the Qt menu
+//  adds a page like the current one.
+Item {
+    id: menus
+
+    required property SumiCanvas canvas
+    required property Window hostWindow
+
+    readonly property bool mobile: Qt.platform.os === "ios" || Qt.platform.os === "android"
+
+    property alias view: viewMenu
+    property alias overflow: overflowMenu
+    property alias addPage: addPageMenu
+    property alias insert: insertMenu
+
+    // opens `menu` below `button`, or closes it when it is the one open (a second press on its button)
+    function toggle(menu, button, alignRight) {
+        if (menu.visible)
+            menu.close()
+        else
+            menu.openBelow(button, alignRight)
+    }
+
+    MenuPopup {
+        id: viewMenu
+        canvas: menus.canvas
+        groups: [
+            [ { action: "actionPrevious_View", icon: "ic_menu_back" },
+              { action: "actionNext_View", icon: "ic_menu_forward" } ],
+            [ { action: "actionZoom_In" },
+              { action: "actionZoom_Out" },
+              { action: "actionReset_Zoom" },
+              { action: "actionZoom_Width" },
+              { action: "actionZoom_All" } ],
+            // fullscreen is the Qt window's: the core's action would ask SDL, which has no window here
+            [ { text: qsTr("Fullscreen"), icon: "ic_menu_fullscreen", trailing: "F11",
+                checked: () => menus.hostWindow.visibility === Window.FullScreen,
+                onTriggered: () => menus.toggleFullscreen() },
+              { action: "actionInvertColors", icon: "ic_menu_visible" } ]
+        ]
+    }
+
+    function toggleFullscreen() {
+        hostWindow.visibility = hostWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
+    }
+
+    MenuPopup {
+        id: overflowMenu
+        canvas: menus.canvas
+        groups: [
+            [ { text: qsTr("Export"), icon: "ic_menu_share", submenu: [
+                  [ { action: "actionExport_PDF", visible: !menus.mobile },
+                    { action: "actionSend_PDF", visible: menus.mobile },
+                    { action: "actionSend_HTML", visible: menus.mobile },
+                    { action: "actionSend_Page", visible: menus.mobile },
+                    { action: "actionExport_PNG" } ],
+                  [ { action: "actionSave_As" } ] ] },
+              { action: "actionShare_Document", icon: "ic_menu_people" } ],
+            [ { action: "actionPage_Setup", icon: "ic_menu_document" },
+              { action: "actionConvert_Subpage", icon: "ic_menu_pages" },
+              { action: "actionChange_Margin", icon: "ic_menu_stretch" } ],
+            [ { action: "actionTheme", icon: "ic_menu_add_color" },
+              { action: "actionPreferences", icon: "ic_menu_settings" } ],
+            [ { action: "actionDelete_Page", icon: "ic_menu_discard", danger: true } ]
+        ]
+    }
+
+    MenuPopup {
+        id: addPageMenu
+        canvas: menus.canvas
+        groups: [
+            [ { action: "actionNew_Page_After", icon: "ic_menu_append_page" },
+              { action: "actionNew_Page_Before", icon: "ic_menu_last_page" } ],
+            [ { action: "actionScan_Page", icon: "ic_menu_add_doc" },
+              { action: "actionInsertDocument", icon: "ic_menu_file_plus" },
+              { action: "actionInsert_PDF", icon: "ic_menu_pdf" } ]
+        ]
+    }
+
+    MenuPopup {
+        id: insertMenu
+        canvas: menus.canvas
+        groups: [
+            [ { action: "actionAddPatch", icon: "ic_menu_toggle_ruled" },
+              { action: "actionAddAxesPatch", icon: "ic_menu_shape_line" } ],
+            [ { action: "actionAddScan", icon: "ic_menu_add_doc" },
+              { action: "actionAddNativeDocument", icon: "ic_menu_file_plus" },
+              { action: "actionAddDocument", icon: "ic_menu_pdf" },
+              { action: "actionAddPhoto", icon: "ic_menu_add_pic" } ]
+        ]
+    }
+}

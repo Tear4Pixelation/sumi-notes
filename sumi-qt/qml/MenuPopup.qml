@@ -1,0 +1,143 @@
+import QtQuick
+import QtQuick.Templates as T
+import Sumi
+
+// A menu (Hiki's HikiMenu, M3 Expressive vertical menu): groups of items as connected surfaces, each as
+//  wide as the widest item (112 to 280).  Opened below a button (openBelow), its left edge on the button's,
+//  or its right edge when alignRight.  An item with a submenu opens it beside the item, its first item level
+//  with it, on the other side when it does not fit in the window; hovering another item closes it.  The
+//  submenu is drawn inside this popup rather than as a popup of its own, so a press on it is never an
+//  outside press that closes the menu under it.
+// groups: an array of arrays of entries (MenuItemDelegate).  An entry whose action the core does not have
+//  (another platform's, a debug one) is left out, and a group left empty with it.
+T.Popup {
+    id: menu
+
+    required property SumiCanvas canvas
+    property var groups: []
+
+    property var openSubmenuEntry: null
+    // which item's submenu is open, by key: an entry reaches a delegate as a copy (a Repeater's modelData),
+    //  so it cannot be compared by identity
+    readonly property string openSubmenuKey: openSubmenuEntry ? entryKey(openSubmenuEntry) : ""
+    function entryKey(entry) { return entry.action || entry.text || "" }
+    property real submenuY: 0
+    property bool submenuOnLeft: false
+
+    parent: T.Overlay.overlay
+    padding: 0
+    margins: Tokens.menuOffset
+    // modal without a dim: the press that closes the menu is used up, as ugui's (it never starts a stroke,
+    //  and a press on the button that opened it closes it rather than opening it again)
+    modal: true
+    dim: false
+    // Escape as a window shortcut: the popup does not reliably get the key focus CloseOnEscape needs
+    Shortcut {
+        sequence: "Escape"
+        enabled: menu.visible
+        onActivated: menu.close()
+    }
+    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+    background: null
+    onClosed: closeSubmenu()
+
+    // filtered when the menu opens (and a submenu when it opens): which actions exist does not change while
+    //  a menu is up
+    property var shownGroups: []
+    property var shownSubmenuGroups: []
+    onAboutToShow: shownGroups = visibleGroups(groups)
+    function visibleGroups(source) {
+        const shown = []
+        for (const group of source || []) {
+            const entries = group.filter(entry => entry.visible !== false
+                && (!entry.action || canvas.exists(entry.action)))
+            if (entries.length > 0)
+                shown.push(entries)
+        }
+        return shown
+    }
+
+    property real anchorX: 0  // the opening button's left or right edge, in the overlay
+    function openBelow(button, alignRight) {
+        const corner = button.mapToItem(parent, alignRight ? button.width : 0, button.height)
+        anchorX = corner.x
+        y = corner.y + Tokens.menuOffset
+        menuAlignRight = !!alignRight
+        open()
+    }
+    property bool menuAlignRight: false
+    x: (menuAlignRight ? anchorX - mainColumn.width : anchorX)
+        - (submenuOnLeft && openSubmenuEntry ? subColumn.width + Tokens.menuGroupGap : 0)
+
+    function openSubmenu(entry, delegate) {
+        if (openSubmenuKey !== entryKey(entry))
+            shownSubmenuGroups = visibleGroups(entry.submenu)
+        openSubmenuEntry = entry
+        // its first item level with the item: the submenu's group padding above it
+        submenuY = delegate.mapToItem(mainColumn, 0, 0).y - Tokens.menuGroupPadding
+        const right = parent.mapFromItem(mainColumn, mainColumn.width, 0).x
+        submenuOnLeft = right + Tokens.menuGroupGap + subColumn.width > parent.width - Tokens.menuOffset
+    }
+    function closeSubmenu() { openSubmenuEntry = null }
+
+    // runs the entry and closes the whole menu first, so what it opens (a snackbar, a dialog) is not under it
+    function activate(entry) {
+        close()
+        if (entry.onTriggered)
+            entry.onTriggered()
+        else if (entry.action)
+            canvas.trigger(entry.action)
+    }
+
+    contentItem: Item {
+        implicitWidth: mainColumn.width + (menu.openSubmenuEntry ? Tokens.menuGroupGap + subColumn.width : 0)
+        implicitHeight: Math.max(mainColumn.height, menu.openSubmenuEntry ? menu.submenuY + subColumn.height : 0)
+
+        MenuColumn {
+            id: mainColumn
+            popup: menu
+            x: menu.submenuOnLeft && menu.openSubmenuEntry ? subColumn.width + Tokens.menuGroupGap : 0
+            groups: menu.shownGroups
+        }
+
+        MenuColumn {
+            id: subColumn
+            popup: menu
+            visible: !!menu.openSubmenuEntry
+            inSubmenu: true
+            x: menu.submenuOnLeft ? 0 : mainColumn.width + Tokens.menuGroupGap
+            y: menu.submenuY
+            groups: menu.openSubmenuEntry ? menu.shownSubmenuGroups : []
+        }
+    }
+
+    // the groups stacked 2 apart, all as wide as the widest item of any of them
+    component MenuColumn: Column {
+        id: column
+        required property MenuPopup popup
+        property var groups: []
+        property bool inSubmenu: false
+        spacing: Tokens.menuGroupGap
+        width: {
+            let widest = Tokens.menuMinWidth
+            for (let i = 0; i < children.length; ++i)
+                widest = Math.max(widest, children[i].contentWidth || 0)
+            return Math.min(Tokens.menuMaxWidth, widest)
+        }
+
+        Repeater {
+            model: column.groups
+            MenuGroup {
+                required property var modelData
+                required property int index
+                width: column.width
+                entries: modelData
+                canvas: column.popup.canvas
+                menu: column.popup
+                inSubmenu: column.inSubmenu
+                first: index === 0
+                last: index === column.groups.length - 1
+            }
+        }
+    }
+}

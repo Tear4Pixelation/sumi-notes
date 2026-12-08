@@ -1,0 +1,54 @@
+import QtQuick
+import Sumi
+
+// M3 standard icon button (small, 40): no container, a round state layer; `selected` gives it a filled
+//  container (M3's toggle icon button, filled), `highlighted` keeps the pressed look while its menu is open.
+Item {
+    id: button
+
+    property string icon: ""
+    property bool selected: false
+    property bool highlighted: false
+    property string tooltip: ""
+    property color contentColor: selected ? MaterialColors.onSecondaryContainer : Tokens.iconOnTopBar
+    property color containerColor: MaterialColors.secondaryContainer
+    signal clicked()
+    signal pressed()
+
+    implicitWidth: Tokens.iconButtonSize
+    implicitHeight: Tokens.iconButtonSize
+
+    Rectangle {
+        anchors.fill: parent
+        radius: width / 2
+        color: button.selected ? button.containerColor : "transparent"
+        Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
+    }
+
+    // state layer
+    Rectangle {
+        anchors.fill: parent
+        radius: width / 2
+        color: button.contentColor
+        opacity: !button.enabled ? 0 : mouse.pressed || button.highlighted ? Tokens.pressedStateOpacity
+            : mouse.containsMouse ? Tokens.hoverStateOpacity : 0
+        Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
+    }
+
+    Icon {
+        anchors.centerIn: parent
+        name: button.icon
+        color: button.contentColor
+        size: Tokens.topBarIconSize
+        opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
+    }
+
+    MouseArea {
+        id: mouse
+        anchors.fill: parent
+        hoverEnabled: true
+        enabled: button.enabled
+        onPressed: button.pressed()
+        onClicked: button.clicked()
+    }
+}

@@ -35,12 +35,12 @@ AGENT_DISPLAY_APP=/path/to/wrapper.sh ../tools/agent-display.sh run -- --library
 
 ```
 Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
- ├─ SumiCanvas (QQuickItem, fills the window) ── beforeRenderPassRecording ─┐
+ ├─ SumiCanvas (QQuickItem, below the top bar) ── beforeRenderPassRecording ─┐
  │     QTimer 8 ms ─ SumiHost::pumpEvents()  (SDL timers/user events → SvgGui)  │
  │     pointer/tablet/wheel → SumiHost::pointer()/wheel()                    │
- └─ QML: FloatingToolbar, Shortcuts                                         ▼
+ └─ QML: TopBar, toolbars, menus, SelectionBar, Shortcuts                  ▼
                          libsumicore.a: Application::hostRender() → ScribbleArea::doPaintEvent()
-                         into nanovg's own FBO, blitted onto Qt's framebuffer, QML drawn on top
+                         into nanovg's own FBO, blitted into the item's rect, QML drawn on top
 ```
 
 - **`syncscribble/qthost/qthost_api.h` is the only header the Qt side includes**, plain types only.
@@ -63,10 +63,15 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
   (one notch moved the view a third of a px).
 - **Tool state flows back**: the core changes tool by itself (Switch Back after an erase, pen buttons),
   so `SumiCanvas::syncFromCore()` reads tool and colour back after every input and pump.
-- **Modal ugui dialogs are skipped** in host builds: `ScribbleApp::messageBox()` returns `""` and
-  `Application::execDialog()` returns `CANCELLED`, each logged as `Qt host: ... skipped`. The startup
-  page-size prompt therefore falls back to the locale default. That log line is the to-do list of
+- **ugui dialogs are skipped** in host builds: `ScribbleApp::messageBox()` returns `""`,
+  `Application::execDialog()` returns `CANCELLED` and `asyncDialog()` calls its callback with `CANCELLED`,
+  each logged as `Qt host: ... skipped` and posted as a notice (`SumiHost::postNotice`) that QML shows in a
+  snackbar ("Page Setup isn't in the Qt UI yet", named from the last command's title). **`asyncDialog`
+  must stay in the skip**: unskipped it opened an invisible ugui modal that swallowed the canvas' input.
+  The startup page-size prompt falls back to the locale default. The log line is the to-do list of
   dialogs needing a QML version.
+- **Canvas in an item rect**: `hostRender(x, y, w, h, fbHeight)` blits nanovg's FBO to the item's scene
+  rect (GL y flipped); pointer positions are item-local.
 - `SvgGui::headless` (ugui, **not yet in the `sumi` fork**) lets the first window be shown without an
   SDL window.
 
@@ -110,6 +115,36 @@ selected, standard = `surfaceContainerLow` with `tertiaryContainer` selected. No
 Icons are the app's own SVGs from `scribbleres/icons`, recoloured by `iconprovider.cpp`
 (`image://icon/<name>?<rrggbb>`).
 
+## Editing screen (`Main.qml`)
+
+Top to bottom: `TopBar` (in the canvas' color, no dark band; home, document tabs as joined surfaces
+sharing the width equally - the active one a full pill in the toolbar's color with a close button -,
+View and overflow menus; the tabs show when `topTabBar` is 2, the default, via `SumiHost::editorTabBar()` -
+with it off only the strip goes, the bar stays), then the canvas with QML over it: left segment (sidebar, paste), the
+`FloatingToolbar` centred 12 below the bar (top is the default position), right segment (tag, Add Page
+menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar bottom centre.
+
+- **Every command goes through the core by name**: `SumiHost::triggerAction("actionUndo")` runs the ugui
+  `Action` found by `MainWindow::findAction`; options-row toggles are `toggle:<name>` (`findToggle()`
+  table in `qthost.cpp`). `actionState()` gives exists/enabled/checked/once.
+- **State reaches QML through `CoreAction`** (a QML element: `canvas`, `name` → `enabled`, `checked`,
+  `title`, `shortcut`, ...), notified on `SumiCanvas::uiChanged`, which fires only when
+  `SumiHost::uiStateHash()` changes. Do **not** write `(canvas.revision, canvas.isEnabled(x))` in a
+  binding: the QML compiler does not see the comma's left side as a dependency and the binding never
+  re-ran (Undo stayed disabled after strokes).
+- **Shortcuts come from `MainWindow::shortcuts`** (the user's `shortcutKeys` included), registered by an
+  `Instantiator` in `Main.qml`; `Action::shortcut` is empty for most actions. Fullscreen and Exit are
+  overridden to act on the Qt window.
+- **Menus** (`MenuPopup`/`MenuGroup`/`MenuItemDelegate`, contents in `EditorMenus.qml`) are Hiki's menu:
+  connected group surfaces (outer corner 16, inner 8), 48 items, trailing shortcut, `chevron_right`
+  submenu opened beside its item inside the same popup (flipped when it does not fit), danger items in
+  `error`. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
+  `dim: false` so the closing press does not reach the canvas; Escape is a window `Shortcut` while open.
+- **Selection popup**: `ScribbleApp::showSelToolbar` sets `hostSelPopupOpen/PasteOnly/Pos` instead of
+  opening ugui's; QML draws `SelectionBar` there (clipboard segment + resize/link/screenshot segment),
+  flipped and clamped into the canvas. A canvas press closes it.
+- **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
+
 ## Traps found
 
 - **Uninitialized `SDL_Rect` in `getScreenPageDims()`** with no video subsystem gave a garbage page
@@ -127,7 +162,9 @@ Icons are the app's own SVGs from `scribbleres/icons`, recoloured by `iconprovid
   display has no tablet. Touch and multitouch are not forwarded at all.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
-- No MuPDF (`PDF_IMPORT=0`), light theme not wired, icons read from the source tree, no mobile build.
+- No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
+- Not in the Qt UI yet (snackbar instead): sidebar, library, tags, Add Page paper chooser, every dialog,
+  selection colour/width/layer, split view. The canvas background and paper are still the core's.
 
 ## Migration path, if Qt is chosen
 

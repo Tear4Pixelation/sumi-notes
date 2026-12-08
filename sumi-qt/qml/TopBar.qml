@@ -1,0 +1,92 @@
+import QtQuick
+import Sumi
+
+// The top app bar of the editor, the ugui top tab bar's place (docs/agent/top-tab-bar.md, mode 2): home,
+//  the open documents as joined tabs sharing the width equally (capped, floored, eliding), View and the
+//  overflow menu at the right.  The bar takes the canvas' color, so it and
+//  the floating toolbars below sit on one plane.
+Rectangle {
+    id: bar
+
+    required property SumiCanvas canvas
+    signal homeClicked()
+    signal viewClicked(Item button)
+    signal overflowClicked(Item button)
+    property alias viewButton: viewButton
+    property alias overflowButton: overflowButton
+    property bool viewMenuOpen: false
+    property bool overflowMenuOpen: false
+
+    implicitHeight: Tokens.topBarHeight
+    color: Tokens.topBarContainer
+
+    // takes presses between the controls, so none reaches the canvas
+    MouseArea { anchors.fill: parent }
+
+    IconButton {
+        id: home
+        anchors.left: parent.left
+        anchors.leftMargin: Tokens.topBarPaddingH
+        anchors.verticalCenter: parent.verticalCenter
+        icon: "ic_menu_home"
+        onClicked: bar.homeClicked()
+    }
+
+    Item {
+        id: strip
+        anchors.left: home.right
+        anchors.leftMargin: Tokens.topBarSpacing
+        anchors.right: viewButton.left
+        anchors.rightMargin: Tokens.topBarSpacing
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        clip: true
+        // the top tab bar setting, on by default; off, the documents are reached some other way (the
+        //  ugui app: the sidebar's Tabs view, not in the Qt UI yet)
+        visible: bar.canvas.editorTabBar
+
+        readonly property int count: bar.canvas.tabs.length
+        // equal shares of the strip, like the ugui bar's fitTabs()
+        readonly property real tabWidth: count === 0 ? 0 : Math.max(Tokens.tabMinWidth,
+            Math.min(Tokens.tabMaxWidth, (width - (count - 1) * Tokens.tabSpacing) / count))
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Tokens.tabSpacing
+            Repeater {
+                model: bar.canvas.tabs
+                TabChip {
+                    required property string modelData
+                    required property int index
+                    width: strip.tabWidth
+                    title: modelData
+                    active: index === bar.canvas.activeTab
+                    joinLeft: index > 0
+                    joinRight: index < strip.count - 1
+                    onClicked: if (!active) bar.canvas.switchToTab(index)
+                    onCloseClicked: bar.canvas.closeTab(index)
+                }
+            }
+        }
+    }
+
+    IconButton {
+        id: viewButton
+        anchors.right: overflowButton.left
+        anchors.rightMargin: Tokens.topBarSpacing
+        anchors.verticalCenter: parent.verticalCenter
+        icon: "ic_menu_view"
+        highlighted: bar.viewMenuOpen
+        onPressed: bar.viewClicked(viewButton)
+    }
+
+    IconButton {
+        id: overflowButton
+        anchors.right: parent.right
+        anchors.rightMargin: Tokens.topBarPaddingH
+        anchors.verticalCenter: parent.verticalCenter
+        icon: "ic_menu_overflow"
+        highlighted: bar.overflowMenuOpen
+        onPressed: bar.overflowClicked(overflowButton)
+    }
+}

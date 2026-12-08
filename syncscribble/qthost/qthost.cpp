@@ -10,7 +10,14 @@
 #include "scribblemode.h"
 #include "scribbleinput.h"
 #include "pentoolbar.h"
+#include "mainwindow.h"
+#include "scribbleconfig.h"
 #include <algorithm>
+#include <cstring>
+#include <deque>
+#include <iterator>
+#include <string>
+#include "ulib/fileutil.h"
 #include "ugui/svggui.h"
 #include "ugui/svggui_platform.h"
 #include "ulib/platformutil.h"
@@ -51,9 +58,9 @@ int msUntilNextTimer()
   return gui->nextTimeout > now ? int(gui->nextTimeout - now) : 0;
 }
 
-void render(int fbWidth, int fbHeight)
+void render(int x, int y, int width, int height, int fbHeight)
 {
-  Application::hostRender(fbWidth, fbHeight);
+  Application::hostRender(x, y, width, height, fbHeight);
 }
 
 void pointer(int eventType, int source, float x, float y, float pressure, unsigned int buttons)
@@ -138,6 +145,274 @@ int penSwatches(unsigned int* argbOut, int maxCount)
   for(int i = 0; i < count; ++i)
     argbOut[i] = app->penToolbar->hostSwatch(i).argb();
   return count;
+}
+
+int penWidthCount()
+{
+  return WidthPresets::COUNT;
+}
+
+int penWidthSelected()
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app && app->penToolbar ? app->penToolbar->hostWidthSelected() : -1;
+}
+
+void selectPenWidth(int idx)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(app && app->penToolbar)
+    app->penToolbar->hostSelectWidth(idx);
+}
+
+// --- commands
+
+// the options rows' toggles: plain buttons in MainWindow, named here as the host calls them
+static Button* findToggle(const char* name)
+{
+  MainWindow* win = ScribbleApp::win;
+  if(!win || strncmp(name, "toggle:", 7) != 0)
+    return NULL;
+  const char* toggle = name + 7;
+  struct NamedToggle { const char* name; Button* button; };
+  const NamedToggle toggles[] = {
+    {"eraseStroke", win->eraseStrokeToggle}, {"eraseRuled", win->eraseRuledToggle},
+    {"eraseSwitchBack", win->eraseSwitchBackToggle}, {"selectTouching", win->selectTouchingToggle},
+    {"selectSwitchBack", win->selectSwitchBackToggle}, {"insSpaceSkipLines", win->insSpaceSkipLinesToggle},
+    {"insSpaceSwitchBack", win->insSpaceSwitchBackToggle}, {"shapeHeadStart", win->shapeHeadStartToggle},
+    {"shapeHeadEnd", win->shapeHeadEndToggle}, {"shapeRounded", win->shapeRoundedToggle} };
+  for(const NamedToggle& entry : toggles) {
+    if(strcmp(entry.name, toggle) == 0)
+      return entry.button;
+  }
+  return NULL;
+}
+
+static Action* findAction(const char* name)
+{
+  return ScribbleApp::win ? ScribbleApp::win->findAction(name) : NULL;
+}
+
+bool triggerAction(const char* name)
+{
+  if(Action* action = findAction(name)) {
+    if(!action->enabled() || !action->onTriggered)
+      return false;
+    action->onTriggered();
+    return true;
+  }
+  if(Button* toggle = findToggle(name)) {
+    if(!toggle->isEnabled() || !toggle->onClicked)
+      return false;
+    toggle->onClicked();
+    return true;
+  }
+  return false;
+}
+
+int actionState(const char* name)
+{
+  if(Action* action = findAction(name)) {
+    bool once = false;
+    for(Button* button : action->buttons)
+      once = once || button->node->hasClass("once");
+    return ACTION_EXISTS | (action->enabled() ? ACTION_ENABLED : 0) | (action->checked() ? ACTION_CHECKED : 0)
+        | (once ? ACTION_ONCE : 0);
+  }
+  if(Button* toggle = findToggle(name))
+    return ACTION_EXISTS | (toggle->isEnabled() ? ACTION_ENABLED : 0) | (toggle->isChecked() ? ACTION_CHECKED : 0);
+  return 0;
+}
+
+static int copyOut(const std::string& text, char* out, int maxLen)
+{
+  if(maxLen <= 0)
+    return 0;
+  int len = std::min(int(text.size()), maxLen - 1);
+  memcpy(out, text.data(), len);
+  out[len] = '\0';
+  return len;
+}
+
+int actionTitle(const char* name, char* out, int maxLen)
+{
+  Action* action = findAction(name);
+  return action ? copyOut(action->title, out, maxLen) : 0;
+}
+
+int shortcutCount()
+{
+  return ScribbleApp::win ? int(ScribbleApp::win->shortcuts.size()) : 0;
+}
+
+bool shortcutAt(int idx, char* keyOut, int keyMaxLen, char* actionOut, int actionMaxLen)
+{
+  MainWindow* win = ScribbleApp::win;
+  if(!win || idx < 0 || idx >= int(win->shortcuts.size()))
+    return false;
+  auto entry = win->shortcuts.begin();
+  std::advance(entry, idx);
+  if(!entry->second)
+    return false;
+  copyOut(entry->first, keyOut, keyMaxLen);
+  copyOut(entry->second->name, actionOut, actionMaxLen);
+  return true;
+}
+
+int actionShortcut(const char* name, char* out, int maxLen)
+{
+  MainWindow* win = ScribbleApp::win;
+  if(!win)
+    return 0;
+  // the shortest key, so "Ctrl+Y" rather than a long custom one; ties go to the alphabetically first
+  std::string best;
+  for(const auto& entry : win->shortcuts) {
+    if(entry.second && entry.second->name == name && (best.empty() || entry.first.size() < best.size()
+        || (entry.first.size() == best.size() && entry.first < best)))
+      best = entry.first;
+  }
+  return copyOut(best, out, maxLen);
+}
+
+static std::deque<std::string> notices;
+
+void postNotice(const char* text)
+{
+  notices.emplace_back(text ? text : "");
+}
+
+int takeNotice(char* out, int maxLen)
+{
+  if(notices.empty())
+    return 0;
+  std::string text = notices.front();
+  notices.pop_front();
+  // an empty notice still has to be told from none: the host gets a single space for it
+  return copyOut(text.empty() ? std::string(" ") : text, out, maxLen);
+}
+
+// FNV-1a over everything the host reads back
+static void mix(unsigned long long& hash, unsigned long long value)
+{
+  for(int i = 0; i < 8; ++i) {
+    hash ^= (value >> (i*8)) & 0xFF;
+    hash *= 1099511628211ULL;
+  }
+}
+
+unsigned long long uiStateHash()
+{
+  unsigned long long hash = 14695981039346656037ULL;
+  ScribbleApp* app = ScribbleApp::app;
+  MainWindow* win = ScribbleApp::win;
+  if(!app || !win)
+    return hash;
+  for(Action* action : win->actionList)
+    mix(hash, (action->enabled() ? 1 : 0) | (action->checked() ? 2 : 0) | (action->title.size() << 2));
+  for(const char* toggle : {"toggle:eraseStroke", "toggle:eraseRuled", "toggle:eraseSwitchBack",
+      "toggle:selectTouching", "toggle:selectSwitchBack", "toggle:insSpaceSkipLines", "toggle:insSpaceSwitchBack",
+      "toggle:shapeHeadStart", "toggle:shapeHeadEnd", "toggle:shapeRounded"})
+    mix(hash, actionState(toggle));
+  mix(hash, app->tabs.size());
+  mix(hash, app->activeTabIndex());
+  for(const EditorTab& tab : app->tabs.tabs)
+    mix(hash, std::hash<std::string>()(tab.path));
+  mix(hash, penColor());
+  mix(hash, penWidthSelected());
+  mix(hash, currentPage());
+  mix(hash, pageCount());
+  mix(hash, app->hostSelPopupOpen);
+  mix(hash, app->hostSelPopupPasteOnly);
+  mix(hash, std::hash<double>()(app->hostSelPopupPos.x) ^ std::hash<double>()(app->hostSelPopupPos.y));
+  ScribbleArea* area = activeArea();
+  mix(hash, area && area->hasSelection());
+  mix(hash, notices.size());
+  mix(hash, editorTabBar());
+  mix(hash, lightTheme());
+  return hash;
+}
+
+// --- tabs
+
+int tabCount()
+{
+  return ScribbleApp::app ? ScribbleApp::app->tabs.size() : 0;
+}
+
+int activeTab()
+{
+  return ScribbleApp::app ? ScribbleApp::app->activeTabIndex() : -1;
+}
+
+int tabTitle(int idx, char* out, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || idx < 0 || idx >= app->tabs.size())
+    return 0;
+  return copyOut(FSPath(app->tabs[idx].path).baseName(), out, maxLen);
+}
+
+bool switchToTab(int idx)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app && idx >= 0 && idx < app->tabs.size() && app->switchToTab(idx);
+}
+
+bool closeTab(int idx)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app && idx >= 0 && idx < app->tabs.size() && app->closeTab(idx);
+}
+
+// --- page position
+
+int currentPage()
+{
+  ScribbleArea* area = activeArea();
+  return area ? area->getCurrPageNum() + 1 : 0;
+}
+
+int pageCount()
+{
+  ScribbleArea* area = activeArea();
+  return area && area->scribbleDoc ? area->scribbleDoc->document->numPages() : 0;
+}
+
+// --- selection popup
+
+bool selectionPopup(float* x, float* y, bool* pasteOnly)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  SvgGui* gui = Application::gui;
+  if(!app || !gui || !app->hostSelPopupOpen)
+    return false;
+  // a selection cleared by anything but a canvas press (Escape, a tool switch, undo) takes the popup with it
+  ScribbleArea* area = activeArea();
+  if(!app->hostSelPopupPasteOnly && !(area && area->hasSelection())) {
+    app->hostSelPopupOpen = false;
+    return false;
+  }
+  // UI units to the canvas's logical pixels: the inverse of hostPointer's scaling
+  *x = float(app->hostSelPopupPos.x/gui->inputScale);
+  *y = float(app->hostSelPopupPos.y/gui->inputScale);
+  *pasteOnly = app->hostSelPopupPasteOnly;
+  return true;
+}
+
+void closeSelectionPopup()
+{
+  if(ScribbleApp::app)
+    ScribbleApp::app->hostSelPopupOpen = false;
+}
+
+bool lightTheme()
+{
+  return ScribbleApp::cfg && ScribbleApp::cfg->Int("uiTheme") == 2;
+}
+
+bool editorTabBar()
+{
+  return ScribbleApp::app && ScribbleApp::app->topBarMode() == 2;
 }
 
 bool openDocument(const char* path)

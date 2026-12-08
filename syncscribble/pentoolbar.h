@@ -49,6 +49,14 @@ public:
   // the swatch row as the pen in hand would get it (toolColor), for the Qt quick settings
   size_t hostSwatchCount() const { return swatches.size(); }
   Color hostSwatch(size_t idx) const { return toolColor(swatchColor(idx)); }
+  // the thickness presets for the Qt quick settings: the one the pen is on (-1 for none), and a pick
+  int hostWidthSelected() const {
+    for(int ii = 0; ii < WidthPresets::COUNT; ++ii)
+      if(WidthPresets::sameWidth(presetWidth(ii), pen.width)) return ii;
+    return -1;
+  }
+  // only a different preset: picking the one the pen is on opens ugui's width editor (selectWidth)
+  void hostSelectWidth(int idx) { if(idx >= 0 && idx < WidthPresets::COUNT && idx != hostWidthSelected()) selectWidth(idx); }
 #endif
   // Repopulates the swatches from the active document's theme (COLORS_SPEC.md §6). Called when the
   //  theme changes and when the document changes; harmless when theming is off.

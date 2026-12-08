@@ -1,23 +1,40 @@
 #pragma once
 
 #include <QColor>
+#include <QPointF>
 #include <QQuickItem>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 
-// The document canvas: the core's ScribbleArea drawn by its own nanovg painter into the window, under the
-//  QML scene.  The item must fill the window (Application::hostRender draws the canvas window sized).
+// The document canvas: the core's ScribbleArea drawn by its own nanovg painter into this item's rectangle
+//  of the window, under the QML scene (Application::hostRender), and the QML side's way into the core.
 // Input: mouse and wheel arrive as item events; pen input is taken from the window before Qt Quick
 //  delivers it (eventFilter), because an item only ever sees a tablet event as a synthesized mouse event,
 //  which has no pressure.  A pen over a QML control is left to Qt, so the toolbar works with the pen.
+// Commands are the core's own: every ugui Action by name (trigger, isChecked ...), see qthost_api.h.
+//  QML reads them in bindings that also read `revision`, which changes whenever the core's UI state may
+//  have (SumiHost::uiStateHash), so a binding is re-evaluated exactly then.
 class SumiCanvas : public QQuickItem
 {
   Q_OBJECT
   QML_ELEMENT
   Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+  Q_PROPERTY(int revision READ revision NOTIFY uiChanged)
   Q_PROPERTY(int tool READ tool WRITE setTool NOTIFY toolChanged)
   Q_PROPERTY(QColor penColor READ penColor WRITE setPenColor NOTIFY penColorChanged)
   Q_PROPERTY(QVariantList swatches READ swatches NOTIFY swatchesChanged)  // QColor each, the pen toolbar's row
+  Q_PROPERTY(int penWidthCount READ penWidthCount NOTIFY uiChanged)
+  Q_PROPERTY(int penWidthSelected READ penWidthSelected WRITE selectPenWidth NOTIFY uiChanged)
+  Q_PROPERTY(QStringList tabs READ tabs NOTIFY uiChanged)
+  Q_PROPERTY(int activeTab READ activeTab NOTIFY uiChanged)
+  Q_PROPERTY(int currentPage READ currentPage NOTIFY uiChanged)
+  Q_PROPERTY(int pageCount READ pageCount NOTIFY uiChanged)
+  Q_PROPERTY(bool selectionPopupOpen READ selectionPopupOpen NOTIFY uiChanged)
+  Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY uiChanged)  // in this item's coordinates
+  Q_PROPERTY(bool selectionPopupPasteOnly READ selectionPopupPasteOnly NOTIFY uiChanged)
+  Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY uiChanged)
+  Q_PROPERTY(bool editorTabBar READ editorTabBar NOTIFY uiChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -27,24 +44,54 @@ public:
   static void setCommandLine(int argc, char** argv);
 
   bool ready() const { return m_ready; }
+  int revision() const { return m_revision; }
   int tool() const { return m_tool; }
   void setTool(int tool);
   QColor penColor() const { return m_penColor; }
   void setPenColor(const QColor& color);
   QVariantList swatches() const { return m_swatches; }
+  int penWidthCount() const;
+  int penWidthSelected() const;
+  void selectPenWidth(int idx);
+  QStringList tabs() const { return m_tabs; }
+  int activeTab() const;
+  int currentPage() const;
+  int pageCount() const;
+  bool selectionPopupOpen() const { return m_selectionPopupOpen; }
+  QPointF selectionPopupPos() const { return m_selectionPopupPos; }
+  bool selectionPopupPasteOnly() const { return m_selectionPopupPasteOnly; }
+  bool lightTheme() const;
+  bool editorTabBar() const;
 
   Q_INVOKABLE void undo();
   Q_INVOKABLE void redo();
   Q_INVOKABLE bool openDocument(const QString& path);
+  // a core command (qthost_api.h): an Action's name, or "toggle:<name>" for an options row toggle
+  Q_INVOKABLE bool trigger(const QString& name);
+  Q_INVOKABLE bool exists(const QString& name) const;
+  Q_INVOKABLE bool isEnabled(const QString& name) const;
+  Q_INVOKABLE bool isChecked(const QString& name) const;
+  Q_INVOKABLE bool isOnce(const QString& name) const;  // a tool picked for one use (Switch Back)
+  Q_INVOKABLE QString title(const QString& name) const;
+  Q_INVOKABLE QString shortcut(const QString& name) const;  // for a menu item's trailing text
+  // every keyboard shortcut as {key, action}; Main.qml registers them, since the core sees no keys
+  Q_INVOKABLE QVariantList shortcuts() const;
+  Q_INVOKABLE void switchToTab(int idx);
+  Q_INVOKABLE void closeTab(int idx);
+  Q_INVOKABLE void closeSelectionPopup();
 
 signals:
   void readyChanged();
+  void uiChanged();
   void toolChanged();
   void penColorChanged();
   void swatchesChanged();
+  // something the core would have shown in a ugui window the Qt UI has no version of yet
+  void notice(const QString& text);
 
 protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
+  void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
@@ -56,6 +103,7 @@ private:
   void shutdownCore();
   void pumpCore();
   void syncFromCore();
+  void takeNotices();
   bool canvasIsTopmostAt(const QPointF& scenePos) const;
   void requestFrame();
 
@@ -64,7 +112,14 @@ private:
   bool m_ready = false;
   bool m_initFailed = false;
   bool m_penOnCanvas = false;  // a pen press went to the canvas: its moves and release follow it there
+  int m_revision = 0;
+  unsigned long long m_stateHash = 0;
   int m_tool = Other;
   QColor m_penColor;
   QVariantList m_swatches;
+  QStringList m_tabs;
+  bool m_selectionPopupOpen = false;
+  bool m_selectionPopupPasteOnly = false;
+  QPointF m_selectionPopupPos;
+  QString m_lastCommandTitle;  // names a dialog the core skipped while running it
 };
