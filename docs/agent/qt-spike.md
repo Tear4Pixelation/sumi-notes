@@ -142,8 +142,21 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
   `error`. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
   `dim: false` so the closing press does not reach the canvas; Escape is a window `Shortcut` while open.
 - **Selection popup**: `ScribbleApp::showSelToolbar` sets `hostSelPopupOpen/PasteOnly/Pos` instead of
-  opening ugui's; QML draws `SelectionBar` there (clipboard segment + resize/link/screenshot segment),
-  flipped and clamped into the canvas. A canvas press closes it.
+  opening ugui's; QML draws `SelectionBar` there, flipped and clamped into the canvas. A canvas press
+  closes it. Segments: clipboard; Resize Handwriting (+ Skip Lines while on), Create Link, Screenshot, Edit
+  Image (one image selected); colour, width and Move to Layer. Colour and width open a row joined under
+  the bar (swatches; thickness presets + solid/dashed/dotted). What it offers comes from
+  `SumiHost::selectionState`, re-read every poll while the popup is open (a recolor changes no ui hash).
+  - Colour, width and line style edit the selection through the pen toolbar, as ugui's popup does:
+    `refreshSelPopup` puts it in SELECTION_MODE, and `updatePenToolbar` keeps it there only while the popup
+    is open - which in the host means `hostSelPopupOpen`, since ugui's popup is never visible. Without
+    that the toolbar fell back to the pen on the next refresh and colour/width vanished from the popup.
+  - A colour goes through `PenToolbar::hostSetColor` (picker + `updateColor()`): `ColorEditBox::setColor`
+    alone only displays it.
+  - Resize Handwriting's checked state is bound to the selection state: its action's checked flag is only
+    set by ugui's `refreshSelPopup`.
+  - Not verified here: Move to Layer with several layers, Edit Image.
+  - Testing: select with `agent-display.sh drag` (a rectangle). The select tool ignored `stroke` and taps.
 - **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
 
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
@@ -371,7 +384,7 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): the editor's tag button, Add Page paper chooser, every dialog,
-  selection colour/width/layer, split view. The canvas background and paper are still the core's.
+  split view. The canvas background and paper are still the core's.
 
 ## Migration path, if Qt is chosen
 

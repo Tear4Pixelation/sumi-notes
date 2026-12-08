@@ -428,6 +428,56 @@ void closeSelectionPopup()
     ScribbleApp::app->hostSelPopupOpen = false;
 }
 
+bool selectionState(SelectionState* out)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  ScribbleArea* area = activeArea();
+  if(!app || !area || !app->penToolbar)
+    return false;
+  const Selection* sel = area->selection();
+  out->hasInk = sel && !sel->strokes.empty();
+  out->inkStyle = out->hasInk && app->penToolbar->mode == PenToolbar::SELECTION_MODE;
+  out->image = area->selectedImage() != NULL;
+  out->smartScaleOn = area->smartScaleOn();
+  out->layerCount = area->scribbleDoc ? int(area->scribbleDoc->layers().size()) : 0;
+  out->layerId = -1;
+  if(sel) {
+    bool first = true;
+    for(Element* element : sel->strokes) {
+      if(first)
+        out->layerId = element->layer();
+      else if(element->layer() != out->layerId) {
+        out->layerId = -1;
+        break;
+      }
+      first = false;
+    }
+  }
+  out->color = app->penToolbar->pen.color.argb();
+  out->dashStyle = app->penToolbar->dashStyle;
+  return true;
+}
+
+void setSelectionColor(unsigned int argb)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(app && app->penToolbar && app->penToolbar->mode == PenToolbar::SELECTION_MODE)
+    app->penToolbar->hostSetColor(Color::fromArgb(argb));
+}
+
+void setSelectionDashStyle(int style)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(app && app->penToolbar && app->penToolbar->mode == PenToolbar::SELECTION_MODE)
+    app->penToolbar->setDashStyle(style);
+}
+
+bool moveSelectionToLayer(int layerId)
+{
+  ScribbleDoc* doc = activeDoc();
+  return doc && doc->moveSelToLayer(layerId) > 0;
+}
+
 bool lightTheme()
 {
   return ScribbleApp::cfg && ScribbleApp::cfg->Int("uiTheme") == 2;

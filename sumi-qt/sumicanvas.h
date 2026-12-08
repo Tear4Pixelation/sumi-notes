@@ -34,6 +34,10 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(bool selectionPopupOpen READ selectionPopupOpen NOTIFY uiChanged)
   Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY uiChanged)  // in this item's coordinates
   Q_PROPERTY(bool selectionPopupPasteOnly READ selectionPopupPasteOnly NOTIFY uiChanged)
+  // while the popup is open, what it offers for the selection (SumiHost::SelectionState): hasInk, inkStyle,
+  //  image, smartScaleOn, layerId, layerCount, color (QColor), dashStyle.  Re-read every poll while open: a recolor
+  //  or a width change does not change the ui state hash
+  Q_PROPERTY(QVariantMap selection READ selection NOTIFY selectionChanged)
   Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY uiChanged)
   Q_PROPERTY(bool editorTabBar READ editorTabBar NOTIFY uiChanged)
   // the sidebar's lists, kept only while `listsWanted` (building the outline loads every page, once per
@@ -68,6 +72,7 @@ public:
   bool selectionPopupOpen() const { return m_selectionPopupOpen; }
   QPointF selectionPopupPos() const { return m_selectionPopupPos; }
   bool selectionPopupPasteOnly() const { return m_selectionPopupPasteOnly; }
+  QVariantMap selection() const { return m_selection; }
   bool lightTheme() const;
   bool editorTabBar() const;
   bool listsWanted() const { return m_listsWanted; }
@@ -92,6 +97,12 @@ public:
   Q_INVOKABLE void switchToTab(int idx);
   Q_INVOKABLE void closeTab(int idx);
   Q_INVOKABLE void closeSelectionPopup();
+  Q_INVOKABLE void setSelectionColor(const QColor& color);
+  Q_INVOKABLE void setSelectionDashStyle(int style);
+  Q_INVOKABLE bool moveSelectionToLayer(int layerId);
+  // the document's layers now, top first ({id, name, locked, hidden, zIndex}), for a menu opened outside
+  //  the sidebar (the `layers` property is kept only while listsWanted)
+  Q_INVOKABLE QVariantList layerList() const;
   Q_INVOKABLE int configInt(const QString& name, int fallback) const;
   Q_INVOKABLE void setConfigInt(const QString& name, int value);
   // the sidebar's actions, each one undo step in the core where it is an edit (qthost_api.h)
@@ -140,6 +151,7 @@ public:
 signals:
   void readyChanged();
   void uiChanged();
+  void selectionChanged();
   void toolChanged();
   void penColorChanged();
   void swatchesChanged();
@@ -184,6 +196,8 @@ private:
   QStringList m_tabs;
   bool m_selectionPopupOpen = false;
   bool m_selectionPopupPasteOnly = false;
+  QVariantMap m_selection;
+  void refreshSelection();
   QPointF m_selectionPopupPos;
   bool m_listsWanted = false;
   QVariantList m_outline;

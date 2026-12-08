@@ -57,6 +57,10 @@ public:
   }
   // only a different preset: picking the one the pen is on opens ugui's width editor (selectWidth)
   void hostSelectWidth(int idx) { if(idx >= 0 && idx < WidthPresets::COUNT && idx != hostWidthSelected()) selectWidth(idx); }
+  // a color picked for the pen (or the selection, in SELECTION_MODE): through updateColor() like a pick in
+  //  the ugui picker, so it is snapped to the theme and, on a selection, recolors it as one undo step.
+  //  ColorEditBox::setColor alone only shows the color, it does not report it
+  void hostSetColor(Color color);
 #endif
   // Repopulates the swatches from the active document's theme (COLORS_SPEC.md §6). Called when the
   //  theme changes and when the document changes; harmless when theming is off.

@@ -1420,6 +1420,13 @@ void PenToolbar::setPen(const ScribblePen &newpen, Mode m, int selDashStyle) {
 //   spinWidth->setValue(pen.width);
 // }
 
+#if SUMI_QT_HOST
+void PenToolbar::hostSetColor(Color color) {
+  colorPicker->setColor(color);
+  updateColor();
+}
+#endif
+
 void PenToolbar::updateColor() {
   pen.color = colorPicker->color();
   // The reluctance (COLORS_SPEC.md §6.1): a color typed into the hex box or dialled on the sliders is

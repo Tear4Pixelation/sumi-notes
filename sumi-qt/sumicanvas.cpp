@@ -160,6 +160,8 @@ void SumiCanvas::syncFromCore()
       rebuildLists();
     emit uiChanged();
   }
+  if(m_selectionPopupOpen)
+    refreshSelection();
   int tool = SumiHost::currentTool();
   if(tool != m_tool) {
     m_tool = tool;
@@ -292,6 +294,67 @@ void SumiCanvas::closeTab(int idx)
   SumiHost::closeTab(idx);
   syncFromCore();
   requestFrame();
+}
+
+void SumiCanvas::refreshSelection()
+{
+  SumiHost::SelectionState state = {};
+  if(!SumiHost::selectionState(&state))
+    return;
+  const QVariantMap selection{
+    {"hasInk", state.hasInk}, {"inkStyle", state.inkStyle}, {"image", state.image},
+    {"smartScaleOn", state.smartScaleOn}, {"layerId", state.layerId}, {"layerCount", state.layerCount},
+    {"color", colorFromArgb(state.color)}, {"dashStyle", state.dashStyle}};
+  if(selection != m_selection) {
+    m_selection = selection;
+    emit selectionChanged();
+  }
+}
+
+void SumiCanvas::setSelectionColor(const QColor& color)
+{
+  if(!m_ready)
+    return;
+  SumiHost::setSelectionColor(color.rgba());
+  refreshSelection();
+  update();
+}
+
+void SumiCanvas::setSelectionDashStyle(int style)
+{
+  if(!m_ready)
+    return;
+  SumiHost::setSelectionDashStyle(style);
+  refreshSelection();
+  update();
+}
+
+bool SumiCanvas::moveSelectionToLayer(int layerId)
+{
+  if(!m_ready)
+    return false;
+  const bool moved = SumiHost::moveSelectionToLayer(layerId);
+  refreshSelection();
+  update();
+  return moved;
+}
+
+QVariantList SumiCanvas::layerList() const
+{
+  QVariantList layers;
+  if(!m_ready)
+    return layers;
+  char name[512];
+  for(int i = SumiHost::layerCount() - 1; i >= 0; --i) {
+    SumiHost::layerName(i, name, sizeof(name));
+    layers.append(QVariantMap{
+      {"id", SumiHost::layerId(i)},
+      {"name", QString::fromUtf8(name)},
+      {"locked", SumiHost::layerLocked(i)},
+      {"hidden", SumiHost::layerHidden(i)},
+      {"zIndex", i}});
+  }
+  return layers;
 }
 
 void SumiCanvas::closeSelectionPopup()
@@ -491,16 +554,7 @@ void SumiCanvas::rebuildLists()
       {"page", SumiHost::outlinePage(i)},
       {"hasChildren", i + 1 < entryCount && SumiHost::outlineLevel(i + 1) > level}});
   }
-  QVariantList layers;
-  for(int i = SumiHost::layerCount() - 1; i >= 0; --i) {
-    SumiHost::layerName(i, text, sizeof(text));
-    layers.append(QVariantMap{
-      {"id", SumiHost::layerId(i)},
-      {"name", QString::fromUtf8(text)},
-      {"locked", SumiHost::layerLocked(i)},
-      {"hidden", SumiHost::layerHidden(i)},
-      {"zIndex", i}});
-  }
+  const QVariantList layers = layerList();
   const int currentLayer = SumiHost::currentLayerId();
   if(outline != m_outline || layers != m_layers || currentLayer != m_currentLayer) {
     m_outline = outline;

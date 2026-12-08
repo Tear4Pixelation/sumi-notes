@@ -1595,6 +1595,11 @@ void ScribbleApp::updatePenToolbar(bool forSelPopup)
   followPalette();
   penToolbar->syncPalette();
   bool selPopupOpen = forSelPopup || (win && win->selPopup && win->selPopup->isVisible());
+#if SUMI_QT_HOST
+  // the host draws the popup and ugui's stays hidden: its open flag is what says the popup is up, or the
+  //  first refresh after it opens puts the toolbar back on the pen and the popup loses colour and width
+  selPopupOpen = selPopupOpen || hostSelPopupOpen;
+#endif
   if(penToolbarEditsSelection(activeArea(), scribbleMode->getMode(), selPopupOpen)) {
     int dashStyle;
     ScribblePen pen = activeArea()->getPenForSelection(&dashStyle);

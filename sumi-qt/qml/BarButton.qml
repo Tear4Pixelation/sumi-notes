@@ -6,13 +6,14 @@ import Sumi
 //  selected colors when selected.  Pressing springs it pressWidening wider (corners round -> pressedCorner),
 //  held at least minSpringMs so a quick tap still shows it; the toolbar grows with it.
 // Shows an icon (Icon: a Material Symbol, or a scribbleres/icons SVG), a color dot (swatch, quick settings), or a thickness preset as a bar
-//  of lineWidth (quick settings).
+//  of lineWidth (quick settings), dashed or dotted with dashStyle (the selection's line style).
 Item {
     id: button
 
     property string icon: ""
     property color swatch: "transparent"
     property real lineWidth: 0
+    property int dashStyle: 0   // the bar's pattern: ScribblePen::DASH_* 0 solid, 1 dashed, 2 dotted
     readonly property bool isSwatch: icon === "" && lineWidth <= 0
     property bool selected: false
     signal clicked()
@@ -56,13 +57,34 @@ Item {
     }
 
     Rectangle {
-        visible: button.lineWidth > 0
+        visible: button.lineWidth > 0 && button.dashStyle <= 0
         anchors.centerIn: parent
         width: Tokens.iconSize
         height: button.lineWidth
         radius: height / 2
         color: button.contentColor
         opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
+    }
+
+    // dashed: Tokens.dashCount dashes across the icon's width; dotted: round dots the bar's thickness, as
+    //  ScribblePen::dashFor spaces them (a dot every two widths)
+    Row {
+        visible: button.lineWidth > 0 && button.dashStyle > 0
+        anchors.centerIn: parent
+        readonly property bool dotted: button.dashStyle === 2
+        readonly property int count: dotted ? Math.floor(Tokens.iconSize / (3 * button.lineWidth)) + 1 : Tokens.dashCount
+        spacing: dotted ? 2 * button.lineWidth : Tokens.dashGap
+        Repeater {
+            model: parent.count
+            Rectangle {
+                width: parent.dotted ? button.lineWidth
+                    : (Tokens.iconSize - (Tokens.dashCount - 1) * Tokens.dashGap) / Tokens.dashCount
+                height: button.lineWidth
+                radius: height / 2
+                color: button.contentColor
+                opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
+            }
+        }
     }
 
     Rectangle {

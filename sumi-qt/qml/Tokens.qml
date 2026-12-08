@@ -125,6 +125,9 @@ QtObject {
     readonly property int minSpringMs: 120         // a quick tap still shows the spring
     readonly property int swatchSize: 24           // a color dot in its 40 button
     readonly property var presetLineWidths: [2, 4, 7]  // the thickness presets, thin to thick, as bars
+    readonly property int dashCount: 2                // a dashed bar's dashes
+    readonly property int dashGap: 4
+    readonly property int lineStyleWidth: 4           // the bar in a line style button
     readonly property int dividerHeight: 20
 
     // --- typography (M3 type scale) ---

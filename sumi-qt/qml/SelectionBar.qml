@@ -4,16 +4,17 @@ import Sumi
 // The selection popup (ugui's selToolbar, mainwindow.cpp): a floating toolbar where the core asks for one
 //  (SumiCanvas.selectionPopupPos, the selection's bottom right corner), kept inside the canvas.  Two
 //  connected toolbars as in the ugui popup's two groups: the clipboard (Cut, Copy, Duplicate, Delete) and
-//  the tools (Resize Handwriting, Create Link, Screenshot).  A tap on empty space asks for Paste alone.
-// Not yet here from the ugui popup: the selection's colour, width and layer, Edit Image, and Skip Lines.
+//  the tools (Resize Handwriting and its Skip Lines, Create Link, Screenshot, Edit Image), then the
+//  selection's style: its colour and width, each opening a row stacked under the bar (the swatches; the
+//  thickness presets and solid/dashed/dotted), and Move to Layer, a menu of the layers.  A tap on empty
+//  space asks for Paste alone.  As ugui's refreshSelPopup: an empty selection gesture offers only
+//  Screenshot, and colour/width only show while the pen toolbar is on the selection (canvas.selection).
 Item {
     id: selectionBar
 
     required property SumiCanvas canvas
 
     visible: canvas.selectionPopupOpen
-    implicitWidth: row.width
-    implicitHeight: row.height
     // below and right of the anchor corner, flipped above and left when it would leave the canvas
     readonly property point anchor: canvas.selectionPopupPos
     x: Math.max(Tokens.toolbarMargin, Math.min(canvas.width - width - Tokens.toolbarMargin,
@@ -38,19 +39,35 @@ Item {
         CoreAction { id: command; canvas: commandButton.canvas }
     }
 
+    readonly property var selection: canvas.selection
+    readonly property bool pasteOnly: canvas.selectionPopupPasteOnly
+    readonly property bool hasInk: !pasteOnly && !!selection.hasInk
+    // which row is open under the bar: "", "color" or "width"; closed with the popup
+    property string expanded: ""
+    onVisibleChanged: if (!visible) expanded = ""
+    function toggleRow(name) { expanded = expanded === name ? "" : name }
+
+    implicitWidth: column.width
+    implicitHeight: column.height
+
+    Column {
+        id: column
+        spacing: Tokens.segmentGap
+
     Row {
         id: row
         spacing: Tokens.segmentGap
 
         ToolbarSegment {
-            visible: selectionBar.canvas.selectionPopupPasteOnly
+            visible: selectionBar.pasteOnly
             CommandButton { canvas: selectionBar.canvas; name: "actionTapPaste"; icon: "ic_menu_paste" }
         }
 
         ToolbarSegment {
             id: clipboard
-            visible: !selectionBar.canvas.selectionPopupPasteOnly
+            visible: selectionBar.hasInk
             joinRight: true
+            joinBottom: optionsRow.visible
             Repeater {
                 model: [
                     { action: "actionCut", icon: "ic_menu_cut" },
@@ -68,12 +85,135 @@ Item {
         }
 
         ToolbarSegment {
-            visible: clipboard.visible
-            joinLeft: true
+            id: tools
+            visible: !selectionBar.pasteOnly
+            joinLeft: clipboard.visible
+            joinRight: style.visible
+            joinBottom: optionsRow.visible
             // a toggle on the selection: the popup stays to show it
-            CommandButton { canvas: selectionBar.canvas; name: "actionSmart_Scale"; icon: "ic_menu_smart_scale"; keepOpen: true }
-            CommandButton { canvas: selectionBar.canvas; name: "actionCreate_Link"; icon: "ic_menu_link" }
+            // its action's checked flag is only set when ugui refreshes its own popup (refreshSelPopup), so
+            //  the state comes from the selection
+            CommandButton {
+                canvas: selectionBar.canvas; name: "actionSmart_Scale"; icon: "ic_menu_smart_scale"; keepOpen: true
+                visible: selectionBar.hasInk
+                selected: !!selectionBar.selection.smartScaleOn
+            }
+            // Resize Handwriting by text lines: the Insert Space tool's own toggle (insSpaceSkipLines)
+            CommandButton {
+                canvas: selectionBar.canvas; name: "toggle:insSpaceSkipLines"; icon: "ic_menu_toggle_skip_lines"
+                keepOpen: true
+                visible: selectionBar.hasInk && !!selectionBar.selection.smartScaleOn
+            }
+            CommandButton {
+                canvas: selectionBar.canvas; name: "actionCreate_Link"; icon: "ic_menu_link"
+                visible: selectionBar.hasInk
+            }
             CommandButton { canvas: selectionBar.canvas; name: "actionScreenshot"; icon: "ic_menu_screenshot" }
+            CommandButton {
+                canvas: selectionBar.canvas; name: "actionEditImage"; icon: "ic_menu_image"
+                visible: !selectionBar.pasteOnly && !!selectionBar.selection.image
+            }
+        }
+
+        ToolbarSegment {
+            id: style
+            visible: selectionBar.hasInk
+            joinLeft: true
+            joinBottom: optionsRow.visible
+            BarButton {
+                visible: !!selectionBar.selection.inkStyle
+                swatch: selectionBar.selection.color || "transparent"
+                selected: selectionBar.expanded === "color"
+                onClicked: selectionBar.toggleRow("color")
+            }
+            BarButton {
+                visible: !!selectionBar.selection.inkStyle
+                readonly property int preset: selectionBar.canvas.penWidthSelected
+                lineWidth: Tokens.presetLineWidths[preset < 0 ? 1 : Math.min(preset, Tokens.presetLineWidths.length - 1)]
+                dashStyle: selectionBar.selection.dashStyle || 0
+                selected: selectionBar.expanded === "width"
+                onClicked: selectionBar.toggleRow("width")
+            }
+            BarButton {
+                id: layerButton
+                icon: "ic_menu_pagesel"
+                enabled: selectionBar.selection.layerCount > 1
+                selected: layerMenu.visible
+                onClicked: layerMenu.openFor(layerButton)
+            }
+        }
+    }
+
+    // the colour or the width, under the bar and as wide as it
+    ToolbarSegment {
+        id: optionsRow
+        visible: selectionBar.expanded !== "" && selectionBar.hasInk
+        joinTop: true
+        minimumWidth: row.width
+
+        Repeater {
+            model: selectionBar.expanded === "color" ? selectionBar.canvas.swatches : []
+            BarButton {
+                required property color modelData
+                swatch: modelData
+                selected: Qt.colorEqual(modelData, selectionBar.selection.color)
+                onClicked: selectionBar.canvas.setSelectionColor(modelData)
+            }
+        }
+
+        Repeater {
+            model: selectionBar.expanded === "width" ? selectionBar.canvas.penWidthCount : 0
+            BarButton {
+                required property int index
+                lineWidth: Tokens.presetLineWidths[Math.min(index, Tokens.presetLineWidths.length - 1)]
+                selected: selectionBar.canvas.penWidthSelected === index
+                onClicked: selectionBar.canvas.penWidthSelected = index
+            }
+        }
+        Item {
+            visible: selectionBar.expanded === "width"
+            implicitWidth: 1 + 2 * Tokens.buttonSpacing
+            implicitHeight: Tokens.buttonSize
+            Rectangle {
+                anchors.centerIn: parent
+                width: 1
+                height: Tokens.dividerHeight
+                color: Tokens.toolbarDivider
+            }
+        }
+        Repeater {
+            model: selectionBar.expanded === "width" ? 3 : 0   // solid, dashed, dotted
+            BarButton {
+                required property int index
+                lineWidth: Tokens.lineStyleWidth
+                dashStyle: index
+                selected: selectionBar.selection.dashStyle === index
+                onClicked: selectionBar.canvas.setSelectionDashStyle(index)
+            }
+        }
+    }
+    }
+
+    // Move to Layer: top layer first, as the sidebar; the layer already holding the whole selection is ticked
+    //  and disabled, a locked one shows its lock (moving there is allowed: it is how a locked layer is filled)
+    MenuPopup {
+        id: layerMenu
+        canvas: selectionBar.canvas
+        property var layers: []
+        function openFor(button) {
+            layers = selectionBar.canvas.layerList()
+            const currentLayerId = selectionBar.selection.layerId
+            groups = [layers.map(layer => ({
+                text: layer.name !== "" ? layer.name : qsTr("Layer"),
+                icon: layer.locked ? "ic_menu_lock" : "",
+                checked: layer.id === currentLayerId,
+                enabled: layer.id !== currentLayerId,
+                onTriggered: () => {
+                    selectionBar.canvas.moveSelectionToLayer(layer.id)
+                    selectionBar.canvas.closeSelectionPopup()
+                }
+            }))]
+            openBelow(button, false)
         }
     }
 }

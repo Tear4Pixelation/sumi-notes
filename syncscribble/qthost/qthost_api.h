@@ -85,6 +85,24 @@ int pageCount();
 //  only Paste.  It closes on the next press on the canvas, or when the host closes it.
 bool selectionPopup(float* x, float* y, bool* pasteOnly);
 void closeSelectionPopup();
+// what the popup offers for the selection it is open on (ugui's MainWindow::refreshSelPopup).  The pen
+//  toolbar is put on the selection when the popup opens, so while it is open penWidthSelected/
+//  selectPenWidth are the selection's width, and the setters below edit the selection (each its own undo
+//  step, as the ugui popup's controls)
+struct SelectionState {
+  bool hasInk;          // anything selected (an empty selection gesture only offers Screenshot)
+  bool inkStyle;        // the selection takes a color, width and line style (the toolbar is on it)
+  bool image;           // one image selected: Edit Image
+  bool smartScaleOn;    // Resize Handwriting on: Skip Lines shows
+  int layerId;          // the one layer holding all of it, -1 for several
+  int layerCount;       // Move to Layer needs another layer
+  unsigned int color;   // ARGB of the selection
+  int dashStyle;        // ScribblePen::DASH_*: 0 solid, 1 dashed, 2 dotted, -1 mixed
+};
+bool selectionState(SelectionState* out);
+void setSelectionColor(unsigned int argb);   // snapped to the theme like a swatch pick
+void setSelectionDashStyle(int style);
+bool moveSelectionToLayer(int layerId);
 
 // --- notices: things the core would have shown in a ugui window the host has no version of yet (a modal
 //  dialog, a message box).  postNotice is the core's side.
