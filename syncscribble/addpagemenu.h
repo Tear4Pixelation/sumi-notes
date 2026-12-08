@@ -91,4 +91,26 @@ void chooseLayout(const char* title, const std::function<void(const PageLayout&)
 //  Insert Document, Insert Photo - docs/agent/paper.md)
 Button* createAddMenuButton(const std::vector<Action*>& actions);
 
+// --- the chooser's contents for another UI (the Qt host, docs/agent/qt-spike.md "Paper previews"): the
+//  same entries, labels and previews the ugui tiles show, and the same add as a tap on one
+struct ChooserEntry {
+  std::string category;  // the grid's category label ("Lined"); empty in the recent row
+  std::string label;     // the tile's label
+  std::string description;  // its tooltip (layoutDescription)
+  PageLayout layout;
+  int customIdx = -1;    // index into customLayouts(), -1 for a built-in or recent entry
+};
+// the recent row without its "More" tile: Same as previous, Default (if it differs), the last layouts used
+std::vector<ChooserEntry> recentChooserEntries();
+// the full grid: the built-ins by category (the Margin line option applied), then the custom layouts
+std::vector<ChooserEntry> gridChooserEntries();
+// a chooser tile's two halves as an SVG fragment w x h at the origin - the whole page, then a window at
+//  1:1 (screenScale()) - without the "1:1" label, which the host draws in its own type
+std::string tilePreviewSVG(const PageProperties& props, Dim w, Dim h);
+// the whole page fitted into boxw x boxh (createPagePreviewNode's drawing), as an SVG fragment
+std::string pagePreviewFragment(const PageProperties& props, Dim boxw, Dim boxh);
+// what a tap on an Add Page tile does: a page with this layout after the current page (one undo step),
+//  remembered for the recent row
+void addPageWithLayout(const PageLayout& layout);
+
 }  // namespace AddPageMenu

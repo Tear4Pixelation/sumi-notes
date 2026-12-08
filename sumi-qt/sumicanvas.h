@@ -147,6 +147,20 @@ public:
   Q_INVOKABLE bool deleteDocument(const QString& path);
   Q_INVOKABLE QString addTag(const QString& name, const QString& parentId);
   Q_INVOKABLE bool renameTag(const QString& id, const QString& name);
+  // paper layouts (docs/agent/qt-spike.md "Paper previews"): the Add Page chooser's entries as
+  //  {category, label, layout, description, customIdx}, `layout` the core's layout string; view 0 the recent
+  //  row, 1 the full grid.  Previews come from image://paper/ (PaperProvider), with paperRevision() in the URL.
+  Q_INVOKABLE QVariantList pageLayouts(int view) const;
+  Q_INVOKABLE QString paperRevision() const;
+  Q_INVOKABLE bool addPageWithLayout(const QString& layout);  // a tap on a chooser tile: one undo step
+  Q_INVOKABLE bool layoutMarginLine() const;
+  Q_INVOKABLE void setLayoutMarginLine(bool on);
+  // Create Notebook (CreateNotebookDialog.qml): what the dialog starts from, {name, coverOn, coverSeed,
+  //  layout, covers: [{seed, band}]}, a seed's band, and the create itself (libraryChanged follows)
+  Q_INVOKABLE QVariantMap newNotebookDefaults() const;
+  Q_INVOKABLE QColor coverBand(const QColor& seed) const;
+  Q_INVOKABLE bool createNotebook(const QString& name, const QStringList& tagIds, bool coverOn,
+      const QColor& coverSeed, const QString& layout);
 
 signals:
   void readyChanged();

@@ -283,7 +283,8 @@ documents.
   the ugui library's separate FABs: New Notebook is one tap, the chevron opens the rest in a menu. It
   replaced a FAB menu, which put a second tap in front of New Notebook, the action needed almost every time.
   Design in "Split FAB" below.
-  - **New Notebook** (the leading button) creates `<name>.<docFileExt>` with the active tag, opens it and saves it right away.
+  - **New Notebook** (the leading button) opens Create Notebook (below); the notebook is created with the
+    active tag pre-selected, opened and saved right away.
   - In the chevron's menu, **Import Document / PDF / Noteful** pick a file with QtQuick.Dialogs `FileDialog`, then run the
     core's own import: `openDocument` (which copies an outside file into the library),
     `importPdfToDocFile`, `importNoteful`. One resulting document opens; several just relist.
@@ -300,8 +301,80 @@ documents.
   when the core saves its config at a clean exit. SIGTERM/SIGINT are a clean exit (main.cpp turns them
   into `quit()`, and the core asks SDL for no signal handlers, whose SDL_QUIT the host never read - the
   app used to ignore SIGTERM). A SIGKILL still loses them.
-- Left out: page cards (tagged pages), deleting and moving tags, drag to tag, covers chosen from the
+- Left out: page cards (tagged pages), deleting and moving tags, drag to tag, Change Cover in a card's
   menu, multi-select, folders other than the library root.
+
+## Paper previews (`image://paper/`, `paperprovider.cpp`)
+
+The ugui chooser's tiles are SVG strings built by `AddPageMenu` (`rulingSVG` in `addpagemenu.cpp`), so the
+Qt previews rasterize **those same strings**, not a QML imitation: `SumiHost::renderPaperPreview` wraps
+`AddPageMenu::tilePreviewSVG` (the two halves: whole page, then a window at 1:1 at the canvas' zoom) or
+`pagePreviewFragment` (the whole page fitted) in an `<svg>`, parses it with usvg and draws it with a
+software `Painter` into RGBA (straight alpha), which `PaperProvider` copies into a `QImage`.
+- URL: `image://paper/<tile|page>/<doc|app>/<w>x<h>/<layout>?<revision>`. The box is in logical px and
+  the image is drawn at the Image's `sourceSize` (device px), so lines are as crisp as the canvas'.
+  `<layout>` is the core's layout string (`AddPageMenu::layoutToString`, the `customPageLayouts` form),
+  which is also how a layout crosses the API everywhere else (`pageLayoutList`, `addPageWithLayout`,
+  `createNotebook`).
+- **Colors**: `doc` takes the active document's `pageColor`/`ruleColor` (its theme), as the ugui tiles do,
+  and draws through the canvas' night mode map (`ScribbleArea::nightColorMap`, the way `PenPreview` draws
+  the pen). The ugui tiles do *not* map, so in Dark Mode they offered white pages for a black canvas; the
+  Qt ones match the canvas. `app` takes the app config's colors and no map: Create Notebook's notebook
+  does not exist yet.
+- `SumiCanvas::paperRevision()` (`paperPreviewRevision`: colors, page size, zoom, night mode, document)
+  goes in the URL so a change is not served from Qt's image cache. It is read when a chooser opens: zoom
+  is not in `uiStateHash`, so a binding would miss it.
+- The "1:1" mark is drawn by QML (`tilePreviewSVG` leaves the core's `<text>` out): the software painter
+  draws no text without a font set up for it.
+- Thin lines at 1:1 fall between pixels and come out as two light rows; the ugui tiles do the same.
+
+## Add Page chooser (`PaperChooser.qml`, `PaperTile.qml`, `EditorMenus.qml`)
+
+The Add Page menu's first group is the paper chooser (`MenuPopup.leadingContent`): the recent row
+(Same as previous, Default when it differs, the last two layouts, then "More"), and behind More the full
+grid with a back arrow, "Choose Layout" and the Margin line switch (`layoutMarginLine`). A tap is
+`SumiHost::addPageWithLayout`, which is the ugui tile's own `addPage()` (a page after the current one,
+one undo step, remembered in `recentPageLayouts`).
+- The entries come from the core, not from QML: `AddPageMenu::recentChooserEntries()` and
+  `gridChooserEntries()` were split out of the ugui popup's `populate()`/`buildLayoutGrid()`, which now
+  use them too, so labels (the ruling dialog's preset names), order and the Margin line rule cannot drift.
+- **The host has to refresh after the add**: `ScribbleDoc::newPage` alone left Undo disabled and the
+  document unmodified in the UI, because the ugui event loop refreshes after a tap and the host's pump
+  does not. `addPageWithLayout` (and `createNotebook`) end with `uiChanged(UIState::Command)` +
+  `doRefresh()`, what `ScribbleDoc::doCommand` does after New Page After.
+- `MenuPopup` grew `leadingContent` (its own group surface, exempt from the 280 width cap; a `reload()`
+  on its item runs at every open), `leadingItem` and `groupsHidden`: the grid (about 560 x 580) hides
+  the page actions while it shows and scrolls inside `leadingMaxHeight`. The group surface is now
+  `MenuSurface.qml`, shared with Create Notebook's pickers.
+- Left out: editing a layout (right click / long press on a ugui tile, the "New layout" tile), which opens
+  the ugui `RulingDialog`; tooltips with the layout description (the entries carry `description`).
+- `recentPageLayouts` reaches disk only at a clean exit, like every config change, so a test run that is
+  killed starts the next one without its recent layouts.
+
+## Create Notebook (`CreateNotebookDialog.qml`)
+
+The split FAB's New Notebook opens the port of the ugui `CreateNotebookDialog` (it created the document
+at once before): the Cover and Pages tiles as two connected surfaces, the name (TagDocList's suggestion,
+`newDocTitleFmt`'s date, selected), the tags as input chips with "Add tags", and the Cover switch. The
+ugui dialog has no page size, so neither has this one.
+- Starts from the core: `newNotebookDefaults()` = `newNotebookName`, `newDocCover`, `newDocCoverColor`
+  (or the dialog's default seed, now `defaultNewDocCover()`), `newDocLayout`, the cover presets
+  (`Cover::presetSeeds`) with their bands. The active tag is pre-selected, as the old one-tap path did.
+- **Create** is `SumiHost::createNotebook`: the file as TagDocList::newDoc makes it, then
+  `ScribbleApp::applyNewDocChoices` (layout as document default and first page, cover, tags), saved at
+  once, and `saveNewDocChoices` (the ugui dialog's `saveChoices`, split out) remembers them. A taken or
+  impossible name shows an error under the field and keeps the dialog. The ugui flow's theme prompt after
+  it (`askThemeForNewDoc`) is not run: the host would only skip it with a snackbar.
+- Cover: a picker built like a menu (`PickerPopup`, one `MenuSurface`) with the 12 preset swatches drawn
+  as covers, the picked one ringed, and "Custom Color…" (QtQuick.Dialogs `ColorDialog`, made opaque).
+  With the cover off the tile shows "No cover" and is disabled, keeping the color. Pages: the same
+  `PaperChooser`, grid only, `app` colors, the current layout selected. Tags: a checklist `MenuPopup` of
+  the library's tag tree plus "New Tag…" (`TextDialog`; the new tag is ticked). Popups opened from the
+  dialog stack above it, and the text dialog above both.
+- `DocumentCard` **never showed covers**: `library()` hands QML a `QColor`, and the card ran it through an
+  ARGB-number decoder (`>>> 0`), which made it transparent. It uses the color directly now. Seen with the
+  first notebook this dialog made.
+- `DialogButton.qml` is the text button `TextDialog` and `ConfirmDialog` each had inline.
 
 ## Split FAB (`SplitFab.qml`)
 
@@ -396,8 +469,8 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
-- Not in the Qt UI yet (snackbar instead): the editor's tag button, Add Page paper chooser, every dialog,
-  split view. The canvas background and paper are still the core's.
+- Not in the Qt UI yet (snackbar instead): the editor's tag button, every dialog except Settings and
+  Create Notebook, editing a page layout, split view. The canvas background and paper are still the core's.
 
 ## Migration path, if Qt is chosen
 

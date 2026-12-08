@@ -138,11 +138,16 @@ Rectangle {
         if (canvas.openDocument(doc.path))
             documentOpened()
     }
+    // Create Notebook, the ugui dialog's port; the tag being browsed is the notebook's to start with
     function newNotebook() {
-        textDialog.ask(qsTr("New Notebook"), "", qsTr("Create"), name => {
-            if (canvas.createDocument(name, activeTag !== "" ? [activeTag] : []))
-                documentOpened()
-        })
+        createNotebookDialog.ask(activeTag !== "" ? [activeTag] : [])
+    }
+    CreateNotebookDialog {
+        id: createNotebookDialog
+        canvas: home.canvas
+        textDialog: home.textDialog
+        tags: home.tags
+        onCreated: home.documentOpened()
     }
     function toggleDocTag(doc, tagId) {
         const ids = doc.tags.includes(tagId) ? doc.tags.filter(id => id !== tagId) : doc.tags.concat([tagId])

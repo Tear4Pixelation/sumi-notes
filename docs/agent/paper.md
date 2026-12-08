@@ -148,6 +148,8 @@ Like Add Page, the popup opens on press (a popup shown on release is closed by t
 
 The chooser (recent row + grid) is a `LayoutChooser` that the Add Page popup and `chooseLayout()` (a dialog,
 used by Convert to Subpage - ruling-regions.md) both host; they differ only in what a pick and a close do.
+Its entries come from `recentChooserEntries()` / `gridChooserEntries()`, which the Qt host's chooser reads
+as well (qt-spike.md "Add Page chooser"), so change what the chooser offers there, not in the widget code.
 
 # Page growth: empty lines below the writing
 

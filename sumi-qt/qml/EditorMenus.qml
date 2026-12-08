@@ -7,8 +7,8 @@ import Sumi
 //  title, a shortcut and whether an item is on or available come from the core; an action that opens a
 //  ugui dialog runs, and the Qt UI tells that the dialog is not here yet (Main.qml, notice).
 // Left out on purpose, because the Qt UI shows one canvas and no ugui chrome: Split View, Status Bar,
-//  Whiteboard while syncing, Testing.  The Add Page popup's paper chooser is a ugui widget: the Qt menu
-//  adds a page like the current one.
+//  Whiteboard while syncing, Testing.  Editing a layout (right click on a ugui tile, "New layout") opens the
+//  ugui RulingDialog and is not offered.
 Item {
     id: menus
 
@@ -82,9 +82,24 @@ Item {
         ]
     }
 
+    // the ugui Add Page popup: the paper chooser first (a tap adds a page with that layout after the current
+    //  one, the core's AddPageMenu path, one undo step), then the page actions.  The chooser's full grid hides
+    //  the actions while it shows, for the room
     MenuPopup {
         id: addPageMenu
         canvas: menus.canvas
+        groupsHidden: !!(leadingItem && leadingItem.gridShown)
+        leadingContent: Component {
+            PaperChooser {
+                canvas: menus.canvas
+                colors: "doc"
+                maxHeight: addPageMenu.leadingMaxHeight
+                onPicked: layout => {
+                    addPageMenu.close()
+                    menus.canvas.addPageWithLayout(layout)
+                }
+            }
+        }
         groups: [
             [ { action: "actionNew_Page_After", icon: "ic_menu_append_page" },
               { action: "actionNew_Page_Before", icon: "ic_menu_last_page" } ],

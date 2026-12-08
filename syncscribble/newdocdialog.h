@@ -12,6 +12,12 @@ class ColorEditBox;
 // a cover at the size the dialogs preview it; Color(0) draws "No cover"
 SvgNode* createCoverPreviewNode(Color seed);
 
+// the cover seed a notebook starts from before newDocCoverColor remembers one
+Color defaultNewDocCover();
+// remembers Create Notebook's choices for the next one (newDocCover, newDocCoverColor, newDocLayout); the
+//  seed is kept with the cover off, so turning it back on next time brings the same color
+void saveNewDocChoices(bool coverOn, Color coverSeed, const AddPageMenu::PageLayout& layout);
+
 // what the dialog chose, carried from the document browser to ScribbleApp::applyNewDocChoices()
 struct NewDocChoices {
   Color coverColor = Color(0);  // no cover when 0

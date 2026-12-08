@@ -17,7 +17,13 @@
 #include "cover.h"
 #include "undopersist.h"
 #include "pdfimport.h"
+#include "addpagemenu.h"
+#include "newdocdialog.h"
+#include "tagdoclist.h"
+#include "usvg/svgparser.h"
+#include "usvg/svgpainter.h"
 #include <algorithm>
+#include <memory>
 #include <cstring>
 #include <deque>
 #include <iterator>
@@ -813,11 +819,12 @@ bool documentThumbnail(const char* path, ThumbnailSink sink, void* context)
   return true;
 }
 
-bool createLibraryDocument(const char* name, const char* tagIds)
+// a new, empty file `name` in the library root, opened; false if the name is empty or taken
+static bool createAndOpenLibraryFile(const char* name, FSPath* pathOut)
 {
   ScribbleApp* app = ScribbleApp::app;
   FSPath root = libraryRootPath();
-  std::string trimmed = StringRef(name).trimmed().toString();
+  std::string trimmed = StringRef(name ? name : "").trimmed().toString();
   if(!app || root.isEmpty() || trimmed.empty())
     return false;
   FSPath path = root.child(trimmed + "." + ScribbleApp::cfg->String("docFileExt", "svgz"));
@@ -826,11 +833,180 @@ bool createLibraryDocument(const char* name, const char* tagIds)
     return false;
   if(!app->openDocument(path.path))
     return false;
+  if(pathOut)
+    *pathOut = path;
+  return true;
+}
+
+bool createLibraryDocument(const char* name, const char* tagIds)
+{
+  if(!createAndOpenLibraryFile(name, NULL))
+    return false;
   ScribbleDoc* doc = activeDoc();
   if(doc && tagIds && tagIds[0])
     doc->cfg->set("tags", tagIds);
   if(doc)
     doc->saveDocument((IOStream*)NULL, Document::SAVE_NORMAL);
+  return true;
+}
+
+// --- paper layouts
+
+int pageLayoutList(int view, char* out, int maxLen)
+{
+  std::vector<AddPageMenu::ChooserEntry> entries = view == LAYOUTS_GRID ?
+      AddPageMenu::gridChooserEntries() : AddPageMenu::recentChooserEntries();
+  std::string text;
+  for(const AddPageMenu::ChooserEntry& entry : entries)
+    text += entry.category + "\t" + entry.label + "\t" + AddPageMenu::layoutToString(entry.layout) + "\t"
+        + entry.description + "\t" + std::to_string(entry.customIdx) + "\n";
+  return copyOut(text, out, maxLen);
+}
+
+bool renderPaperPreview(const char* layoutStr, int kind, bool forActiveDoc, float boxWidth, float boxHeight,
+    float pxPerUnit, ThumbnailSink sink, void* context)
+{
+  AddPageMenu::PageLayout layout;
+  if(!ScribbleApp::cfg || !layoutStr || !AddPageMenu::layoutFromString(layoutStr, &layout)
+      || boxWidth <= 0 || boxHeight <= 0 || pxPerUnit <= 0)
+    return false;
+  ScribbleDoc* doc = forActiveDoc ? activeDoc() : NULL;
+  if(forActiveDoc && !doc)
+    return false;
+  // the colors a page with this layout gets: the document's (its theme), or for a notebook not made yet
+  //  the app's - as the ugui chooser and Create Notebook's Pages tile take them
+  PageProperties props = AddPageMenu::layoutToProps(layout, doc ? doc->cfg : ScribbleApp::cfg);
+  std::string fragment = kind == PREVIEW_TILE ? AddPageMenu::tilePreviewSVG(props, boxWidth, boxHeight)
+      : AddPageMenu::pagePreviewFragment(props, boxWidth, boxHeight);
+  std::string svg = fstring("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%g\" height=\"%g\">%s</svg>",
+      boxWidth, boxHeight, fragment.c_str());
+  std::unique_ptr<SvgDocument> svgDoc(SvgParser().parseString(svg.c_str()));
+  if(!svgDoc)
+    return false;
+  int width = std::max(1, int(std::ceil(boxWidth*pxPerUnit)));
+  int height = std::max(1, int(std::ceil(boxHeight*pxPerUnit)));
+  Image image(width, height);
+  {
+    Painter painter(Painter::PAINT_SW, &image);
+    painter.setBackgroundColor(Color(0x00FFFFFF));  // transparent around the paper
+    painter.beginFrame();
+    // a document's page as the canvas shows it: through night mode's map, as PenPreview draws the pen
+    //  (the ugui chooser's tiles do not, which in night mode offered white pages for a dark canvas)
+    ScribbleArea* area = activeArea();
+    if(doc && area)
+      painter.setColorMap(area->nightColorMap());
+    painter.scale(pxPerUnit, pxPerUnit);
+    SvgPainter(&painter).drawNode(svgDoc.get());
+    painter.endFrame();
+  }
+  const unsigned char* pixels = image.bytes();
+  if(!pixels)
+    return false;
+  sink(width, height, pixels, context);
+  return true;
+}
+
+unsigned long long paperPreviewRevision()
+{
+  unsigned long long hash = 14695981039346656037ULL;
+  if(!ScribbleApp::cfg)
+    return hash;
+  for(const ScribbleConfig* cfg : {(const ScribbleConfig*)ScribbleApp::cfg,
+      activeDoc() ? (const ScribbleConfig*)activeDoc()->cfg : NULL}) {
+    if(!cfg)
+      continue;
+    mix(hash, cfg->Int("pageColor"));
+    mix(hash, cfg->Int("ruleColor"));
+    mix(hash, std::hash<double>()(cfg->Float("pageWidth")));
+    mix(hash, std::hash<double>()(cfg->Float("pageHeight")));
+  }
+  mix(hash, std::hash<double>()(AddPageMenu::screenScale()));
+  mix(hash, ScribbleApp::cfg->Bool("invertColors"));
+  mix(hash, std::hash<const void*>()(activeDoc()));
+  return hash;
+}
+
+bool addPageWithLayout(const char* layoutStr)
+{
+  AddPageMenu::PageLayout layout;
+  if(!activeDoc() || !layoutStr || !AddPageMenu::layoutFromString(layoutStr, &layout))
+    return false;
+  AddPageMenu::addPageWithLayout(layout);
+  // what ScribbleDoc::doCommand does after New Page After: in ugui the event loop refreshes after the tap,
+  //  and without it the undo step and the modified state did not reach the UI (Undo stayed disabled)
+  activeDoc()->uiChanged(UIState::Command);
+  activeDoc()->doRefresh();
+  return true;
+}
+
+bool layoutMarginLine() { return ScribbleApp::cfg && ScribbleApp::cfg->Bool("layoutMarginLine", true); }
+
+void setLayoutMarginLine(bool on)
+{
+  if(ScribbleApp::cfg)
+    ScribbleApp::cfg->set("layoutMarginLine", on);
+}
+
+// --- Create Notebook
+
+int newNotebookName(char* out, int maxLen)
+{
+  FSPath root = libraryRootPath();
+  if(root.isEmpty())
+    return copyOut("", out, maxLen);
+  return copyOut(suggestedNewDocPath(root, ScribbleApp::cfg->String("docFileExt", "svgz")).baseName(), out, maxLen);
+}
+
+bool newNotebookCoverOn() { return ScribbleApp::cfg && ScribbleApp::cfg->Bool("newDocCover", true); }
+
+unsigned int newNotebookCoverSeed()
+{
+  int saved = ScribbleApp::cfg ? ScribbleApp::cfg->Int("newDocCoverColor", 0) : 0;
+  return saved ? (unsigned int)saved : defaultNewDocCover().argb();
+}
+
+int newNotebookLayout(char* out, int maxLen)
+{
+  AddPageMenu::PageLayout layout;
+  if(!ScribbleApp::cfg)
+    return copyOut("", out, maxLen);
+  if(!AddPageMenu::layoutFromString(ScribbleApp::cfg->String("newDocLayout", ""), &layout))
+    layout = AddPageMenu::defaultLayout(ScribbleApp::cfg);
+  return copyOut(AddPageMenu::layoutToString(layout), out, maxLen);
+}
+
+int coverPresetCount() { return int(Cover::presetSeeds().size()); }
+
+unsigned int coverPreset(int idx)
+{
+  const std::vector<Color>& seeds = Cover::presetSeeds();
+  return idx >= 0 && idx < int(seeds.size()) ? seeds[idx].argb() : 0;
+}
+
+unsigned int coverBand(unsigned int seed) { return Cover::bandColor(Color::fromArgb(seed)).argb(); }
+
+bool createNotebook(const char* name, const char* tagIds, bool coverOn, unsigned int coverSeed,
+    const char* layoutStr)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  AddPageMenu::PageLayout layout;
+  if(!app || !layoutStr || !AddPageMenu::layoutFromString(layoutStr, &layout))
+    layout = AddPageMenu::defaultLayout(ScribbleApp::cfg);
+  FSPath path;
+  if(!createAndOpenLibraryFile(name, &path) || !activeDoc())
+    return false;
+  // the ugui route: TagDocList::newDoc's choices, applied by ScribbleApp::applyNewDocChoices, then saved
+  //  at once (an untouched new document is never written otherwise, and the cover and tags live in it)
+  NewDocChoices choices;
+  choices.coverColor = coverOn ? Color::fromArgb(coverSeed) : Color(0);
+  choices.layout = layout;
+  choices.tagIds = TagStore::parseTagList(tagIds ? tagIds : "");
+  app->applyNewDocChoices(choices);
+  activeDoc()->saveDocument((IOStream*)NULL,
+      path.extension() == "html" ? Document::SAVE_MULTIFILE : Document::SAVE_NORMAL);
+  saveNewDocChoices(coverOn, Color::fromArgb(coverSeed), layout);
+  activeDoc()->uiChanged(UIState::Command);
+  activeDoc()->doRefresh();
   return true;
 }
 

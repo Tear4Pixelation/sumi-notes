@@ -90,6 +90,24 @@ QtObject {
     readonly property color fabClose: MaterialColors.primary
     readonly property color textOnFabClose: MaterialColors.onPrimary
     readonly property color homeSearchField: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainer
+    // paper chooser (the Add Page menu's first group, Create Notebook's Pages popup): tiles on the menu's
+    //  surface, the picked one in the toolbar's selected colors
+    readonly property color paperTileLabel: menuText
+    readonly property color paperTileSelected: selectedContainer
+    readonly property color textOnPaperTileSelected: iconOnSelected
+    readonly property color paperCategoryLabel: menuIcon
+    readonly property color paperMoreOutline: Qt.alpha(menuText, 0.5)  // the "More" tile's frame
+    readonly property color paperOneToOneLabel: MaterialColors.outline  // "1:1" over the paper, any theme
+    // Create Notebook: the Cover and Pages tiles are connected surfaces on the dialog
+    readonly property color notebookTile: MaterialColors.surfaceContainerHighest
+    readonly property color notebookTileLabel: MaterialColors.onSurface
+    readonly property color noCoverOutline: MaterialColors.outline
+    readonly property color tagChip: MaterialColors.secondaryContainer
+    readonly property color textOnTagChip: MaterialColors.onSecondaryContainer
+    readonly property color addTagChipOutline: MaterialColors.outline
+    readonly property color textOnAddTagChip: MaterialColors.onSurfaceVariant
+    readonly property color dialogError: MaterialColors.error
+    readonly property color swatchSelectedRing: MaterialColors.primary
     // snackbar (M3): inverse surface
     readonly property color snackbarContainer: MaterialColors.inverseSurface
     readonly property color textOnSnackbar: MaterialColors.inverseOnSurface
@@ -340,6 +358,49 @@ QtObject {
     readonly property real cardAspect: 1.41421356     // height / width: A-series paper, cover.h PREVIEW_ASPECT
     readonly property int coverBandWidth: 14          // a cover's band along the spine
     readonly property int cardGlyphSize: 40           // the glyph on a document without a preview
+
+    // --- paper chooser (docs/agent/qt-spike.md "Add Page chooser"): the ugui tiles' geometry
+    //  (addpagemenu.cpp TILE_W less padding, TILE_PREVIEW_H), so the 1:1 half shows as much ruling ---
+    readonly property int paperPreviewWidth: 148
+    readonly property int paperPreviewHeight: 76
+    readonly property int paperMoreWidth: 64          // the recent row's "More" tile, which has no preview
+    readonly property int paperTilePadding: 4
+    readonly property int paperTileCorner: menuItemActiveCorner
+    readonly property int paperTileGap: menuItemGap
+    readonly property int paperLabelGap: 2            // preview to label
+    readonly property int paperLabelSize: labelMediumSize
+    readonly property int paperOneToOneSize: 9
+    readonly property int paperOneToOneInset: 3
+    readonly property int paperTilesPerRow: 3         // the grid (TILES_PER_ROW)
+    readonly property int paperRecentColumns: 3       // the recent row: at most 3 to a row, 2 rows, "More" last
+    readonly property int paperRecentRows: 2
+    readonly property int paperCategoryWidth: 72      // the grid's category label column
+    readonly property int paperHeaderHeight: 48       // the grid's back / title / Margin line row
+    readonly property int paperMoreIconSize: 24
+
+    // --- Create Notebook (CreateNotebookDialog.qml; the ugui newdocdialog.cpp tile sizes) ---
+    readonly property int notebookDialogWidth: 640
+    readonly property int notebookPreviewWidth: 110
+    readonly property int notebookPreviewHeight: 156  // notebookPreviewWidth * cardAspect
+    readonly property int notebookTilePadding: 8
+    readonly property int notebookTileCorner: menuOuterCorner
+    readonly property int notebookTileInnerCorner: innerCorner  // where the two tiles meet
+    readonly property int notebookPreviewCorner: 8
+    readonly property int notebookCoverBandWidth: 10
+    readonly property int notebookFieldsMinWidth: 240
+    readonly property int notebookRowGap: 12          // between the fields' rows
+    readonly property int coverSwatchWidth: 30        // the cover popup's swatches (SWATCH_W x SWATCH_H)
+    readonly property int coverSwatchHeight: 42
+    readonly property int coverSwatchBandWidth: 4
+    readonly property int coverSwatchCorner: 4
+    readonly property int coverSwatchColumns: 6
+    readonly property int coverSwatchSpacing: 6
+    readonly property int swatchRingWidth: 2
+    readonly property int tagChipHeight: 32           // M3 input chip
+    readonly property int tagChipCorner: 8
+    readonly property int tagChipPaddingH: 12
+    readonly property int tagChipIconSize: 18
+    readonly property int tagChipSpacing: 8
 
     // --- floating row below the top bar ---
     readonly property int toolbarTopMargin: 12        // below the top bar

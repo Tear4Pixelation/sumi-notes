@@ -15,6 +15,10 @@ class Document;
 class ScribbleConfig;
 class TopBar;
 
+// the file a new document in docRoot is offered as: newDocTitleFmt's date, numbered when that is taken
+//  (TagDocList::newDoc; the Qt host's Create Notebook asks for the same)
+FSPath suggestedNewDocPath(const FSPath& docRoot, const std::string& docFileExt);
+
 // Small prompt for naming a new tag or renaming an existing one -- deliberately not NewDocDialog,
 // which is filesystem-oriented (existence checks, invalid-path characters, a ruling combo box).
 class TagNameDialog : public PopupDialog

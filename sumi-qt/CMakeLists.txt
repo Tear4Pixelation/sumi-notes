@@ -42,6 +42,7 @@ qt_add_executable(SumiQt
   coreaction.h coreaction.cpp
   iconprovider.h iconprovider.cpp
   thumbnailprovider.h thumbnailprovider.cpp
+  paperprovider.h paperprovider.cpp
   materialcolors.h materialcolors.cpp
 )
 
@@ -69,6 +70,7 @@ qt_add_qml_module(SumiQt
     qml/SettingSwitch.qml
     qml/HomeScreen.qml
     qml/ConfirmDialog.qml
+    qml/DialogButton.qml
     qml/FabMenu.qml
     qml/FabMenuItems.qml
     qml/SplitFab.qml
@@ -77,12 +79,16 @@ qt_add_qml_module(SumiQt
     qml/TabChip.qml
     qml/MenuPopup.qml
     qml/MenuGroup.qml
+    qml/MenuSurface.qml
     qml/MenuItemDelegate.qml
     qml/OptionsRow.qml
     qml/SelectionBar.qml
     qml/Snackbar.qml
     qml/PageIndicator.qml
     qml/EditorMenus.qml
+    qml/PaperChooser.qml
+    qml/PaperTile.qml
+    qml/CreateNotebookDialog.qml
     qml/Symbols.js
 )
 

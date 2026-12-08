@@ -12,7 +12,7 @@ Item {
     property string meta: ""
     property string path: ""
     property double modified: 0
-    property var cover: undefined          // ARGB of a cover, or undefined: the first page shows
+    property var cover: undefined          // a cover's color, or undefined: the first page shows
     property var coverBand: undefined
     signal clicked()
     signal menuRequested(real x, real y)
@@ -22,18 +22,12 @@ Item {
 
     HoverHandler { id: hover }
 
-    function argb(value) {
-        const unsigned = value >>> 0
-        return Qt.rgba(((unsigned >>> 16) & 255) / 255, ((unsigned >>> 8) & 255) / 255, (unsigned & 255) / 255,
-                       ((unsigned >>> 24) & 255) / 255)
-    }
-
     Rectangle {
         id: preview
         width: parent.width
         height: card.previewHeight
         radius: Tokens.cardCorner
-        color: card.cover !== undefined ? card.argb(card.cover) : Tokens.cardPlaceholder
+        color: card.cover !== undefined ? card.cover : Tokens.cardPlaceholder
         clip: true
 
         // the cover's band along the spine
@@ -41,7 +35,7 @@ Item {
             visible: card.coverBand !== undefined
             width: Tokens.coverBandWidth
             height: parent.height
-            color: card.coverBand !== undefined ? card.argb(card.coverBand) : "transparent"
+            color: card.coverBand !== undefined ? card.coverBand : "transparent"
             topLeftRadius: Tokens.cardCorner
             bottomLeftRadius: Tokens.cardCorner
         }
