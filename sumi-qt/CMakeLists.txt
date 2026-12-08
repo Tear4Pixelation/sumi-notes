@@ -58,6 +58,10 @@ qt_add_qml_module(SumiQt
     qml/Icon.qml
     qml/IconButton.qml
     qml/TopBar.qml
+    qml/Sidebar.qml
+    qml/SidebarRow.qml
+    qml/TextDialog.qml
+    qml/PaneCorners.qml
     qml/TabChip.qml
     qml/MenuPopup.qml
     qml/MenuGroup.qml

@@ -29,6 +29,11 @@ static ScribbleArea* activeArea()
   return ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
 }
 
+static ScribbleDoc* activeDoc()
+{
+  return ScribbleApp::app ? ScribbleApp::app->activeDoc() : NULL;
+}
+
 bool init(int argc, char** argv, void* (*glGetProcAddress)(const char*), float devicePixelRatio,
     int screenWidth, int screenHeight)
 {
@@ -328,6 +333,16 @@ unsigned long long uiStateHash()
   mix(hash, area && area->hasSelection());
   mix(hash, notices.size());
   mix(hash, editorTabBar());
+  // what the sidebar lists: outline(false) loads nothing (Sidebar::docState), the layer table serialized
+  if(ScribbleDoc* doc = activeDoc()) {
+    for(const OutlineEntry& entry : doc->outline(false)) {
+      mix(hash, std::hash<std::string>()(entry.title));
+      mix(hash, entry.level);
+      mix(hash, entry.pagenum);
+    }
+    mix(hash, std::hash<std::string>()(doc->layers().serialize()));
+    mix(hash, doc->currentLayer());
+  }
   mix(hash, lightTheme());
   return hash;
 }
@@ -414,6 +429,113 @@ bool editorTabBar()
 {
   return ScribbleApp::app && ScribbleApp::app->topBarMode() == 2;
 }
+
+int configInt(const char* name, int fallback)
+{
+  return ScribbleApp::cfg ? ScribbleApp::cfg->Int(name, fallback) : fallback;
+}
+
+void setConfigInt(const char* name, int value)
+{
+  if(ScribbleApp::cfg)
+    ScribbleApp::cfg->set(name, value);
+}
+
+static std::vector<OutlineEntry> listedOutline;
+
+int outlineCount()
+{
+  ScribbleDoc* doc = activeDoc();
+  listedOutline = doc ? doc->outline(true) : std::vector<OutlineEntry>();
+  return int(listedOutline.size());
+}
+
+static const OutlineEntry* listedEntry(int idx)
+{
+  return idx >= 0 && idx < int(listedOutline.size()) ? &listedOutline[idx] : NULL;
+}
+
+int outlineTitle(int idx, char* out, int maxLen)
+{
+  const OutlineEntry* entry = listedEntry(idx);
+  return entry ? copyOut(entry->title, out, maxLen) : 0;
+}
+
+int outlineLevel(int idx) { const OutlineEntry* entry = listedEntry(idx);  return entry ? entry->level : 0; }
+int outlinePage(int idx) { const OutlineEntry* entry = listedEntry(idx);  return entry ? entry->pagenum : -1; }
+
+static bool validPage(ScribbleDoc* doc, int pagenum)
+{
+  return doc && pagenum >= 0 && pagenum < doc->document->numPages();
+}
+
+void jumpToPage(int pagenum)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(validPage(doc, pagenum))
+    doc->jumpToPage(pagenum);
+}
+
+bool setOutlineTitle(int pagenum, const char* title)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!validPage(doc, pagenum) || !title || !title[0])
+    return false;
+  // the stored level, not the displayed one, which Document::outline normalizes (Sidebar::renameOutline)
+  return doc->setPageOutline(pagenum, title, doc->document->pages[pagenum]->outlineLevel);
+}
+
+bool removeOutlineEntry(int pagenum)
+{
+  ScribbleDoc* doc = activeDoc();
+  return validPage(doc, pagenum) && doc->setPageOutline(pagenum, NULL);
+}
+
+bool outlineToTopLevel(int pagenum)
+{
+  ScribbleDoc* doc = activeDoc();
+  return validPage(doc, pagenum) && doc->nestOutlineEntry(pagenum, -1);
+}
+
+bool nestOutline(int pagenum, int parentPage)
+{
+  ScribbleDoc* doc = activeDoc();
+  return validPage(doc, pagenum) && (parentPage == ScribbleDoc::OUTLINE_OUTDENT || validPage(doc, parentPage))
+      && doc->nestOutlineEntry(pagenum, parentPage);
+}
+
+static const LayerInfo* layerAt(int idx)
+{
+  ScribbleDoc* doc = activeDoc();
+  return doc ? doc->layers().byIndex(idx) : NULL;
+}
+
+int layerCount() { ScribbleDoc* doc = activeDoc();  return doc ? doc->layers().size() : 0; }
+int layerId(int idx) { const LayerInfo* info = layerAt(idx);  return info ? info->id : -1; }
+int layerName(int idx, char* out, int maxLen)
+{
+  const LayerInfo* info = layerAt(idx);
+  return info ? copyOut(info->name, out, maxLen) : 0;
+}
+bool layerLocked(int idx) { const LayerInfo* info = layerAt(idx);  return info && info->locked; }
+bool layerHidden(int idx) { const LayerInfo* info = layerAt(idx);  return info && info->hidden; }
+int currentLayerId() { ScribbleDoc* doc = activeDoc();  return doc ? doc->currentLayer() : -1; }
+bool setCurrentLayer(int id) { ScribbleDoc* doc = activeDoc();  return doc && doc->setCurrentLayer(id); }
+int addLayer() { ScribbleDoc* doc = activeDoc();  return doc ? doc->addLayer() : -1; }
+bool removeLayer(int id)
+{
+  ScribbleDoc* doc = activeDoc();
+  // the last layer stays (the ugui menu disables Delete on it); its ink moves to the current layer
+  return doc && doc->layers().size() > 1 && doc->removeLayer(id);
+}
+bool renameLayer(int id, const char* name)
+{
+  ScribbleDoc* doc = activeDoc();
+  return doc && name && name[0] && doc->setLayerName(id, name);
+}
+bool setLayerLocked(int id, bool locked) { ScribbleDoc* doc = activeDoc();  return doc && doc->setLayerLocked(id, locked); }
+bool setLayerHidden(int id, bool hidden) { ScribbleDoc* doc = activeDoc();  return doc && doc->setLayerHidden(id, hidden); }
+bool moveLayer(int fromIdx, int toIdx) { ScribbleDoc* doc = activeDoc();  return doc && doc->moveLayer(fromIdx, toIdx); }
 
 bool openDocument(const char* path)
 {

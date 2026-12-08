@@ -25,15 +25,32 @@ QtObject {
     readonly property color menuText: iconOnToolbar
     readonly property color menuIcon: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurfaceVariant
     readonly property color menuDanger: MaterialColors.error
-    // top app bar (holds the tabs): the canvas' own color, so bar and floating toolbars sit on one plane
-    //  instead of a dark band over the canvas (user: the darker bar "didn't seem quite right")
-    readonly property color topBarContainer: canvas
+    // top app bar (holds the tabs): no container, the window's surface - the canvas color, so bar and
+    //  floating toolbars sit on one plane instead of a dark band (user: the darker bar "didn't seem quite
+    //  right"), and the frame's while the sidebar is pinned
     readonly property color iconOnTopBar: MaterialColors.onSurfaceVariant
     // tabs are joined surfaces like the toolbars: the open ones quiet, the active one in the toolbar's color
     readonly property color tabContainer: MaterialColors.surfaceContainerHighest
     readonly property color tabText: MaterialColors.onSurfaceVariant
     readonly property color activeTabContainer: toolbarContainer
     readonly property color textOnActiveTab: iconOnToolbar
+    // sidebar (Hiki's sidebar, hiki/docs/ui-sidebar.md).  Pinned it is Hiki's frame: the window surface
+    //  around the sidebar and the bar, the canvas a rounded pane; floating, an elevated panel over the canvas.
+    readonly property color windowFrame: MaterialColors.surfaceContainer
+    readonly property color floatingSidebar: MaterialColors.surfaceContainer
+    readonly property color rowText: MaterialColors.onSurface
+    readonly property color rowSubtle: MaterialColors.onSurfaceVariant      // page numbers, trailing icons
+    readonly property color rowSelected: MaterialColors.secondaryContainer  // the current entry or layer
+    readonly property color textOnRowSelected: MaterialColors.onSecondaryContainer
+    readonly property color sectionHeaderText: MaterialColors.onSurfaceVariant
+    // dialogs (M3 basic dialog)
+    readonly property color dialogContainer: MaterialColors.surfaceContainerHigh
+    readonly property color dialogTitle: MaterialColors.onSurface
+    readonly property color dialogText: MaterialColors.onSurfaceVariant
+    readonly property color dialogAction: MaterialColors.primary
+    readonly property color fieldOutline: MaterialColors.outline
+    readonly property color fieldOutlineFocused: MaterialColors.primary
+    readonly property color scrim: Qt.alpha(MaterialColors.scrim, 0.32)
     // snackbar (M3): inverse surface
     readonly property color snackbarContainer: MaterialColors.inverseSurface
     readonly property color textOnSnackbar: MaterialColors.inverseOnSurface
@@ -52,8 +69,9 @@ QtObject {
 
     // --- floating toolbar ---
     readonly property int toolbarHeight: 48        // M3 says 64; Hiki's deliberate 48
-    readonly property int toolbarPaddingH: 8       // leading and trailing space (M3)
     readonly property int toolbarPaddingV: 4       // (toolbarHeight - buttonSize) / 2
+    // leading and trailing space: the same as above and below (user decision 2026-12-08; M3 says 8)
+    readonly property int toolbarPaddingH: toolbarPaddingV
     readonly property int toolbarMargin: 24        // from the window edge
     readonly property int buttonSpacing: 4         // between items in one toolbar (M3)
     readonly property int segmentGap: 2            // where two toolbars meet, side by side or stacked
@@ -111,6 +129,45 @@ QtObject {
     readonly property int tabMaxWidth: 360            //  (user: the wide tabs were better than title-sized)
     readonly property int tabCloseSize: 24            // close button on the active tab
     readonly property int tabCloseIconSize: 16
+
+    // --- sidebar (Hiki: SidebarMetrics.kt) ---
+    readonly property int sidebarWidth: 288           // the rail's default width, its padding included
+    readonly property int sidebarPaddingH: 12
+    readonly property int sidebarPaddingTop: 4        // under the top bar, which has its own 8 below the tabs
+    readonly property int sidebarPaddingBottom: 16
+    readonly property int sidebarFloatingCorner: 28   // the pane's corner
+    readonly property int sidebarFloatingGap: 8       // below the toolbar row
+    readonly property int paneCorner: 28              // the canvas pane while the sidebar is pinned
+    readonly property int paneMargin: 8               // end and bottom; the sidebar's padding is the gap at its side
+    readonly property int rowHeight: 40               // pointer; Hiki's touch rows are 48
+    readonly property int rowGap: 2
+    readonly property int rowIndent: 16               // per outline level, the whole row's start margin
+    readonly property int rowPaddingH: 12
+    readonly property int rowInnerCorner: 4           // facing the trailing segment, at rest
+    readonly property int rowInnerCornerHovered: 8
+    readonly property int rowInnerCornerPressed: 12
+    readonly property int rowIconSize: 20
+    readonly property int rowIconGap: 8
+    readonly property int trailingButtonSize: 32
+    readonly property int trailingStateLayerSize: 28
+    readonly property int trailingSegmentPadding: 2
+    readonly property int sectionHeaderPaddingStart: 16
+    readonly property int sectionHeaderPaddingTop: 16
+    readonly property int sectionHeaderPaddingBottom: 6
+    readonly property int sectionHeaderPaddingEnd: 5   // centres its button on the rows' trailing column
+    readonly property int sectionHeaderButtonSize: 28
+    readonly property int sectionHeaderIconSize: 18
+    readonly property int viewSwitchHeight: 40        // the Outline/Layers connected button group
+    // --- dialog (M3 basic dialog) ---
+    readonly property int dialogWidth: 312
+    readonly property int dialogCorner: 28
+    readonly property int dialogPadding: 24
+    readonly property int dialogTitleSize: 24
+    readonly property int fieldHeight: 56
+    readonly property int fieldCorner: 4
+    readonly property int fieldPaddingH: 16
+    readonly property int textButtonHeight: 40
+    readonly property int textButtonPaddingH: 12
 
     // --- floating row below the top bar ---
     readonly property int toolbarTopMargin: 12        // below the top bar

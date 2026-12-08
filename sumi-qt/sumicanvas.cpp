@@ -153,6 +153,8 @@ void SumiCanvas::syncFromCore()
     m_selectionPopupPos = QPointF(popupX, popupY);
     m_selectionPopupPasteOnly = pasteOnly;
     ++m_revision;
+    if(m_listsWanted)
+      rebuildLists();
     emit uiChanged();
   }
   int tool = SumiHost::currentTool();
@@ -457,3 +459,90 @@ void SumiCanvas::wheelEvent(QWheelEvent* event)
   requestFrame();
   event->accept();
 }
+
+// --- the sidebar ---
+
+void SumiCanvas::setListsWanted(bool wanted)
+{
+  if(wanted == m_listsWanted)
+    return;
+  m_listsWanted = wanted;
+  if(wanted)
+    rebuildLists();
+  emit listsWantedChanged();
+}
+
+void SumiCanvas::rebuildLists()
+{
+  if(!m_ready)
+    return;
+  char text[512];
+  QVariantList outline;
+  const int entryCount = SumiHost::outlineCount();
+  for(int i = 0; i < entryCount; ++i) {
+    SumiHost::outlineTitle(i, text, sizeof(text));
+    const int level = SumiHost::outlineLevel(i);
+    outline.append(QVariantMap{
+      {"title", QString::fromUtf8(text)},
+      {"level", level},
+      {"page", SumiHost::outlinePage(i)},
+      {"hasChildren", i + 1 < entryCount && SumiHost::outlineLevel(i + 1) > level}});
+  }
+  QVariantList layers;
+  for(int i = SumiHost::layerCount() - 1; i >= 0; --i) {
+    SumiHost::layerName(i, text, sizeof(text));
+    layers.append(QVariantMap{
+      {"id", SumiHost::layerId(i)},
+      {"name", QString::fromUtf8(text)},
+      {"locked", SumiHost::layerLocked(i)},
+      {"hidden", SumiHost::layerHidden(i)},
+      {"zIndex", i}});
+  }
+  const int currentLayer = SumiHost::currentLayerId();
+  if(outline != m_outline || layers != m_layers || currentLayer != m_currentLayer) {
+    m_outline = outline;
+    m_layers = layers;
+    m_currentLayer = currentLayer;
+    emit listsChanged();
+  }
+}
+
+int SumiCanvas::configInt(const QString& name, int fallback) const
+{
+  return m_ready ? SumiHost::configInt(name.toUtf8().constData(), fallback) : fallback;
+}
+
+void SumiCanvas::setConfigInt(const QString& name, int value)
+{
+  if(m_ready)
+    SumiHost::setConfigInt(name.toUtf8().constData(), value);
+}
+
+void SumiCanvas::jumpToPage(int pagenum)
+{
+  if(!m_ready)
+    return;
+  SumiHost::jumpToPage(pagenum);
+  syncFromCore();
+  requestFrame();
+}
+
+bool SumiCanvas::setOutlineTitle(int pagenum, const QString& title)
+{
+  return m_ready && afterCore(SumiHost::setOutlineTitle(pagenum, title.toUtf8().constData()));
+}
+
+bool SumiCanvas::removeOutlineEntry(int pagenum) { return m_ready && afterCore(SumiHost::removeOutlineEntry(pagenum)); }
+bool SumiCanvas::outlineToTopLevel(int pagenum) { return m_ready && afterCore(SumiHost::outlineToTopLevel(pagenum)); }
+bool SumiCanvas::nestOutline(int pagenum, int parentPage) { return m_ready && afterCore(SumiHost::nestOutline(pagenum, parentPage)); }
+bool SumiCanvas::setCurrentLayer(int id) { return m_ready && afterCore(SumiHost::setCurrentLayer(id)); }
+int SumiCanvas::addLayer() { return m_ready ? afterCore(SumiHost::addLayer()) : -1; }
+bool SumiCanvas::removeLayer(int id) { return m_ready && afterCore(SumiHost::removeLayer(id)); }
+bool SumiCanvas::renameLayer(int id, const QString& name)
+{
+  return m_ready && afterCore(SumiHost::renameLayer(id, name.toUtf8().constData()));
+}
+bool SumiCanvas::setLayerLocked(int id, bool locked) { return m_ready && afterCore(SumiHost::setLayerLocked(id, locked)); }
+bool SumiCanvas::setLayerHidden(int id, bool hidden) { return m_ready && afterCore(SumiHost::setLayerHidden(id, hidden)); }
+bool SumiCanvas::moveLayer(int fromIdx, int toIdx) { return m_ready && afterCore(SumiHost::moveLayer(fromIdx, toIdx)); }
+

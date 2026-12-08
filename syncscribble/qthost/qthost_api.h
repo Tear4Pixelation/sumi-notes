@@ -96,6 +96,40 @@ bool lightTheme();
 // the top tab bar setting (docs/agent/top-tab-bar.md): true when documents show as tabs in the editor's bar
 bool editorTabBar();
 
+// an int config value, for UI state the Qt side keeps where the ugui UI keeps it (sidebarVisible, ...)
+int configInt(const char* name, int fallback);
+void setConfigInt(const char* name, int value);
+
+// --- the sidebar's lists (docs/agent/sidebar.md), of the active document ---
+// The outline: outlineCount() rebuilds the list (loading pages not yet loaded, once per document, as the
+//  ugui sidebar does) and the others read entry `idx` of it.  Levels are the displayed (normalized) ones.
+int outlineCount();
+int outlineTitle(int idx, char* out, int maxLen);
+int outlineLevel(int idx);
+int outlinePage(int idx);
+void jumpToPage(int pagenum);
+// add or rename the entry on a page (renaming keeps the page's stored level); an empty title does nothing
+bool setOutlineTitle(int pagenum, const char* title);
+bool removeOutlineEntry(int pagenum);
+bool outlineToTopLevel(int pagenum);
+// ScribbleDoc::nestOutlineEntry: the entry on `pagenum`, with its children, becomes the last child of the
+//  entry on `parentPage` (its pages move with it); OUTLINE_OUTDENT (-2) takes it one level out instead
+bool nestOutline(int pagenum, int parentPage);
+// Layers, in z-order bottom first (the sidebar shows them top first).  `idx` is the z-index.
+int layerCount();
+int layerId(int idx);
+int layerName(int idx, char* out, int maxLen);
+bool layerLocked(int idx);
+bool layerHidden(int idx);
+int currentLayerId();
+bool setCurrentLayer(int id);
+int addLayer();
+bool removeLayer(int id);
+bool renameLayer(int id, const char* name);
+bool setLayerLocked(int id, bool locked);
+bool setLayerHidden(int id, bool hidden);
+bool moveLayer(int fromIdx, int toIdx);
+
 void shutdown();
 
 }  // namespace SumiHost

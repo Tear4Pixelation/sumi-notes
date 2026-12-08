@@ -6,14 +6,35 @@ import Sumi
 // The editor screen (docs/agent/qt-spike.md): the top bar with the tabs, the canvas under it, and floating
 //  over the canvas the toolbar row - page tools at the left, the tools and history in the middle, adding
 //  and saving at the right (the ugui desktop toolbar's three panels) - plus the selection popup, the page
-//  indicator and the snackbar.
+//  indicator and the snackbar.  The sidebar, pinned, is Hiki's frame: a column on the window surface,
+//  which then also shows around the bar, and the canvas a rounded pane beside it; floating, a panel over
+//  the canvas below the toolbar row.
 Window {
     id: window
     width: 1100
     height: 820
     visible: true
     title: qsTr("Sumi")
-    color: Tokens.canvas
+    // the sidebar's state, kept where the ugui sidebar keeps it (sidebarVisible/Pinned/Left/View)
+    property bool sidebarOpen: false
+    property bool sidebarPinned: true
+    property bool sidebarOnLeft: true
+    property string sidebarView: "outline"
+    readonly property bool framed: sidebarOpen && sidebarPinned
+    function loadSidebarState() {
+        sidebarOpen = canvas.configInt("sidebarVisible", 0) !== 0
+        sidebarPinned = canvas.configInt("sidebarPinned", 1) !== 0
+        sidebarOnLeft = canvas.configInt("sidebarLeft", 1) !== 0
+        // the ugui view enum: OUTLINE 0, LAYERS 1, PAGES 2, TABS 3; the Qt sidebar has the first two yet
+        sidebarView = canvas.configInt("sidebarView", 0) === 1 ? "layers" : "outline"
+    }
+    onSidebarOpenChanged: if (canvas.ready) canvas.setConfigInt("sidebarVisible", sidebarOpen ? 1 : 0)
+    onSidebarPinnedChanged: if (canvas.ready) canvas.setConfigInt("sidebarPinned", sidebarPinned ? 1 : 0)
+    onSidebarOnLeftChanged: if (canvas.ready) canvas.setConfigInt("sidebarLeft", sidebarOnLeft ? 1 : 0)
+    onSidebarViewChanged: if (canvas.ready) canvas.setConfigInt("sidebarView", sidebarView === "layers" ? 1 : 0)
+
+    color: framed ? Tokens.windowFrame : Tokens.canvas
+    Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
 
     // the app's theme setting picks the scheme (MaterialColors: light or dark from the one seed)
     Binding {
@@ -36,13 +57,46 @@ Window {
         onOverflowClicked: button => menus.toggle(menus.overflow, button, true)
     }
 
+    // pinned: the column beside the canvas pane
+    Sidebar {
+        id: pinnedSidebar
+        visible: window.framed
+        anchors.top: topBar.bottom
+        anchors.bottom: parent.bottom
+        x: window.sidebarOnLeft ? 0 : window.width - width
+        width: Tokens.sidebarWidth
+        canvas: canvas
+        textDialog: textDialog
+        pinned: true
+        onLeft: window.sidebarOnLeft
+        view: window.sidebarView
+        onViewPicked: picked => window.sidebarView = picked
+        onPinToggled: window.sidebarPinned = false
+        onSideToggled: window.sidebarOnLeft = !window.sidebarOnLeft
+        onCloseClicked: window.sidebarOpen = false
+    }
+
     SumiCanvas {
         id: canvas
         anchors.top: topBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        // the pane: the sidebar's own padding is the gap on its side, paneMargin elsewhere
+        anchors.leftMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.sidebarWidth : Tokens.paneMargin
+        anchors.rightMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.paneMargin : Tokens.sidebarWidth
+        anchors.bottomMargin: window.framed ? Tokens.paneMargin : 0
         onNotice: text => snackbar.show(text)
+        // the outline and layers are listed only while a sidebar shows them
+        listsWanted: window.sidebarOpen
+        onReadyChanged: if (ready) window.loadSidebarState()
+    }
+
+    PaneCorners {
+        anchors.fill: canvas
+        visible: window.framed
+        radius: Tokens.paneCorner
+        color: window.color
     }
 
     // the floating UI, in the canvas's coordinates (the selection popup's position is the canvas's)
@@ -57,8 +111,10 @@ Window {
             anchors.leftMargin: Tokens.toolbarMargin
             y: Tokens.toolbarTopMargin
             BarButton {
-                icon: "ic_menu_sidebar_left"
-                onClicked: snackbar.show(qsTr("The sidebar isn't in the Qt UI yet"))
+                // names the side the sidebar opens on (docs/agent/sidebar.md)
+                icon: window.sidebarOnLeft ? "ic_menu_sidebar_left" : "ic_menu_sidebar_right"
+                selected: window.sidebarOpen
+                onClicked: window.toggleSidebar()
             }
             BarButton {
                 icon: "ic_menu_paste"
@@ -107,6 +163,35 @@ Window {
             canvas: canvas
         }
 
+        // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas
+        MouseArea {
+            anchors.fill: parent
+            enabled: window.sidebarOpen && !window.sidebarPinned
+            onPressed: mouse => {
+                window.sidebarOpen = false
+                mouse.accepted = false
+            }
+        }
+        Sidebar {
+            id: floatingSidebar
+            visible: window.sidebarOpen && !window.sidebarPinned
+            readonly property real topInset: Tokens.toolbarTopMargin + Tokens.toolbarHeight + Tokens.sidebarFloatingGap
+            y: topInset
+            height: parent.height - topInset - Tokens.toolbarMargin
+            width: Tokens.sidebarWidth
+            x: window.sidebarOnLeft ? Tokens.toolbarMargin : parent.width - width - Tokens.toolbarMargin
+            canvas: canvas
+            textDialog: textDialog
+            pinned: false
+            onLeft: window.sidebarOnLeft
+            view: window.sidebarView
+            onViewPicked: picked => window.sidebarView = picked
+            onPinToggled: window.sidebarPinned = true
+            onSideToggled: window.sidebarOnLeft = !window.sidebarOnLeft
+            onCloseClicked: window.sidebarOpen = false
+            onNavigated: window.sidebarOpen = false
+        }
+
         PageIndicator {
             canvas: canvas
             anchors.right: parent.right
@@ -122,6 +207,10 @@ Window {
         }
     }
 
+    function toggleSidebar() { sidebarOpen = !sidebarOpen }
+
+    TextDialog { id: textDialog }
+
     EditorMenus {
         id: menus
         canvas: canvas
@@ -132,7 +221,8 @@ Window {
     //  action needs the SDL window it does not have run the Qt window's version instead.
     readonly property var shortcutOverrides: ({
         actionFullscreen: () => menus.toggleFullscreen(),
-        actionExit: () => Qt.quit()
+        actionExit: () => Qt.quit(),
+        actionShow_Sidebar: () => window.toggleSidebar()
     })
     readonly property var coreShortcuts: canvas.ready ? canvas.shortcuts() : []
     Instantiator {

@@ -3,7 +3,7 @@ import Sumi
 
 // The top app bar of the editor, the ugui top tab bar's place (docs/agent/top-tab-bar.md, mode 2): home,
 //  the open documents as joined tabs sharing the width equally (capped, floored, eliding), View and the
-//  overflow menu at the right.  The bar takes the canvas' color, so it and
+//  overflow menu at the right.  The bar shows the window's surface, so it and
 //  the floating toolbars below sit on one plane.
 Rectangle {
     id: bar
@@ -18,7 +18,8 @@ Rectangle {
     property bool overflowMenuOpen: false
 
     implicitHeight: Tokens.topBarHeight
-    color: Tokens.topBarContainer
+    // the window's surface shows through: the canvas color, or the frame's while the sidebar is pinned
+    color: "transparent"
 
     // takes presses between the controls, so none reaches the canvas
     MouseArea { anchors.fill: parent }

@@ -84,7 +84,8 @@ The look is **Hiki's formatting bar** (user decision; Hiki repo `hiki/docs/ui-fo
   buttons or segmented lists - never one container with tiles or dividers inside. Here: M3 Expressive
   floating toolbars (`ToolbarSegment.qml`): tools and
   history side by side, 2 px apart; where two meet the corners are 8 (12 while that toolbar is hovered),
-  elsewhere full. 48 high (M3 says 64, Hiki's deliberate deviation), 8 leading/trailing, 4 between buttons,
+  elsewhere full. 48 high (M3 says 64, Hiki's deliberate deviation), 4 padding on every side (the user's:
+  leading/trailing equal to above/below, where M3 says 8), 4 between buttons,
   elevation shadow. Whether tools and history should be split at all is still open (the user: debatable).
 - **The segmentation runs vertically too**: tapping the selected pen or highlighter again opens the quick
   settings as a toolbar stacked on top of both, as wide as the bar, its bottom corners and the bar's top
@@ -144,6 +145,33 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
   opening ugui's; QML draws `SelectionBar` there (clipboard segment + resize/link/screenshot segment),
   flipped and clamped into the canvas. A canvas press closes it.
 - **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
+
+## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
+
+Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline and layer table (user decisions
+2026-12-08: Hiki pane + floating; Outline and Layers first, Pages later).
+
+- **Pinned is Hiki's frame**: the window turns `surfaceContainer` (the bar shows it, having no
+  container), the sidebar is a 288 column on it, and the canvas becomes a pane with `paneMargin` on the
+  far sides and 28 corners. The core blits the canvas as a rectangle, which cannot be clipped, so
+  `PaneCorners` paints the window colour back over the four corners. **Floating** is the same panel,
+  elevated, below the toolbar row; a press elsewhere over the canvas closes it and still reaches the canvas.
+  Open, pinned, side and view are the ugui sidebar's config keys (`sidebarVisible/Pinned/Left/View`).
+- Top row: Outline/Layers as a connected button group across the whole width (the tabs' look; Pages
+  joins it as a third segment). The bottom row has pin and side at the start and close (an x) at the end
+  (user decisions). A section header
+  with "+" (outline: an entry for the current page, or rename it if it has one; layers: a new layer).
+- **Rows are Hiki's tree rows**: split buttons, 40 high, 16 per level, the current entry/layer in
+  `secondaryContainer`. Extras show on hover **and on the selected row** (Hiki's touch rule: a pen or
+  finger has no hover). Outline extras: "…" (menu), chevron folds children. Layer extras: visibility and
+  lock (kept visible while hidden/locked), "…". Right click or long press opens the same menu.
+- Menus: outline Rename, Indent (nests under the previous entry on its level - the ugui drag without the
+  drag), Outdent, Move to Top Level, Delete Entry (never the page); layer Rename, Lock, Hide, Move Up/Down,
+  Delete Layer (its ink moves to the current layer; not on the last one). Names come from `TextDialog`.
+- Lists come from `SumiCanvas.outline/layers`, rebuilt on a UI-state change while `listsWanted` (the
+  outline loads every page once, so not while no sidebar shows it). The state hash takes
+  `outline(false)`, the serialized layer table and the current layer.
+- Not yet: Pages view, row drag (nesting, reordering), resizing the width, search.
 
 ## Traps found
 

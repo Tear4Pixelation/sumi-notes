@@ -35,6 +35,13 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(bool selectionPopupPasteOnly READ selectionPopupPasteOnly NOTIFY uiChanged)
   Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY uiChanged)
   Q_PROPERTY(bool editorTabBar READ editorTabBar NOTIFY uiChanged)
+  // the sidebar's lists, kept only while `listsWanted` (building the outline loads every page, once per
+  //  document, so it is not done while no sidebar shows it).  outline: {title, level, page, hasChildren}
+  //  in page order; layers: {id, name, locked, hidden, zIndex}, top layer first, as the sidebar lists them.
+  Q_PROPERTY(bool listsWanted READ listsWanted WRITE setListsWanted NOTIFY listsWantedChanged)
+  Q_PROPERTY(QVariantList outline READ outline NOTIFY listsChanged)
+  Q_PROPERTY(QVariantList layers READ layers NOTIFY listsChanged)
+  Q_PROPERTY(int currentLayer READ currentLayer NOTIFY listsChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -62,6 +69,11 @@ public:
   bool selectionPopupPasteOnly() const { return m_selectionPopupPasteOnly; }
   bool lightTheme() const;
   bool editorTabBar() const;
+  bool listsWanted() const { return m_listsWanted; }
+  void setListsWanted(bool wanted);
+  QVariantList outline() const { return m_outline; }
+  QVariantList layers() const { return m_layers; }
+  int currentLayer() const { return m_currentLayer; }
 
   Q_INVOKABLE void undo();
   Q_INVOKABLE void redo();
@@ -79,6 +91,21 @@ public:
   Q_INVOKABLE void switchToTab(int idx);
   Q_INVOKABLE void closeTab(int idx);
   Q_INVOKABLE void closeSelectionPopup();
+  Q_INVOKABLE int configInt(const QString& name, int fallback) const;
+  Q_INVOKABLE void setConfigInt(const QString& name, int value);
+  // the sidebar's actions, each one undo step in the core where it is an edit (qthost_api.h)
+  Q_INVOKABLE void jumpToPage(int pagenum);
+  Q_INVOKABLE bool setOutlineTitle(int pagenum, const QString& title);
+  Q_INVOKABLE bool removeOutlineEntry(int pagenum);
+  Q_INVOKABLE bool outlineToTopLevel(int pagenum);
+  Q_INVOKABLE bool nestOutline(int pagenum, int parentPage);  // parentPage -2: one level out
+  Q_INVOKABLE bool setCurrentLayer(int id);
+  Q_INVOKABLE int addLayer();
+  Q_INVOKABLE bool removeLayer(int id);
+  Q_INVOKABLE bool renameLayer(int id, const QString& name);
+  Q_INVOKABLE bool setLayerLocked(int id, bool locked);
+  Q_INVOKABLE bool setLayerHidden(int id, bool hidden);
+  Q_INVOKABLE bool moveLayer(int fromIdx, int toIdx);
 
 signals:
   void readyChanged();
@@ -86,6 +113,8 @@ signals:
   void toolChanged();
   void penColorChanged();
   void swatchesChanged();
+  void listsWantedChanged();
+  void listsChanged();
   // something the core would have shown in a ugui window the Qt UI has no version of yet
   void notice(const QString& text);
 
@@ -106,6 +135,9 @@ private:
   void takeNotices();
   bool canvasIsTopmostAt(const QPointF& scenePos) const;
   void requestFrame();
+  void rebuildLists();
+  // after a call that may have changed the document or the UI state
+  template<typename Result> Result afterCore(Result result) { syncFromCore(); requestFrame(); return result; }
 
   QQuickWindow* m_window = nullptr;
   QTimer m_pumpTimer;
@@ -121,5 +153,9 @@ private:
   bool m_selectionPopupOpen = false;
   bool m_selectionPopupPasteOnly = false;
   QPointF m_selectionPopupPos;
+  bool m_listsWanted = false;
+  QVariantList m_outline;
+  QVariantList m_layers;
+  int m_currentLayer = -1;
   QString m_lastCommandTitle;  // names a dialog the core skipped while running it
 };

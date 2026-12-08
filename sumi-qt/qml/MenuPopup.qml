@@ -66,6 +66,17 @@ T.Popup {
         open()
     }
     property bool menuAlignRight: false
+    // at a point (a right click): its top-left corner there, flipped up or left when it does not fit
+    function openAt(item, pointX, pointY) {
+        const point = item.mapToItem(parent, pointX, pointY)
+        shownGroups = visibleGroups(groups)  // laid out before it opens, for the flips below
+        mainColumn.forceLayout()
+        menuAlignRight = point.x + mainColumn.width > parent.width - Tokens.menuOffset
+        anchorX = point.x
+        const height = mainColumn.height
+        y = point.y + height > parent.height - Tokens.menuOffset ? point.y - height : point.y
+        open()
+    }
     x: (menuAlignRight ? anchorX - mainColumn.width : anchorX)
         - (submenuOnLeft && openSubmenuEntry ? subColumn.width + Tokens.menuGroupGap : 0)
 
