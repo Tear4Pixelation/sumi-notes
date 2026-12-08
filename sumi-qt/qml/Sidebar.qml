@@ -168,7 +168,7 @@ Item {
             anchors.bottomMargin: Tokens.sidebarPaddingH
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: sidebar.view === "outline" ? sidebar.shownOutline : sidebar.canvas.layers
+            model: sidebar.view === "outline" ? sidebar.canvas.outline : sidebar.canvas.layers
             delegate: sidebar.view === "outline" ? outlineRow : layerRow
         }
 
@@ -189,19 +189,19 @@ Item {
     // --- outline ---
     // folded entries by page number, as the ugui sidebar keeps them; a fold hides everything deeper below it
     property var collapsedPages: ({})
-    readonly property var shownOutline: {
-        const shown = []
+    // the rows under a folded ancestor, by page.  The list's model stays the unfiltered array and each row
+    //  reads its fold from here, so a fold does not reset the model and the rows can animate away.
+    readonly property var foldedEntries: {
+        const folded = {}
         let hideBelow = -1
         for (const entry of canvas.outline) {
-            if (hideBelow >= 0 && entry.level > hideBelow)
+            if (hideBelow >= 0 && entry.level > hideBelow) {
+                folded[entry.page] = true
                 continue
-            hideBelow = -1
-            const collapsed = !!collapsedPages[entry.page]
-            if (entry.hasChildren && collapsed)
-                hideBelow = entry.level
-            shown.push(Object.assign({ collapsed: collapsed }, entry))
+            }
+            hideBelow = entry.hasChildren && collapsedPages[entry.page] ? entry.level : -1
         }
-        return shown
+        return folded
     }
     // the entry the current page is under: the last one starting at or before it
     readonly property int currentEntryPage: {
@@ -243,7 +243,8 @@ Item {
             level: modelData.level
             selected: modelData.page === sidebar.currentEntryPage
             hasChildren: modelData.hasChildren
-            expanded: !modelData.collapsed
+            expanded: !sidebar.collapsedPages[modelData.page]
+            folded: !!sidebar.foldedEntries[modelData.page]
             extras: [{ icon: "ic_menu_overflow", onClicked: () => openMenu(width - Tokens.rowHeight, height) }]
             function openMenu(pointX, pointY) {
                 outlineMenu.entry = modelData

@@ -508,3 +508,11 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 3. Move core state the UI needs (pen list, page count, document list) behind the API, not into QML.
 4. Android/iOS: Qt for Android/iOS with the same RHI path, then the pen/touch mapping per platform.
 5. Drop ugui from the core library only at parity; until then both frontends link the same core.
+
+### Tree folds (tags, outline)
+
+A fold animates: the list's model stays the unfiltered array (`home.tags`, `canvas.outline`) and each row
+reads `folded` from a map (`foldedTags`, `foldedEntries`), shrinking its height and opacity to 0 on a
+critically damped spatial spring (`Tokens.foldDamping`), while the chevron turns 180 on the same spring. A
+filtered model reset the ListView on every fold and so could not animate. `MotionSpring.snapTo` assigns
+`target` and breaks a bound target; a row starts settled with `value = target` instead.

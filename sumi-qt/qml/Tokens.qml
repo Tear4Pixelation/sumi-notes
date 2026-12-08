@@ -328,6 +328,7 @@ QtObject {
     readonly property real fastEffectsDamping: 1.0
     readonly property real slowEffectsStiffness: 800
     readonly property real slowEffectsDamping: 1.0
+    readonly property real foldDamping: 1.0             // a tree fold: fast spatial stiffness, no overshoot
     readonly property real defaultEffectsStiffness: 1600  // shape changes on press (SplitButton)
     readonly property real defaultEffectsDamping: 1.0
     // split FAB: androidx compose material3 SplitButtonMediumTokens (docs/agent/qt-spike.md "Split FAB")

@@ -19,13 +19,26 @@ Item {
     property bool dimmed: false        // a hidden layer
     property bool hasChildren: false
     property bool expanded: true
+    // under a folded ancestor: the row shrinks to nothing (it stays in the list so the fold can animate)
+    property bool folded: false
     property var extras: []
     signal clicked()
     signal chevronClicked()
     // right click, at a point in the row's coordinates
     signal menuRequested(real x, real y)
 
-    implicitHeight: Tokens.rowHeight + Tokens.rowGap
+    // 1 shown, 0 folded away: a critically damped spatial spring, so the height never overshoots below 0
+    MotionSpring {
+        id: foldSpring
+        target: row.folded ? 0 : 1
+        stiffness: Tokens.fastSpatialStiffness
+        dampingRatio: Tokens.foldDamping
+        Component.onCompleted: value = target   // start settled; snapTo would break the target binding
+    }
+    implicitHeight: (Tokens.rowHeight + Tokens.rowGap) * foldSpring.value
+    clip: foldSpring.value < 1
+    opacity: foldSpring.value
+    enabled: !folded
 
     // hovered, or the selected row (Hiki's touch rule; a pen or finger has no hover, and Sumi is a tablet app)
     readonly property bool revealed: hover.hovered || selected
@@ -175,9 +188,19 @@ Item {
                 }
                 TrailingButton {
                     visible: row.hasChildren
-                    icon: row.expanded ? "chevron_up" : "chevron_down"
-                    // optical centring in the collapsed split shape (split-button spec)
+                    icon: "chevron_up"
+                    // turns over on the fold's spring instead of swapping glyphs; optical centring in the
+                    //  collapsed split shape (split-button spec)
+                    rotation: chevronSpring.value
                     transform: Translate { x: row.expanded ? 0 : -1 }
+                    MotionSpring {
+                        id: chevronSpring
+                        target: row.expanded ? 0 : 180
+                        stiffness: Tokens.fastSpatialStiffness
+                        dampingRatio: Tokens.foldDamping
+                        threshold: 0.5
+                        Component.onCompleted: value = target   // start settled; snapTo would break the target binding
+                    }
                     onClicked: row.chevronClicked()
                 }
             }

@@ -96,19 +96,19 @@ Rectangle {
 
     // folded tags; a fold hides everything deeper below it
     property var collapsedTags: ({})
-    readonly property var shownTags: {
-        const shown = []
+    // the rows under a folded ancestor, by id.  The list's model stays the unfiltered array and each row
+    //  reads its fold from here, so a fold does not reset the model and the rows can animate away.
+    readonly property var foldedTags: {
+        const folded = {}
         let hideBelow = -1
         for (const tag of tags) {
-            if (hideBelow >= 0 && tag.depth > hideBelow)
+            if (hideBelow >= 0 && tag.depth > hideBelow) {
+                folded[tag.id] = true
                 continue
-            hideBelow = -1
-            const collapsed = !!collapsedTags[tag.id]
-            if (tag.childCount > 0 && collapsed)
-                hideBelow = tag.depth
-            shown.push(Object.assign({ collapsed: collapsed }, tag))
+            }
+            hideBelow = tag.childCount > 0 && collapsedTags[tag.id] ? tag.depth : -1
         }
-        return shown
+        return folded
     }
     function toggleFold(id) {
         const folds = Object.assign({}, collapsedTags)
@@ -244,7 +244,7 @@ Rectangle {
                 anchors.bottomMargin: Tokens.sidebarPaddingH
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                model: home.shownTags
+                model: home.tags
                 delegate: TagRow {
                     required property var modelData
                     width: ListView.view.width
@@ -252,7 +252,8 @@ Rectangle {
                     label: modelData.name
                     level: modelData.depth
                     hasChildren: modelData.childCount > 0
-                    expanded: !modelData.collapsed
+                    expanded: !home.collapsedTags[modelData.id]
+                    folded: !!home.foldedTags[modelData.id]
                     onChevronClicked: home.toggleFold(modelData.id)
                 }
             }
