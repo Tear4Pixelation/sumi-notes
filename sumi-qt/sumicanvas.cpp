@@ -5,6 +5,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QTabletEvent>
+#include <QTouchEvent>
 #include <QXmlStreamReader>
 #include <QFileInfo>
 #include <QEventLoop>
@@ -947,7 +948,11 @@ static QQuickItem* topmostInputItem(QQuickItem* item, const QPointF& scenePos)
     if(QQuickItem* hit = topmostInputItem(*it, scenePos))
       return hit;
   }
-  if(item->acceptedMouseButtons() != Qt::NoButton && item->contains(item->mapFromScene(scenePos)))
+  // a MouseArea's `enabled` is its own property, not the item's: a disabled one is still an enabled item,
+  //  so the full-canvas pass-through areas (NavigationBar's, the floating sidebar's) hid the canvas from the
+  //  pen and every finger.  property("enabled") reads the MouseArea's for it and isEnabled() for any other item
+  if(item->acceptedMouseButtons() != Qt::NoButton && item->property("enabled").toBool()
+      && item->contains(item->mapFromScene(scenePos)))
     return item;
   return nullptr;
 }
@@ -998,50 +1003,174 @@ void SumiCanvas::paneGeometryChanged()
 bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
 {
   const QEvent::Type type = event->type();
-  if(watched != m_window || !coreAvailable()
-      || (type != QEvent::TabletPress && type != QEvent::TabletMove && type != QEvent::TabletRelease))
-    return QQuickItem::eventFilter(watched, event);
+  if(watched == m_window && coreAvailable()) {
+    if(type == QEvent::TabletPress || type == QEvent::TabletMove || type == QEvent::TabletRelease)
+      return tabletInput(static_cast<QTabletEvent*>(event));
+    if(type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
+        || type == QEvent::TouchCancel)
+      return touchInput(static_cast<QTouchEvent*>(event));
+  }
+  return QQuickItem::eventFilter(watched, event);
+}
 
-  auto* tablet = static_cast<QTabletEvent*>(event);
-  const QPointF scenePos = tablet->position();  // window coordinates
-  if(type == QEvent::TabletPress) {
+bool SumiCanvas::tabletInput(QTabletEvent* tablet)
+{
+  const QEvent::Type type = tablet->type();
+  const int pointerEvent = type == QEvent::TabletPress ? SumiHost::POINTER_PRESS
+      : type == QEvent::TabletRelease ? SumiHost::POINTER_RELEASE : SumiHost::POINTER_MOVE;
+  const bool eraser = tablet->pointerType() == QPointingDevice::PointerType::Eraser;
+  const bool barrel = tablet->buttons() & (Qt::RightButton | Qt::MiddleButton);
+  const bool hovering = type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton;
+  if(!penInput(pointerEvent, tablet->position(), float(tablet->pressure()), eraser, barrel, hovering))
+    return false;
+  tablet->accept();
+  return true;
+}
+
+// A pen, from a QTabletEvent or from a touch screen that reports its stylus as a touch point (touchInput).
+//  True if the canvas took it; false leaves it to Qt (a pen on a QML control gets the mouse press Qt
+//  synthesizes).  scenePos is in window coordinates.
+bool SumiCanvas::penInput(int pointerEvent, const QPointF& scenePos, float pressure, bool eraser, bool barrel,
+    bool hovering)
+{
+  if(pointerEvent == SumiHost::POINTER_PRESS) {
     m_penPane = paneAt(scenePos);
     if(!m_penPane)
       return false;  // a pen on the toolbar: Qt synthesizes the mouse press the button wants
   }
   else if(!m_penPane) {
     // hover, or a stroke that started on a control
-    SumiPane* hovered = type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton ? paneAt(scenePos) : nullptr;
-    if(hovered) {
-      // a hovering pen carries tags being placed, as in the ugui app
-      if(SumiHost::pendingTagCount() > 0) {
-        const QPointF pos = hovered->mapFromScene(scenePos);
-        SumiHost::pointer(hovered->pane(), SumiHost::POINTER_MOVE, SumiHost::SOURCE_PEN, float(pos.x()),
-            float(pos.y()), 0, 0);
-        requestFrame();
-      }
-      tablet->accept();
-      return true;
+    SumiPane* hovered = hovering ? paneAt(scenePos) : nullptr;
+    if(!hovered)
+      return false;
+    // a hovering pen carries tags being placed, as in the ugui app
+    if(SumiHost::pendingTagCount() > 0) {
+      const QPointF pos = hovered->mapFromScene(scenePos);
+      SumiHost::pointer(hovered->pane(), SumiHost::POINTER_MOVE, SumiHost::SOURCE_PEN, float(pos.x()),
+          float(pos.y()), 0, 0);
+      requestFrame();
     }
-    return false;
+    return true;
   }
   SumiPane* pane = m_penPane;
   const QPointF pos = pane->mapFromScene(scenePos);
-  const bool eraser = tablet->pointerType() == QPointingDevice::PointerType::Eraser;
   // the tip is the left button; a barrel button is read by the core as the pen button
   unsigned int buttons = SumiHost::BUTTON_LEFT;
-  if(tablet->buttons() & (Qt::RightButton | Qt::MiddleButton))
+  if(barrel)
     buttons |= SumiHost::BUTTON_RIGHT;
-  const int pointerEvent = type == QEvent::TabletPress ? SumiHost::POINTER_PRESS
-      : type == QEvent::TabletRelease ? SumiHost::POINTER_RELEASE : SumiHost::POINTER_MOVE;
   SumiHost::pointer(pane->pane(), pointerEvent, eraser ? SumiHost::SOURCE_ERASER : SumiHost::SOURCE_PEN,
-      float(pos.x()), float(pos.y()), float(tablet->pressure()), buttons);
-  if(type == QEvent::TabletRelease)
+      float(pos.x()), float(pos.y()), pressure, buttons);
+  if(pointerEvent == SumiHost::POINTER_RELEASE || pointerEvent == SumiHost::POINTER_CANCEL)
     m_penPane = nullptr;
   syncFromCore();
   requestFrame();
-  tablet->accept();
   return true;
+}
+
+// Touch screens (docs/agent/qt-spike.md "Touch").  Taken from the window like the pen rather than as SumiPane
+//  touch events: a gesture belongs to the pane its first finger landed on (the pen's, while the pen is down),
+//  and every later finger joins it wherever it lands - over the other pane or a toolbar - as SvgGui sends
+//  every finger to the canvas once multitouch has begun; Qt Quick would deliver each point to the item under
+//  it.  A gesture whose first finger lands on a QML control is Qt's throughout, so the toolbar works by touch.
+//  The core does the rest: SumiHost::touch keeps SvgGui's finger set, ScribbleInput decides pan or draw,
+//  pinch, the finger taps and palm rejection.
+bool SumiCanvas::touchInput(QTouchEvent* touch)
+{
+  const QPointingDevice* device = touch->pointingDevice();
+  // a touchpad's touches stay Qt's: they arrive as scrolling and the mouse
+  if(!device || device->type() != QInputDevice::DeviceType::TouchScreen)
+    return false;
+  const QEvent::Type type = touch->type();
+  const QPointingDevice::PointerType pointerType = device->pointerType();
+  const bool hasPressure = device->capabilities().testFlag(QInputDevice::Capability::Pressure);
+  if(pointerType == QPointingDevice::PointerType::Pen || pointerType == QPointingDevice::PointerType::Eraser) {
+    // a stylus on a touch screen: one point, the pen's - the pen path, whatever the finger setting
+    if(type == QEvent::TouchCancel) {
+      if(!m_penPane)
+        return false;
+      SumiHost::pointer(m_penPane->pane(), SumiHost::POINTER_CANCEL, SumiHost::SOURCE_PEN, 0, 0, 0,
+          SumiHost::BUTTON_LEFT);
+      m_penPane = nullptr;
+      syncFromCore();
+      requestFrame();
+      touch->accept();
+      return true;
+    }
+    if(touch->points().isEmpty())
+      return false;
+    const QEventPoint& point = touch->points().constFirst();
+    const int pointerEvent = point.state() == QEventPoint::State::Pressed ? SumiHost::POINTER_PRESS
+        : point.state() == QEventPoint::State::Released ? SumiHost::POINTER_RELEASE : SumiHost::POINTER_MOVE;
+    if(!penInput(pointerEvent, point.scenePosition(), hasPressure ? float(point.pressure()) : 1,
+        pointerType == QPointingDevice::PointerType::Eraser, false, false))
+      return false;
+    touch->accept();
+    return true;
+  }
+
+  if(type == QEvent::TouchBegin) {
+    // no finger is down as far as Qt knows: anything the core still holds is from a gesture whose end never
+    //  reached it (a message box held the input meanwhile) - cancel that before starting anew
+    cancelTouch();
+    const QPointF firstPos = touch->points().isEmpty() ? QPointF() : touch->points().constFirst().scenePosition();
+    m_touchPane = m_penPane ? m_penPane.data() : paneAt(firstPos);
+    m_touchToQt = !m_touchPane;
+    m_touchPaneIndex = m_touchPane ? m_touchPane->pane() : -1;
+  }
+  if(m_touchToQt || !m_touchPane) {
+    if(!m_touchToQt && !m_touchFingers.isEmpty())
+      cancelTouch();  // the pane went away mid-gesture
+    if(type == QEvent::TouchEnd || type == QEvent::TouchCancel)
+      m_touchToQt = false;
+    return false;
+  }
+  if(type == QEvent::TouchCancel) {
+    cancelTouch();
+    syncFromCore();
+    requestFrame();
+    touch->accept();
+    return true;
+  }
+  const bool hasArea = device->capabilities().testFlag(QInputDevice::Capability::Area);
+  for(const QEventPoint& point : touch->points()) {
+    int pointerEvent;
+    switch(point.state()) {
+    case QEventPoint::State::Pressed: pointerEvent = SumiHost::POINTER_PRESS; break;
+    case QEventPoint::State::Updated: pointerEvent = SumiHost::POINTER_MOVE; break;
+    case QEventPoint::State::Released: pointerEvent = SumiHost::POINTER_RELEASE; break;
+    default: continue;  // stationary: the core keeps its last position
+    }
+    const int fingerId = point.id();
+    if(pointerEvent == SumiHost::POINTER_PRESS)
+      m_touchFingers.append(fingerId);
+    else if(!m_touchFingers.contains(fingerId))
+      continue;  // a finger from before a cancel
+    else if(pointerEvent == SumiHost::POINTER_RELEASE)
+      m_touchFingers.removeAll(fingerId);
+    const QPointF pos = m_touchPane->mapFromScene(point.scenePosition());
+    // many screens report no pressure (Qt then gives 0 or 1): a finger then presses fully, as SvgGui's do
+    const float pressure = hasPressure && point.pressure() > 0 ? float(point.pressure()) : 1;
+    const QSizeF contact = point.ellipseDiameters();
+    const float diameter = hasArea ? float(std::max(contact.width(), contact.height())) : 0;
+    SumiHost::touch(m_touchPaneIndex, pointerEvent, fingerId, float(pos.x()), float(pos.y()), pressure, diameter);
+  }
+  if(type == QEvent::TouchEnd) {
+    m_touchFingers.clear();
+    m_touchPane = nullptr;
+  }
+  syncFromCore();
+  requestFrame();
+  touch->accept();
+  return true;
+}
+
+// ends the gesture the core holds as a platform cancel does: ScribbleInput reverts a pan or zoom in progress
+void SumiCanvas::cancelTouch()
+{
+  for(int fingerId : std::as_const(m_touchFingers))
+    SumiHost::touch(m_touchPaneIndex, SumiHost::POINTER_CANCEL, fingerId, 0, 0, 1, 0);
+  m_touchFingers.clear();
+  m_touchPane = nullptr;
 }
 
 bool SumiCanvas::paneMouse(SumiPane* pane, QMouseEvent* event, int pointerEvent)

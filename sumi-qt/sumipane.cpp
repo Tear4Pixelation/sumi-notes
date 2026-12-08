@@ -49,9 +49,17 @@ void SumiPane::geometryChange(const QRectF& newGeometry, const QRectF& oldGeomet
     m_canvas->paneGeometryChanged();
 }
 
+// A mouse event Qt made from a touch point (a finger of a gesture SumiCanvas left to Qt, as one that began on
+//  a toolbar) must not draw: fingers reach the core only through SumiCanvas::touchInput
+static bool fromTouch(const QMouseEvent* event)
+{
+  const QPointingDevice* device = event->pointingDevice();
+  return device && device->type() == QInputDevice::DeviceType::TouchScreen;
+}
+
 void SumiPane::mousePressEvent(QMouseEvent* event)
 {
-  if(!m_canvas || !m_canvas->paneMouse(this, event, SumiCanvas::PanePress))
+  if(fromTouch(event) || !m_canvas || !m_canvas->paneMouse(this, event, SumiCanvas::PanePress))
     event->ignore();
   else
     event->accept();

@@ -42,6 +42,7 @@ public:
   // pane: index into scribbleAreas; x, y relative to that pane's item.  A press makes the pane the active one
   static void hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure);
   static void hostWheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);
+  static void hostTouch(int pane, int sdlType, long long fingerId, float x, float y, float pressure, float diameter);
   static ScribbleArea* hostPaneArea(int pane);  // NULL if the split does not show it
   static void hostShutdown();
   static float hostPxRatio;

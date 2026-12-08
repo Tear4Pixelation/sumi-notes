@@ -46,6 +46,7 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
  │   └─ SplitPanes.qml: SumiPane 0 [, SumiPane 1]  (one per ScribbleArea)     │
  │         mouse/hover/wheel → SumiHost::pointer(pane, ...)/wheel(pane, ...)  │
  │      (tablet: SumiCanvas's window event filter, to the pane under the pen) │
+ │      (touch screen: the same filter, a whole gesture to one pane → touch)  │
  └─ QML: TopBar, toolbars, menus, SelectionBar, Shortcuts                     ▼
                      libsumicore.a: Application::hostRender(pane rects) → each ScribbleArea's
                      doPaintEvent() into its own FBO, blitted into its pane item's rect, QML on top
@@ -64,7 +65,8 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
 - **Tablet events need a window event filter**: Qt Quick items receive only synthesized mouse events
   (no pressure). The filter forwards a tablet event to the core only if a `SumiPane` of this canvas is the
   topmost item with accepted buttons at that point (`topmostInputItem()`, `SumiCanvas::paneAt`), so the pen
-  still works the toolbar; the press's pane keeps the stroke (`m_penPane`).
+  still works the toolbar; the press's pane keeps the stroke (`m_penPane`). Touch screens go through the
+  same filter - see "Touch".
 - **Scale**: `setupUIScale()` has a host branch with `paintScale = devicePixelRatio`, `inputScale = 1`;
   the canvas works in Qt's logical px.
 - **Wheel units**: the core's wheel math expects SvgGui's 120 per notch (`svggui.cpp` rescales SDL's);
@@ -464,6 +466,61 @@ Bravo, no crash; Ctrl+T unsplit; the Bravo tab dragged to the right edge (the pr
 mid-drag, then the right half) split left/right; a rectangle selection in the right half put the selection bar
 under it. Not checked: a pen (no tablet here), a selection or patch dragged across the divider, Paper Patch
 panel in the second pane, a split with the sidebar pinned (outer corners).
+
+## Touch (`SumiCanvas::touchInput`, `Application::hostTouch`; core: [touch-input.md](touch-input.md))
+
+Fingers reach `ScribbleInput` exactly as SDL fingers do in the ugui app, so everything finger related is
+the core's and none is written again in QML: pan or draw (`singleTouchMode`, which switches to pan by itself
+when a pen is first seen), pinch zoom (`multiTouchMode`), the two finger tap (undo), click / double tap /
+the tap-to-paste popup, the pen cancel and `isTouchAccepted()`. There is **no three finger gesture**: the
+core has none (`doTwoFingerTap` is the only one), so none was added. `palmThreshold` is only compiled in on
+iOS/Android (`#if` in `doInputEvent`), so on Linux palms are rejected only by the "pen is down" rule below,
+as in the ugui app on Linux.
+
+- **`SumiHost::touch(pane, event, fingerId, x, y, pressure, diameter)` → `Application::hostTouch`** is
+  `SvgGui::sdlTouchEvent`'s bookkeeping, using SvgGui's own `touchPoints` / `multiTouchActive` / `penDown`:
+  one finger goes out as a plain `SDL_FINGER*` event with `fingerId = SDL_BUTTON_LMASK` and a touch id that is
+  neither the mouse nor a pen; a second finger, any finger while the pen is down, or a cancel turns on
+  multitouch, and until the last finger lifts every finger event is one `SvgGui::MULTITOUCH` carrying all of
+  them (a released finger is erased only after that event is sent). `sdlTouchEvent` itself cannot be called:
+  it hit tests the never laid out ugui window. Left out: its long press timer (`doLongPressAction` is empty in
+  `ScribbleView`) and `pressedWidget` (the Qt side keeps a gesture on one pane instead).
+- **The pen sets `gui->penDown`** in `hostPointer` (down/up), so fingers during a stroke are multitouch and
+  `isTouchAccepted()` refuses them - a resting palm neither pans nor draws. A pen cancel (`POINTER_CANCEL`,
+  from a stylus touch point's `TouchCancel`) is sent the way SvgGui sends it: as `MULTITOUCH` whose points
+  are the fingers, which is where `ScribbleInput` recognises it.
+- **Taken in the window event filter, not as `SumiPane` touch events.** A gesture belongs to the pane its
+  first finger landed on (the pen's pane while the pen is down), and every later finger joins it wherever it
+  lands - over the other pane or a toolbar - because SvgGui sends every finger to the canvas once multitouch
+  has begun. Qt Quick would hand each point to the item under it. Positions are mapped into the gesture
+  pane's coordinates even outside it (as ugui's are relative to the pressed widget). Note the core then
+  ignores a two finger gesture whose **centroid** starts outside the view (`touchacceptrect` in
+  `panZoomMove`), so a pinch with one finger in each half zooms only if the centre is in the first finger's
+  half - same in ugui.
+- **A gesture whose first finger lands on a QML control is Qt's** (`paneAt` is not a pane): the filter
+  passes all of it through, so buttons work by touch (Qt synthesizes their mouse press). `SumiPane` ignores
+  mouse events whose device is a touch screen, so such a gesture's later fingers over the canvas never draw
+  through the mouse path.
+- **A stylus reported as a touch point** (device pointer type Pen/Eraser on a touch screen) takes the pen
+  path (`penInput`, shared with `QTabletEvent`), whatever the finger setting. Touchpad touches stay Qt's.
+- `TouchBegin` with fingers still held by the core (their end never arrived - a message box held the input)
+  cancels them first; `TouchCancel` cancels every finger (the core reverts a pan or zoom in progress and
+  drops a finger stroke). Pressure is 1 unless the screen reports it; the contact diameter is passed when the
+  device has `Capability::Area`.
+
+**Verified only with synthetic touch** (no touch screen in the agent display; cage's headless output has no
+touch seat, and a uinput device would land on the user's real session, not cage). `touchtest.{h,cpp}`
+(debug builds with Qt GuiPrivate; env `SUMI_TOUCHTEST=<command file>`) feeds
+`QWindowSystemInterface::handleTouchEvent`, the entry point xcb uses for XI2 touch, so Qt's delivery and the
+filter run as for a real screen. Checked that way (screenshots): one finger draws with a fresh config; two
+finger tap undoes it; three fingers do nothing; pinch 200 → 500 px gave 250% and back to 100%; two finger
+pan; a held finger stroke dropped by `TouchCancel`; a stylus-type touch point draws and flips one finger to
+pan; a finger pressed and moved during that stylus stroke is ignored (stroke continuous, no pan); QML buttons
+(page size, New Notebook, Create, "This Document") tapped by touch; split: a pinch with the second finger in
+the other half zooms only the first half, a finger in the other half makes it active. Not checked: a real
+touch screen or real stylus, palm size (`palmThreshold` is off on Linux anyway), tap-to-paste, the floating
+sidebar's close-on-press by touch (that press is Qt's, so it closes the sidebar but does not reach the canvas,
+unlike ugui).
 
 ## Crop dialog (`CropDialog.qml`, `cropprovider.*`; [screenshot.md](screenshot.md))
 
@@ -1076,6 +1133,19 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
   standard key already contains it, and a duplicate is ambiguous.
 - A debug core crashes on purpose on a failed `ASSERT`; ptrace attach is blocked here, so launch under
   gdb inside the display to get a stack.
+- **A `MouseArea`'s `enabled` is its own property**, not `QQuickItem::enabled`: a disabled MouseArea is still
+  an enabled item (`isEnabled()` true). `topmostInputItem()` checked only `isEnabled()`, so the two always
+  present full-canvas pass-through MouseAreas (NavigationBar's readout one, the floating sidebar's) hid the
+  canvas from the pen and every finger - `paneAt` never found a pane and the pen path had never worked. It
+  now reads `property("enabled")`, which is the MouseArea's for a MouseArea and `isEnabled()` otherwise.
+  When one of them is enabled (a readout being typed in, the floating sidebar open) a pen or finger press
+  there is Qt's and closes it, but does not reach the canvas, unlike a mouse press.
+- **Synthetic touch after an `agent-display.sh click/stroke` crashes inside Qt** (`handleTouchEvent`,
+  in the input-device registry walk between `QInputDevice::operator==` and `isRegistered`): every
+  agent-pointer call creates and destroys a Wayland virtual pointer, Xwayland/xcb hot-unplugs a pointer
+  device each time, and Qt 6.12 keeps a stale device that a later device lookup dereferences. Not our code
+  and not the touch path (it faults before queueing the event, with QTest's injector too); keep mouse and
+  synthetic touch in separate sessions. Keyboard (`key`) is fine.
 
 ## Create Link
 
@@ -1166,7 +1236,8 @@ for an insert.
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
-  display has no tablet. Touch and multitouch are not forwarded at all.
+  display has no tablet (the pen path itself was exercised with a stylus-type touch point). Touch is
+  forwarded and checked with synthetic touch only - see "Touch".
 - **Quitting saves without asking** (window close, SIGTERM/SIGINT): `Application::hostShutdown` calls
   `appSuspending()` before deleting `ScribbleApp`, as the app does going to the background - every
   modified document saved, an untitled one to a recovery file. It used to delete the app unsaved and lose
