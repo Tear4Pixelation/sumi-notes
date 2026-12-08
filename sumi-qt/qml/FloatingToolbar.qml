@@ -46,7 +46,7 @@ Item {
         }
     }
     onQuickSettingsOpenChanged: if (canvas.ready) canvas.setConfigInt("quickSettingsShown", quickSettingsOpen ? 1 : 0)
-    readonly property bool quickSettingsShown: quickSettingsOpen && mode !== ""
+    readonly property bool quickSettingsShown: quickSettingsOpen && mode !== "" && !historyPanel.open
 
     // the bar's width, so the bar stays centred where the toolbar is placed; quick settings wider than the
     //  bar (a long swatch row) reach out on both sides of it
@@ -60,6 +60,24 @@ Item {
             canvas.trigger(tool.action)
     }
 
+    component HistoryButton: BarButton {
+        tracksPress: true
+        property point lastScenePos
+        onPressStarted: (secondary, scenePos) => {
+            lastScenePos = scenePos
+            if (secondary)
+                historyPanel.begin(scenePos, true)
+        }
+        onPressMoved: scenePos => {
+            lastScenePos = scenePos
+            if (pressDragging)
+                historyPanel.begin(scenePos, false)
+            historyPanel.move(scenePos)
+        }
+        onPressHeld: historyPanel.begin(lastScenePos, false)
+        onPressEnded: historyPanel.end()
+    }
+
     Column {
         id: column
         spacing: Tokens.segmentGap
@@ -70,7 +88,7 @@ Item {
 
             ToolbarSegment {
                 joinRight: true
-                joinBottom: toolbar.quickSettingsShown
+                joinBottom: toolbar.quickSettingsShown || historyPanel.open
 
                 Repeater {
                     model: toolbar.tools
@@ -86,20 +104,22 @@ Item {
 
             ToolbarSegment {
                 joinLeft: true
-                joinBottom: toolbar.quickSettingsShown
+                joinBottom: toolbar.quickSettingsShown || historyPanel.open
 
-                BarButton {
+                // a tap is one undo or redo; a drag or a long press opens the History panel for the rest
+                //  of the press, a right press opens it on Select recent (ugui's History button)
+                HistoryButton {
                     icon: "ic_menu_undo"
                     enabled: undoAction.enabled
                     onClicked: undoAction.trigger()
-                    CoreAction { id: undoAction; canvas: toolbar.canvas; name: "actionUndo" }
                 }
-                BarButton {
+                HistoryButton {
                     icon: "ic_menu_redo"
                     enabled: redoAction.enabled
                     onClicked: redoAction.trigger()
-                    CoreAction { id: redoAction; canvas: toolbar.canvas; name: "actionRedo" }
                 }
+                CoreAction { id: undoAction; canvas: toolbar.canvas; name: "actionUndo" }
+                CoreAction { id: redoAction; canvas: toolbar.canvas; name: "actionRedo" }
             }
         }
 
@@ -116,5 +136,13 @@ Item {
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
         }
+    }
+
+    // stacked under the bar where the quick settings were, for as long as the press on Undo / Redo lasts
+    HistoryPanel {
+        id: historyPanel
+        canvas: toolbar.canvas
+        minimumWidth: bar.width
+        y: bar.height + Tokens.segmentGap
     }
 }

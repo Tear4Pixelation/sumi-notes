@@ -642,6 +642,32 @@ void SumiCanvas::deleteRegion()
   requestFrame();
 }
 
+int SumiCanvas::historyStepsBack() const
+{
+  int stepsBack = 0, stepsForward = 0;
+  if(m_ready)
+    SumiHost::historyRange(&stepsBack, &stepsForward);
+  return stepsBack;
+}
+
+int SumiCanvas::historyStepsForward() const
+{
+  int stepsBack = 0, stepsForward = 0;
+  if(m_ready)
+    SumiHost::historyRange(&stepsBack, &stepsForward);
+  return stepsForward;
+}
+
+int SumiCanvas::historyStep(int delta)
+{
+  return coreAvailable() ? afterCore(SumiHost::historyStep(delta)) : delta;
+}
+
+int SumiCanvas::recentSelectStep(int delta)
+{
+  return coreAvailable() ? afterCore(SumiHost::recentSelectStep(delta)) : delta;
+}
+
 void SumiCanvas::setTool(int tool)
 {
   if(!coreAvailable())

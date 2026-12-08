@@ -761,6 +761,25 @@ void setRegionKind(int kind)
     ScribbleApp::win->setSelRegionKind(kind);
 }
 
+void historyRange(int* back, int* fwd)
+{
+  int stepsBack = 0, stepsForward = 0;
+  if(ScribbleApp::win && ScribbleApp::app && activeDoc())
+    ScribbleApp::win->historyRange(stepsBack, stepsForward);
+  *back = stepsBack;
+  *fwd = stepsForward;
+}
+
+int historyStep(int delta)
+{
+  return ScribbleApp::win && activeDoc() ? ScribbleApp::win->historyStep(delta) : delta;
+}
+
+int recentSelectStep(int delta)
+{
+  return ScribbleApp::win && activeArea() ? ScribbleApp::win->recentSelectStep(delta) : delta;
+}
+
 float slideRegionSpacing(float sliderPos)
 {
   return ScribbleApp::win ? float(ScribbleApp::win->slideSelRegionSpacing(sliderPos)) : NAN;

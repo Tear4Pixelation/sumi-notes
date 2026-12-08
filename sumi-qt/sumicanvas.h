@@ -207,6 +207,12 @@ public:
   Q_INVOKABLE void toggleRegionOutline();
   Q_INVOKABLE void levelRegion();
   Q_INVOKABLE void deleteRegion();
+  // the History panel (HistoryPanel.qml): undo steps behind and ahead of now, read once per gesture, and a
+  //  step in either lane; each step returns the part of delta that could not be applied (qthost_api.h)
+  Q_INVOKABLE int historyStepsBack() const;
+  Q_INVOKABLE int historyStepsForward() const;
+  Q_INVOKABLE int historyStep(int delta);
+  Q_INVOKABLE int recentSelectStep(int delta);
   Q_INVOKABLE int configInt(const QString& name, int fallback) const;
   Q_INVOKABLE void setConfigInt(const QString& name, int value);
   // the sidebar's actions, each one undo step in the core where it is an edit (qthost_api.h)

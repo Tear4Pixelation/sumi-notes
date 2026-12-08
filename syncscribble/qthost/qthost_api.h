@@ -220,6 +220,14 @@ void toggleRegionOutline();
 void levelRegion();
 void deleteRegion();
 
+// --- the History panel (docs/agent/history-panel.md, ugui's ButtonDragTimeline): the active document's undo
+//  steps either side of now, and a step in either lane through the same MainWindow functions as ugui's
+//  panel.  Each returns the part of delta that could not be applied (negative = into the past: undo, or
+//  one more recent stroke selected).  recentSelectStep(0) ends a select gesture: the selection's popup
+void historyRange(int* back, int* fwd);
+int historyStep(int delta);
+int recentSelectStep(int delta);
+
 // --- notices: things the core would have shown in a ugui window the host has no version of yet (a modal
 //  ugui dialog, or a message box asked while the host could not show one).  postNotice is the core's side.
 void postNotice(const char* text);

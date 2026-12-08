@@ -29,6 +29,15 @@ Item {
     signal dragStarted()
     signal dragged(real dx)
     signal dragEnded()
+    // the whole press reported to a controller (the History panel on Undo / Redo): where it starts (secondary:
+    //  the right button), every move in scene px, a long press and the end, in any direction.  A press that
+    //  moved past the drag threshold or was held is neither a click nor a secondary click
+    property bool tracksPress: false
+    signal pressStarted(bool secondary, point scenePos)
+    signal pressMoved(point scenePos)
+    signal pressHeld()
+    signal pressEnded()
+    readonly property bool pressDragging: mouse.dragging   // moved past the drag threshold
 
     property bool springing: false
     property real widening: springing ? Tokens.pressWidening : 0
@@ -121,20 +130,33 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         enabled: button.enabled
-        acceptedButtons: button.hasSecondary ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+        acceptedButtons: button.hasSecondary || button.tracksPress ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
         property bool longPressed: false
         property bool dragging: false
         property real pressSceneX: 0
+        property real pressSceneY: 0
         // keeps the press when the pointer leaves the button sideways
-        preventStealing: button.hasDrag
+        preventStealing: button.hasDrag || button.tracksPress
         onPressed: mouseEvent => {
             longPressed = false
             dragging = false
-            pressSceneX = mapToItem(null, mouseEvent.x, mouseEvent.y).x
+            const scenePos = mapToItem(null, mouseEvent.x, mouseEvent.y)
+            pressSceneX = scenePos.x
+            pressSceneY = scenePos.y
             button.springing = true
             springHold.stop()
+            if (button.tracksPress)
+                button.pressStarted(mouseEvent.button === Qt.RightButton, scenePos)
         }
         onPositionChanged: mouseEvent => {
+            if (button.tracksPress && pressed) {
+                const scenePos = mapToItem(null, mouseEvent.x, mouseEvent.y)
+                if (!dragging && Math.hypot(scenePos.x - pressSceneX, scenePos.y - pressSceneY)
+                        >= Qt.styleHints.startDragDistance)
+                    dragging = true
+                button.pressMoved(scenePos)
+                return
+            }
             if (!button.hasDrag || !pressed || longPressed)
                 return
             const dx = mapToItem(null, mouseEvent.x, mouseEvent.y).x - pressSceneX
@@ -147,26 +169,37 @@ Item {
         }
         onReleased: {
             springHold.restart()
-            if (dragging)
+            if (button.tracksPress)
+                button.pressEnded()
+            else if (dragging)
                 button.dragEnded()
         }
         onCanceled: {
             springHold.restart()
-            if (dragging)
+            if (button.tracksPress)
+                button.pressEnded()
+            else if (dragging)
                 button.dragEnded()
             dragging = false
         }
         onPressAndHold: mouseEvent => {
             if (dragging)
                 return
+            if (button.tracksPress) {
+                longPressed = true
+                button.pressHeld()
+                return
+            }
             if (button.hasSecondary) {
                 longPressed = true
                 button.secondaryClicked()
             }
         }
         onClicked: mouseEvent => {
-            if (mouseEvent.button === Qt.RightButton)
-                button.secondaryClicked()
+            if (mouseEvent.button === Qt.RightButton) {
+                if (!button.tracksPress)
+                    button.secondaryClicked()
+            }
             else if (!longPressed && !dragging)
                 button.clicked()
         }
