@@ -24,6 +24,8 @@ int main(int argc, char* argv[])
   SumiCanvas::setCommandLine(argc, argv);
   // the UI font, from the source tree like the icons (Tokens.fontFamily)
   QFontDatabase::addApplicationFont(QStringLiteral(SUMI_FONT_DIR "/Satoshi-Medium.otf"));
+  // the icons: Material Symbols Rounded, cut down to the glyphs the UI uses (tools/make-symbols.py)
+  QFontDatabase::addApplicationFont(QStringLiteral(SUMI_SYMBOL_FONT));
 
   QQmlApplicationEngine engine;
   engine.addImageProvider("icon", new IconProvider());

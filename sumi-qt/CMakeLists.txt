@@ -75,12 +75,14 @@ qt_add_qml_module(SumiQt
     qml/Snackbar.qml
     qml/PageIndicator.qml
     qml/EditorMenus.qml
+    qml/Symbols.js
 )
 
 target_include_directories(SumiQt PRIVATE "${SUMI_ROOT}/syncscribble/qthost")
 # icons are read from the source tree for now (a real build embeds them)
 target_compile_definitions(SumiQt PRIVATE SUMI_ICON_DIR="${SUMI_ROOT}/scribbleres/icons"
-    SUMI_FONT_DIR="${SUMI_ROOT}/scribbleres/fonts")
+    SUMI_FONT_DIR="${SUMI_ROOT}/scribbleres/fonts"
+    SUMI_SYMBOL_FONT="${CMAKE_CURRENT_SOURCE_DIR}/fonts/MaterialSymbolsSumi.ttf")
 # the help document beside the executable, where ScribbleApp::openHelp looks for it (appDir, SDL's base
 #  path); the ugui build's Makefile copies it the same way
 configure_file("${SUMI_ROOT}/scribbleres/Intro.svg" "${CMAKE_CURRENT_BINARY_DIR}/Intro.svg" COPYONLY)

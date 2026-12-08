@@ -220,6 +220,19 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
 - Left out: a "Check for update now" row (the result comes as a message box the host skips, and the check
   still asks styluslabs.com), and translating the catalog's texts. The help document is still Write's.
 
+## Icons: Material Symbols (`Icon.qml`, `tools/symbols.json`)
+
+The Qt UI draws Material Symbols Rounded (Apache 2.0, licence in `sumi-qt/fonts/`), the instance Hiki uses:
+weight 400, grade 0, optical size 20, not filled. `tools/make-symbols.py` cuts Hiki's 15 MB variable
+font down to the listed glyphs (about 90, 18 KB, `fonts/MaterialSymbolsSumi.ttf`) and writes
+`qml/Symbols.js` (icon name to codepoint). The glyphs are drawn by codepoint, so the font needs no
+ligature tables. `symbols.json` maps the core's icon names (`ic_menu_*`, the ones actions carry) to
+symbols, so core actions get them with no change. A name it does not map stays a scribbleres/icons SVG
+through `IconProvider`: these are Sumi's own tools with no fair symbol (tape, ruled insert space, ruled
+select, the skip-lines/ruled/erase-stroke toggles, stretch). To add one, edit the JSON, rerun the
+script, rebuild. Every icon goes through `Icon`; `BarButton` had its own `Image`, which is why the
+toolbar kept the old icons at first.
+
 ## Traps found
 
 - **Uninitialized `SDL_Rect` in `getScreenPageDims()`** with no video subsystem gave a garbage page
