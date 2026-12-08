@@ -48,6 +48,11 @@ QtObject {
     readonly property color rowSubtle: MaterialColors.onSurfaceVariant      // page numbers, trailing icons
     readonly property color rowSelected: currentContainer  // the current entry or layer
     readonly property color textOnRowSelected: textOnCurrent
+    // dragging a row onto another (the outline nests it there; ugui's .drop-target: --checked at 0.3)
+    readonly property color rowDropTarget: selectedContainer
+    readonly property real rowDropTargetOpacity: 0.3
+    // the sidebar's search field (a stadium under the section header, as ugui's search row)
+    readonly property color sidebarSearchField: MaterialColors.surfaceContainerHigh
     readonly property color sectionHeaderText: MaterialColors.onSurfaceVariant
     // dialogs (M3 basic dialog)
     readonly property color dialogContainer: MaterialColors.surfaceContainerHigh

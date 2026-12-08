@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Templates as T
 import Sumi
 
 // The sidebar (docs/agent/sidebar.md; Hiki's sidebar, hiki/docs/ui-sidebar.md): the document's outline, its
@@ -11,6 +12,10 @@ import Sumi
 //  Outline: a row jumps to its page, its chevron folds its children, its menu renames, moves to the top
 //  level or deletes the entry (never the page).  Layers, top first: a row makes the layer current, lock and
 //  visibility sit on the row, its menu renames, moves or deletes (the ink moves to the current layer).
+//  Dragging a row (as the ugui sidebar's RowDrag): a layer takes the place of the row it is dropped on (a bar
+//  shows where, one undo step); an outline entry nests under the row it is dropped on, outdents when that row
+//  is its own parent, and goes to the top level when dropped below the last row (one undo step).  The search
+//  button (bottom row) opens a field that filters the entries, layers or tabs by name.
 Item {
     id: sidebar
 
@@ -33,6 +38,21 @@ Item {
     signal closeClicked()
     // a row took the user somewhere: a floating sidebar gets out of the way
     signal navigated()
+
+    // the bottom row's search: a query filters the outline, the layers and the tabs (not the pages)
+    property bool searchOpen: false
+    property string searchQuery: ""
+    function matchesSearch(text) {
+        return searchQuery === "" || text.toLowerCase().includes(searchQuery.toLowerCase())
+    }
+    // a drag in progress on a row of the outline (the page being moved, where it would land: a page,
+    //  -1 the top level, -2 nowhere) or of the layers (display rows, -1 none)
+    property int outlineDragSource: -1
+    property int outlineDropTarget: -2
+    property int layerDragSource: -1
+    property int layerDragTarget: -1
+    readonly property bool rowDragging: outlineDragSource >= 0 || layerDragSource >= 0
+    onShownViewChanged: { searchQuery = ""; searchField.text = "" }
 
     // the floating panel; pinned, the window surface shows through
     Rectangle {
@@ -138,6 +158,20 @@ Item {
                     icon: sidebar.onLeft ? "ic_menu_sidebar_right" : "ic_menu_sidebar_left"
                     onClicked: sidebar.sideToggled()
                 }
+                IconButton {
+                    visible: sidebar.shownView !== "pages"
+                    icon: "ic_menu_search2"
+                    selected: sidebar.searchOpen
+                    onClicked: {
+                        sidebar.searchOpen = !sidebar.searchOpen
+                        if (sidebar.searchOpen)
+                            searchField.forceActiveFocus()
+                        else {
+                            sidebar.searchQuery = ""
+                            searchField.text = ""
+                        }
+                    }
+                }
             }
             IconButton {
                 anchors.right: parent.right
@@ -213,29 +247,122 @@ Item {
             }
         }
 
+        // --- search: a stadium under the header while the search button is on (not for the pages) ---
+        Item {
+            id: searchRow
+            readonly property bool shown: sidebar.searchOpen && sidebar.shownView !== "pages"
+            anchors.top: header.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: shown ? Tokens.searchFieldHeight + Tokens.searchFieldBelow : 0
+            visible: shown
+            T.TextField {
+                id: searchField
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Tokens.sectionHeaderPaddingStart
+                anchors.rightMargin: Tokens.sectionHeaderPaddingEnd
+                height: Tokens.searchFieldHeight
+                leftPadding: Tokens.searchFieldTextInset
+                rightPadding: clearButton.visible ? Tokens.iconButtonSize + Tokens.buttonSpacing : Tokens.searchFieldIconInset
+                verticalAlignment: TextInput.AlignVCenter
+                color: Tokens.rowText
+                selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
+                selectedTextColor: Tokens.rowText
+                font.family: Tokens.fontFamily
+                font.pixelSize: Tokens.bodyMediumSize
+                onTextChanged: sidebar.searchQuery = text.trim()
+                background: Rectangle {
+                    radius: height / 2
+                    color: Tokens.sidebarSearchField
+                    border.width: searchField.activeFocus ? 2 : 0
+                    border.color: Tokens.fieldOutlineFocused
+                }
+                Text {
+                    x: searchField.leftPadding
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: searchField.text === "" && !searchField.preeditText
+                    text: sidebar.shownView === "outline" ? qsTr("Search outlines")
+                        : sidebar.shownView === "tabs" ? qsTr("Search tabs") : qsTr("Search layers")
+                    color: Tokens.rowSubtle
+                    font: searchField.font
+                }
+                Icon {
+                    x: Tokens.searchFieldIconInset
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "ic_menu_search2"
+                    color: Tokens.rowSubtle
+                    size: Tokens.iconSize
+                }
+                IconButton {
+                    id: clearButton
+                    anchors.right: parent.right
+                    anchors.rightMargin: Tokens.buttonSpacing
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: searchField.text !== ""
+                    icon: "ic_menu_cancel"
+                    contentColor: Tokens.rowSubtle
+                    onClicked: {
+                        searchField.text = ""
+                        searchField.forceActiveFocus()
+                    }
+                }
+                Keys.onEscapePressed: { text = ""; sidebar.searchOpen = false }
+            }
+        }
+
         // --- the list ---
         ListView {
             id: list
             visible: sidebar.shownView === "outline" || sidebar.shownView === "layers"
-            anchors.top: header.bottom
+            anchors.top: searchRow.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: bottomRow.top
             anchors.bottomMargin: Tokens.sidebarPaddingH
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: sidebar.shownView === "outline" ? sidebar.canvas.outline : sidebar.shownView === "layers" ? sidebar.canvas.layers : []
+            interactive: !sidebar.rowDragging
+            model: sidebar.shownView === "outline" ? sidebar.shownOutline : sidebar.shownView === "layers" ? sidebar.shownLayers : []
             delegate: sidebar.shownView === "outline" ? outlineRow : layerRow
+
+            // where a dragged outline entry goes when dropped below the last row: the top level
+            Rectangle {
+                parent: list.contentItem
+                z: 3
+                visible: sidebar.outlineDropTarget === -1
+                x: Tokens.rowPaddingH
+                width: list.width - 2 * Tokens.rowPaddingH
+                height: Tokens.pageDropBarWidth
+                radius: height / 2
+                color: Tokens.pageDropBar
+                y: list.contentHeight - height / 2
+            }
+            // where a dragged layer would land: a bar on the edge of the row it takes the place of, on the
+            //  side it comes from (TabsView's)
+            Rectangle {
+                parent: list.contentItem
+                z: 3
+                visible: sidebar.layerDragSource >= 0 && sidebar.layerDragTarget !== sidebar.layerDragSource
+                x: Tokens.rowPaddingH
+                width: list.width - 2 * Tokens.rowPaddingH
+                height: Tokens.pageDropBarWidth
+                radius: height / 2
+                color: Tokens.pageDropBar
+                y: (sidebar.layerDragTarget + (sidebar.layerDragTarget > sidebar.layerDragSource ? 1 : 0))
+                    * (Tokens.rowHeight + Tokens.rowGap) - height / 2
+            }
         }
 
         TabsView {
             visible: sidebar.shownView === "tabs"
-            anchors.top: header.bottom
+            anchors.top: searchRow.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: bottomRow.top
             anchors.bottomMargin: Tokens.sidebarPaddingH
             canvas: sidebar.canvas
+            searchQuery: sidebar.searchQuery
             onNavigated: sidebar.navigated()
         }
 
@@ -254,12 +381,12 @@ Item {
 
         Text {
             visible: list.count === 0 && sidebar.shownView === "outline"
-            anchors.top: header.bottom
+            anchors.top: searchRow.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: Tokens.sectionHeaderPaddingStart
             wrapMode: Text.Wrap
-            text: qsTr("No outline entries yet. + adds one for the current page.")
+            text: sidebar.searchQuery !== "" ? qsTr("No matching entries.") : qsTr("No outline entries yet. + adds one for the current page.")
             color: Tokens.rowSubtle
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.bodyMediumSize
@@ -273,6 +400,9 @@ Item {
     //  reads its fold from here, so a fold does not reset the model and the rows can animate away.
     readonly property var foldedEntries: {
         const folded = {}
+        // a search flattens the list to the matches (the tag tree's way): nothing is folded
+        if (searchQuery !== "")
+            return folded
         let hideBelow = -1
         for (const entry of canvas.outline) {
             if (hideBelow >= 0 && entry.level > hideBelow) {
@@ -283,6 +413,10 @@ Item {
         }
         return folded
     }
+    readonly property var shownOutline: searchQuery === "" ? canvas.outline
+        : canvas.outline.filter(entry => matchesSearch(entry.title))
+    readonly property var shownLayers: searchQuery === "" ? canvas.layers
+        : canvas.layers.filter(layer => matchesSearch(layerTitle(layer)))
     // the entry the current page is under: the last one starting at or before it
     readonly property int currentEntryPage: {
         let page = -1
@@ -312,30 +446,114 @@ Item {
         textDialog.ask(qsTr("Rename"), entry.title, qsTr("Rename"), text => canvas.setOutlineTitle(entry.page, text))
     }
 
+    // the entry a page's entry sits under (-1: top level), from the whole outline
+    function outlineParentOf(page) {
+        const all = canvas.outline
+        const at = all.findIndex(entry => entry.page === page)
+        for (let i = at - 1; i >= 0 && at >= 0; --i)
+            if (all[i].level < all[at].level)
+                return all[i].page
+        return -1
+    }
+    // where dropping the dragged entry at a point of the list's content would put it: the page of the row
+    //  under the point, -1 below the last row (top level), -2 nowhere (itself or its own subtree)
+    function outlineDropAt(contentY) {
+        if (contentY >= list.contentHeight)
+            return -1
+        const index = list.indexAt(list.width / 2, contentY)
+        if (index < 0)
+            return -2
+        const target = shownOutline[index].page
+        const all = canvas.outline
+        const at = all.findIndex(entry => entry.page === outlineDragSource)
+        if (at < 0 || target === outlineDragSource)
+            return -2
+        for (let i = at + 1; i < all.length && all[i].level > all[at].level; ++i)
+            if (all[i].page === target)
+                return -2
+        return target
+    }
+    function finishOutlineDrag() {
+        const source = outlineDragSource
+        const target = outlineDropTarget
+        outlineDragSource = -1
+        outlineDropTarget = -2
+        if (source < 0 || target === -2)
+            return
+        // dropped on its own parent takes it back out of that parent (OUTLINE_OUTDENT)
+        const parentPage = target >= 0 && target === outlineParentOf(source) ? -2 : target
+        // pages move: the folds, keyed by page, are cleared (as ugui's nestOutline)
+        if (target === -1 ? canvas.outlineToTopLevel(source) : canvas.nestOutline(source, parentPage))
+            collapsedPages = ({})
+    }
+
     Component {
         id: outlineRow
-        SidebarRow {
-            id: entryRow
+        Item {
+            id: outlineSlot
             required property var modelData
             width: ListView.view.width
-            label: modelData.title
-            subtleText: modelData.page + 1
-            level: modelData.level
-            selected: modelData.page === sidebar.currentEntryPage
-            hasChildren: modelData.hasChildren
-            expanded: !sidebar.collapsedPages[modelData.page]
-            folded: !!sidebar.foldedEntries[modelData.page]
-            extras: [{ icon: "ic_menu_overflow", onClicked: () => openMenu(width - Tokens.rowHeight, height) }]
-            function openMenu(pointX, pointY) {
-                outlineMenu.entry = modelData
-                outlineMenu.openAt(entryRow, pointX, pointY)
+            height: entryRow.implicitHeight
+            // the dragged row is drawn over its neighbours
+            z: outlineDrag.active ? 2 : 0
+            opacity: outlineDrag.active ? Tokens.pageDragGhostOpacity : 1
+
+            // the row it would nest under
+            Rectangle {
+                visible: sidebar.outlineDropTarget === outlineSlot.modelData.page
+                x: outlineSlot.modelData.level * Tokens.rowIndent
+                y: Tokens.rowGap / 2
+                width: parent.width - x
+                height: Tokens.rowHeight
+                radius: height / 2
+                color: Tokens.rowDropTarget
+                opacity: Tokens.rowDropTargetOpacity
             }
-            onClicked: {
-                sidebar.canvas.jumpToPage(modelData.page)
-                sidebar.navigated()
+
+            SidebarRow {
+                id: entryRow
+                width: outlineSlot.width
+                label: outlineSlot.modelData.title
+                subtleText: outlineSlot.modelData.page + 1
+                level: outlineSlot.modelData.level
+                selected: outlineSlot.modelData.page === sidebar.currentEntryPage
+                hasChildren: outlineSlot.modelData.hasChildren && sidebar.searchQuery === ""
+                expanded: !sidebar.collapsedPages[outlineSlot.modelData.page]
+                folded: !!sidebar.foldedEntries[outlineSlot.modelData.page]
+                extras: [{ icon: "ic_menu_overflow", onClicked: () => entryRow.openMenu(width - Tokens.rowHeight, height) }]
+                function openMenu(pointX, pointY) {
+                    outlineMenu.entry = outlineSlot.modelData
+                    outlineMenu.openAt(entryRow, pointX, pointY)
+                }
+                onClicked: {
+                    sidebar.canvas.jumpToPage(outlineSlot.modelData.page)
+                    sidebar.navigated()
+                }
+                onChevronClicked: sidebar.toggleFold(outlineSlot.modelData.page)
+                onMenuRequested: (pointX, pointY) => entryRow.openMenu(pointX, pointY)
+
+                // y only; a drag steals the press from the row's own mouse area, so it is no click
+                DragHandler {
+                    id: outlineDrag
+                    xAxis.enabled: false
+                    yAxis.minimum: -outlineSlot.y
+                    // the row may go to the list's end (its top at the content's bottom): that is the top level drop
+                    yAxis.maximum: outlineSlot.ListView.view.contentHeight - outlineSlot.y
+                    onActiveChanged: {
+                        if (active) {
+                            sidebar.outlineDragSource = outlineSlot.modelData.page
+                            sidebar.outlineDropTarget = -2
+                        } else {
+                            entryRow.y = 0
+                            sidebar.finishOutlineDrag()
+                        }
+                    }
+                }
+                onYChanged: {
+                    if (outlineDrag.active)
+                        sidebar.outlineDropTarget = sidebar.outlineDropAt(outlineSlot.y + y + Tokens.rowHeight / 2)
+                }
             }
-            onChevronClicked: sidebar.toggleFold(modelData.page)
-            onMenuRequested: (pointX, pointY) => openMenu(pointX, pointY)
         }
     }
 
@@ -376,27 +594,64 @@ Item {
 
     Component {
         id: layerRow
-        SidebarRow {
-            id: layerRowItem
+        Item {
+            id: layerSlot
             required property var modelData
+            required property int index
             width: ListView.view.width
-            label: sidebar.layerTitle(modelData)
-            selected: modelData.id === sidebar.canvas.currentLayer
-            dimmed: modelData.hidden
-            // lock and visibility show while they are not the default, and on hover
-            extras: [
-                { icon: modelData.hidden ? "ic_menu_hidden" : "ic_menu_visible", shown: modelData.hidden,
-                  onClicked: () => sidebar.canvas.setLayerHidden(modelData.id, !modelData.hidden) },
-                { icon: modelData.locked ? "ic_menu_lock" : "ic_menu_unlock", shown: modelData.locked,
-                  onClicked: () => sidebar.canvas.setLayerLocked(modelData.id, !modelData.locked) },
-                { icon: "ic_menu_overflow", onClicked: () => openMenu(width - Tokens.rowHeight, height) }
-            ]
-            function openMenu(pointX, pointY) {
-                layerMenu.layer = modelData
-                layerMenu.openAt(layerRowItem, pointX, pointY)
+            height: Tokens.rowHeight + Tokens.rowGap
+            z: layerDrag.active ? 2 : 0
+
+            SidebarRow {
+                id: layerRowItem
+                width: layerSlot.width
+                label: sidebar.layerTitle(layerSlot.modelData)
+                selected: layerSlot.modelData.id === sidebar.canvas.currentLayer
+                dimmed: layerSlot.modelData.hidden
+                opacity: layerDrag.active ? Tokens.pageDragGhostOpacity : 1
+                // lock and visibility show while they are not the default, and on hover
+                extras: [
+                    { icon: layerSlot.modelData.hidden ? "ic_menu_hidden" : "ic_menu_visible", shown: layerSlot.modelData.hidden,
+                      onClicked: () => sidebar.canvas.setLayerHidden(layerSlot.modelData.id, !layerSlot.modelData.hidden) },
+                    { icon: layerSlot.modelData.locked ? "ic_menu_lock" : "ic_menu_unlock", shown: layerSlot.modelData.locked,
+                      onClicked: () => sidebar.canvas.setLayerLocked(layerSlot.modelData.id, !layerSlot.modelData.locked) },
+                    { icon: "ic_menu_overflow", onClicked: () => layerRowItem.openMenu(width - Tokens.rowHeight, height) }
+                ]
+                function openMenu(pointX, pointY) {
+                    layerMenu.layer = layerSlot.modelData
+                    layerMenu.openAt(layerRowItem, pointX, pointY)
+                }
+                onClicked: sidebar.canvas.setCurrentLayer(layerSlot.modelData.id)
+                onMenuRequested: (pointX, pointY) => layerRowItem.openMenu(pointX, pointY)
+
+                // y only; a drag steals the press from the row's own mouse area, so it is no click
+                DragHandler {
+                    id: layerDrag
+                    xAxis.enabled: false
+                    yAxis.minimum: -layerSlot.y
+                    yAxis.maximum: layerSlot.ListView.view.contentHeight - layerSlot.y - Tokens.rowHeight
+                    onActiveChanged: {
+                        if (active) {
+                            sidebar.layerDragSource = layerSlot.index
+                            sidebar.layerDragTarget = layerSlot.index
+                        } else {
+                            const source = sidebar.layerDragSource
+                            const target = sidebar.layerDragTarget
+                            sidebar.layerDragSource = -1
+                            sidebar.layerDragTarget = -1
+                            layerRowItem.y = 0
+                            // the layer takes the target row's place in the stack (table indices, not rows)
+                            if (source >= 0 && target >= 0 && target !== source)
+                                sidebar.canvas.moveLayer(sidebar.shownLayers[source].zIndex, sidebar.shownLayers[target].zIndex)
+                        }
+                    }
+                }
+                onYChanged: {
+                    if (layerDrag.active)
+                        sidebar.layerDragTarget = Math.max(0, Math.min(sidebar.shownLayers.length - 1,
+                            Math.round((layerSlot.y + y) / (Tokens.rowHeight + Tokens.rowGap))))
+                }
             }
-            onClicked: sidebar.canvas.setCurrentLayer(modelData.id)
-            onMenuRequested: (pointX, pointY) => openMenu(pointX, pointY)
         }
     }
 

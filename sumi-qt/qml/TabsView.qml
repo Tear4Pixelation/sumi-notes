@@ -11,6 +11,20 @@ Item {
     // a row switched the tab: a floating sidebar gets out of the way
     signal navigated()
 
+    // the sidebar's search: only the tabs whose name matches show (a reorder is then off: the rows are not
+    //  all the tabs)
+    property string searchQuery: ""
+    readonly property bool searching: searchQuery !== ""
+    // [{ title, tab }]: the tab's index in canvas.tabs
+    readonly property var shownTabs: {
+        const shown = []
+        const tabs = canvas.tabs
+        for (let i = 0; i < tabs.length; ++i)
+            if (!searching || tabs[i].toLowerCase().includes(searchQuery.toLowerCase()))
+                shown.push({ title: tabs[i], tab: i })
+        return shown
+    }
+
     // the row being dragged and the row it would take the place of (-1: none)
     property int dragSource: -1
     property int dragTarget: -1
@@ -21,12 +35,12 @@ Item {
         anchors.fill: parent
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        model: view.canvas.tabs
+        model: view.shownTabs
         interactive: view.dragSource < 0
 
         delegate: Item {
             id: slot
-            required property string modelData
+            required property var modelData
             required property int index
             width: ListView.view.width
             height: view.rowStep
@@ -36,20 +50,21 @@ Item {
             SidebarRow {
                 id: row
                 width: slot.width
-                label: slot.modelData
+                label: slot.modelData.title
                 icon: "ic_menu_document"
-                selected: slot.index === view.canvas.activeTab
+                selected: slot.modelData.tab === view.canvas.activeTab
                 opacity: drag.active ? Tokens.pageDragGhostOpacity : 1
-                extras: [{ icon: "ic_menu_cancel", shown: true, onClicked: () => view.canvas.closeTab(slot.index) }]
+                extras: [{ icon: "ic_menu_cancel", shown: true, onClicked: () => view.canvas.closeTab(slot.modelData.tab) }]
                 onClicked: {
-                    if (slot.index !== view.canvas.activeTab)
-                        view.canvas.switchToTab(slot.index)
+                    if (slot.modelData.tab !== view.canvas.activeTab)
+                        view.canvas.switchToTab(slot.modelData.tab)
                     view.navigated()
                 }
 
                 // y only; a drag steals the press from the row's own mouse area, so it is no click
                 DragHandler {
                     id: drag
+                    enabled: !view.searching
                     xAxis.enabled: false
                     yAxis.minimum: -slot.y
                     yAxis.maximum: list.contentHeight - slot.y - row.height
@@ -70,7 +85,7 @@ Item {
                 }
                 onYChanged: {
                     if (drag.active)
-                        view.dragTarget = Math.max(0, Math.min(view.canvas.tabs.length - 1,
+                        view.dragTarget = Math.max(0, Math.min(view.shownTabs.length - 1,
                             Math.round((slot.y + y) / view.rowStep)))
                 }
             }

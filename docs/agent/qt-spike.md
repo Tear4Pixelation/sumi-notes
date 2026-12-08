@@ -534,7 +534,21 @@ Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline, layer table 
 - Lists come from `SumiCanvas.outline/layers`, rebuilt on a UI-state change while `listsWanted` (the
   outline loads every page once, so not while no sidebar shows it). The state hash takes
   `outline(false)`, the serialized layer table and the current layer.
-- Not yet: row drag (nesting, reordering), resizing the width, search.
+- **Row drag** (`Sidebar.qml`, the Tabs view's pattern: a `DragHandler` moves the row inside a fixed slot, y only,
+  and the row's own press is no click). *Layers*: the layer takes the place of the row it is dropped on
+  (`moveLayer(fromZ, toZ)` with the rows' `zIndex`, as ugui's `layerDrag`: the table indices come from the rows'
+  data, so a search that hides rows does not skew them); a `pageDropBar` shows where, on the target's edge towards
+  where it came from. One undo step. *Outline*: the row under the dragged row's centre (`list.indexAt`) is the
+  target and is tinted (`rowDropTarget` at `rowDropTargetOpacity`, ugui's `.drop-target`); drop = `nestOutline(page,
+  target)`; dropping on the entry's own parent sends `-2` (OUTLINE_OUTDENT, takes it back out); dropping below the
+  last row calls `outlineToTopLevel` (a bar at the list's end; `nestOutline` rejects -1 as a parent); itself and its own subtree are no target. Folds are
+  cleared on a successful drop (keyed by page, and the pages moved). One undo step. The list is not interactive
+  while a row drags; like ugui, a drag does not autoscroll. A touch drag on a row competes with the list's
+  flick - only the mouse path was driven.
+- **Search** (bottom row button, a stadium under the header, `sidebarSearchField`): filters outline entries
+  (flattened: no chevrons, nothing folded, like ugui's search), layers (by their shown name) and the Tabs view
+  (reorder off while filtered). Closing it or switching view clears it. Not on Pages.
+- ugui has no merge-layers; nothing to port. Not yet: resizing the width.
 
 ## Pages view (`PagesView.qml`, `PageThumbnail.qml`, `PageSelectBar.qml`, `PagesController.qml`)
 
