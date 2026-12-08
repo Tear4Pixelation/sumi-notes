@@ -1296,6 +1296,12 @@ bool Application::processEvents()
 // show window and reenter event loop to block until window finishes
 void Application::execWindow(Window* w)
 {
+#if SUMI_QT_HOST
+  // the loop below waits on SDL's queue, which nothing fills in the host: the app hung (closing the last
+  //  tab runs the ugui library this way).  Not shown; the caller finds it cancelled (docs/agent/qt-spike.md)
+  PLATFORM_LOG("Qt host: modal window skipped\n");
+  return;
+#endif
   // bit of a hack to display modal on behalf of another modal
   gui->showModal(w, gui->windows.front()->modalOrSelf());  //win->modalOrSelf());
   // event queue will have been drained before modal shown, so we need to make sure it's actually drawn

@@ -92,6 +92,15 @@ Window {
         anchors.rightMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.paneMargin : Tokens.sidebarWidth
         anchors.bottomMargin: window.framed ? Tokens.paneMargin : 0
         onNotice: text => snackbar.show(text)
+        // the core's confirmations and errors; it waits for the answer unless id is 0
+        onMessageBoxRequested: (id, type, title, message, buttons) => messageDialog.show(id, type, title, message, buttons)
+        // closing the last tab goes back to the library, as the core's closeTab() does with its own
+        property int lastTabCount: 0
+        onUiChanged: {
+            if (ready && lastTabCount > 0 && tabs.length === 0)
+                window.homeShown = true
+            lastTabCount = tabs.length
+        }
         // the outline and layers are listed only while a sidebar shows them
         listsWanted: window.sidebarOpen
         onReadyChanged: if (ready) {
@@ -277,6 +286,10 @@ Window {
     ConfirmDialog { id: confirmDialog }
     // Screenshot and Edit Image: opens itself when the core asks for it (canvas.cropKind)
     CropDialog { canvas: canvas }
+    MessageDialog {
+        id: messageDialog
+        onAnswered: (id, buttonIndex) => { if (id !== 0) canvas.answerMessageBox(id, buttonIndex) }
+    }
 
     // the core's Preferences dialog is ugui's; the Qt UI has its own (Ctrl+P, the overflow menu)
     SettingsDialog {

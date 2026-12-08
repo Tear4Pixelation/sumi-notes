@@ -63,17 +63,78 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
   (one notch moved the view a third of a px).
 - **Tool state flows back**: the core changes tool by itself (Switch Back after an erase, pen buttons),
   so `SumiCanvas::syncFromCore()` reads tool and colour back after every input and pump.
-- **ugui dialogs are skipped** in host builds: `ScribbleApp::messageBox()` returns `""`,
-  `Application::execDialog()` returns `CANCELLED` and `asyncDialog()` calls its callback with `CANCELLED`,
-  each logged as `Qt host: ... skipped` and posted as a notice (`SumiHost::postNotice`) that QML shows in a
-  snackbar ("Page Setup isn't in the Qt UI yet", named from the last command's title). **`asyncDialog`
-  must stay in the skip**: unskipped it opened an invisible ugui modal that swallowed the canvas' input.
-  The startup page-size prompt falls back to the locale default. The log line is the to-do list of
-  dialogs needing a QML version.
+- **ugui dialogs are skipped** in host builds: `Application::execDialog()` returns `CANCELLED` and
+  `asyncDialog()` calls its callback with `CANCELLED`, each logged as `Qt host: ... skipped` and posted as a
+  notice (`SumiHost::postNotice`) that QML shows in a snackbar ("Page Setup isn't in the Qt UI yet", named
+  from the last command's title). **`asyncDialog` must stay in the skip**: unskipped it opened an invisible
+  ugui modal that swallowed the canvas' input. The log line is the to-do list of dialogs needing a QML
+  version. `execWindow()` (the ugui library, the document list) is skipped too, without a notice - see
+  "Message boxes" for why. Message boxes are real QML dialogs: next section.
 - **Canvas in an item rect**: `hostRender(x, y, w, h, fbHeight)` blits nanovg's FBO to the item's scene
   rect (GL y flipped); pointer positions are item-local.
 - `SvgGui::headless` (ugui, **not yet in the `sumi` fork**) lets the first window be shown without an
   SDL window.
+
+## Message boxes (`MessageDialog.qml`, `SumiCanvas::askMessageBox`)
+
+`ScribbleApp::messageBox()` (Save changes?, the save conflict, every save/export/import error, Disconnect
+Whiteboard, library migration and relocation, the update notice, the start-up page size question) is a QML
+dialog. It used to answer `""` with a snackbar, which for `maybeSave` meant a close or switch silently did
+nothing and for `checkExtModified` "Keep Both" every time.
+- **Every caller needs the answer before it goes on** (`maybeSave()` returns whether to proceed, the
+  conflict picks a branch, `askDefaultPageSize` sets config), so the bridge is synchronous:
+  `SumiHost::setMessageBoxHandler` registers a C callback (plain types: type, title, message, button
+  labels) and `askMessageBox` returns the button's index, `MESSAGE_DISMISSED` (-1, Escape) or
+  `MESSAGE_NOT_SHOWN` (-2). Dismissed is `""` to the caller, which every caller takes as its safe answer
+  (Cancel, Keep Both, Skip). Making the ~60 callers async was not worth it for a spike.
+- **One button: nothing waits.** Its answer is known, so the handler returns 0 at once and the dialog is
+  only shown. Errors and notices therefore never hold the core, and work even from inside a frame.
+- **Two or more: a nested `QEventLoop`**, as the ugui `execDialog()` ran its own loop. While it waits the core
+  is *inside* that call (closeTab -> maybeSave), so `SumiCanvas::coreAvailable()` (false while
+  `m_messageBoxLoop` is set) turns away everything but rendering: `pumpCore` (a timer would run a second
+  core call inside the first - the 5 s external change check, say), mouse/tablet/hover/wheel, `trigger`,
+  undo/redo, tabs, region and selection setters, `setPref`. Rendering goes on (ugui's loop drew too), so
+  the canvas shows under the scrim. A stroke drawn while the box is up reaches nothing (verified).
+- **Not shown**, only when the loop is impossible: inside `renderCanvas` (`m_rendering`; the core starts in
+  the first frame), with no visible window, or while another box waits. The core then logs `Qt host:
+  message box not shown` and posts its title as a notice ("Message not shown: ..."). Quitting while a box
+  waits ends the loop (Qt exits every loop): dismissed.
+- **Requests are queued** (`messageBoxRequested`, `Qt::QueuedConnection`), so boxes reach QML in the order
+  asked and never from inside a frame. `MessageDialog` keeps a queue and shows one at a time; id 0 marks a
+  box nothing waits for, whose answer is not sent back.
+- **Start-up questions** (library migration, page size) ran in `ScribbleApp`'s constructor, i.e. inside the
+  first frame, where nothing can wait: in host builds the constructor only sets `hostStartupPromptsDue`, and
+  `SumiCanvas::runStartup` (queued after ready) calls `SumiHost::runStartupPrompts()`. The page size
+  question is now asked on first start instead of falling back to the locale default. A document named
+  on the command line that is not in the library still asks inside the constructor, so it is not shown
+  (answered Edit Original).
+- **External changes**: the host has no SDL window, so `SDL_WINDOWEVENT_FOCUS_GAINED` never started the
+  5 s `checkExtModified` timer and only Save or a tab switch noticed a changed file. `QWindow::activeChanged`
+  now calls `SumiHost::windowActivated` -> `ScribbleApp::hostWindowActivated` (check at once, timer on;
+  off when inactive), queued so the loop never runs inside the activation event.
+- **Dialog**: M3 basic dialog in the style of `ConfirmDialog` (`dialogContainer`, title font, `dialogText`,
+  `DialogButton`s). The core lists its default first and cancel last; M3 puts the confirming action at the
+  end, so the row is laid out right to left (Save rightmost, Cancel leftmost). The dialog is
+  `dialogWidth` wide and widens to fit its row up to `messageDialogMaxWidth` (560, M3's maximum); a row
+  wider still stacks, default on top. The message scrolls when the window is short
+  (`dialogWindowMargin`). Enter is the default button, Escape dismisses; a tap beside it dismisses only a
+  one-button box, so a stray tap never answers Save/Discard. `z: 1000`: a box can come from a command run
+  inside another popup. No icon: the cut-down symbol font has no warning/error glyph.
+- **Closing the last tab hung the app** (found here: a Discard made it reachable). `closeTab()` then runs
+  `openOrCreateDoc()` -> `execTagDocList()` -> `execWindow()`, whose loop waits on SDL's queue, which nothing
+  fills in the host. Now `execWindow()` returns at once in host builds, `execTagDocList()` never makes the
+  ugui library (made but never shown it stayed "visible", and the next `openDocument()` called
+  `finish()` -> `closeWindow()` through a null `SvgGui`: a crash), `execDocumentList()` returns "" with a
+  notice (Save As of an untitled document needs a Qt picker), and `Main.qml` shows the home screen when the
+  tab count drops to 0.
+- Verified in the agent display (scratch library, `--savePrompt=1` so a named document asks): the page size
+  question on first start (answer and Escape); closing a modified tab - Cancel keeps the tab and the file,
+  Discard closes it and leaves the file, Save writes it; the save conflict from Ctrl+S after touching the
+  file (Discard Other overwrote it) and from the 5 s timer (Discard Current reloaded the disk version);
+  "Document reloaded" from the timer for an unmodified document; "Error opening document" for a corrupt
+  file, dismissed by a tap beside it; quit afterwards exits normally. Not verified: Disconnect Whiteboard,
+  migration, update notice (no server/old library in the scratch setup), a box asked from inside a QML
+  menu.
 
 ## Toolbar (`sumi-qt/qml/`): Hiki's floating toolbar
 
@@ -601,9 +662,11 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
-- Not in the Qt UI yet (snackbar instead): every dialog except Settings, Create Notebook and the crop
-  dialog, editing a page layout, split view. Among them the selection bar's Create Link (`LinkDialog`:
-  colour, Outline / Page / URL, another document's page with a file picker, keeping an unchanged link). The canvas background and paper are still the core's.
+- Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
+  dialog and the message boxes; the document list (Save As of an untitled document), editing a page layout,
+  split view. Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
+  document's page with a file picker, keeping an unchanged link). The canvas background and paper are still
+  the core's.
 
 ## Migration path, if Qt is chosen
 

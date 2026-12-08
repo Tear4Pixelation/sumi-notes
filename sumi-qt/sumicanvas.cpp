@@ -7,6 +7,7 @@
 #include <QTabletEvent>
 #include <QXmlStreamReader>
 #include <QFileInfo>
+#include <QEventLoop>
 #include <cmath>
 #include <vector>
 #include "qthost_api.h"
@@ -70,6 +71,8 @@ void SumiCanvas::itemChange(ItemChange change, const ItemChangeData& value)
       connect(m_window, &QQuickWindow::sceneGraphInvalidated, this, &SumiCanvas::shutdownCore,
           Qt::DirectConnection);
       m_window->installEventFilter(this);
+      // as the ugui app on focus: documents changed on disk meanwhile are noticed (checkExtModified)
+      connect(m_window, &QWindow::activeChanged, this, &SumiCanvas::onActiveChanged, Qt::QueuedConnection);
     }
   }
   QQuickItem::itemChange(change, value);
@@ -80,6 +83,7 @@ void SumiCanvas::renderCanvas()
   if(!m_window || m_initFailed)
     return;
   m_window->beginExternalCommands();
+  m_rendering = true;
   if(!m_ready) {
     // the core is started on the first frame because nanovg needs the GL context, which only exists now
     const qreal ratio = m_window->effectiveDevicePixelRatio();
@@ -88,8 +92,11 @@ void SumiCanvas::renderCanvas()
     if(SumiHost::init(commandLineArgc, commandLineArgv, resolveGlFunction, float(ratio),
         screenSize.width(), screenSize.height())) {
       m_ready = true;
+      SumiHost::setMessageBoxHandler(&SumiCanvas::messageBoxHandler, this);
       m_pumpTimer.start();
       QMetaObject::invokeMethod(this, [this](){ syncFromCore(); emit readyChanged(); }, Qt::QueuedConnection);
+      // the start-up questions wait until the screen behind them is up
+      QMetaObject::invokeMethod(this, &SumiCanvas::runStartup, Qt::QueuedConnection);
     }
     else {
       m_initFailed = true;
@@ -104,6 +111,7 @@ void SumiCanvas::renderCanvas()
     SumiHost::render(left, top, int(rect.right()*ratio + 0.5) - left, int(rect.bottom()*ratio + 0.5) - top,
         int(m_window->height()*ratio + 0.5));
   }
+  m_rendering = false;
   m_window->endExternalCommands();
 }
 
@@ -119,12 +127,17 @@ void SumiCanvas::shutdownCore()
     return;
   m_pumpTimer.stop();
   m_ready = false;
+  // a box asked while the core shuts down cannot be shown any more: noted in the log, answered as dismissed
+  SumiHost::setMessageBoxHandler(nullptr, nullptr);
+  if(m_messageBoxLoop)
+    m_messageBoxLoop->exit();
   SumiHost::shutdown();
 }
 
 void SumiCanvas::pumpCore()
 {
-  if(m_ready && SumiHost::pumpEvents()) {
+  // not while a message box waits: a timer could run a second core call inside the waiting one
+  if(coreAvailable() && SumiHost::pumpEvents()) {
     syncFromCore();
     requestFrame();
   }
@@ -217,6 +230,78 @@ void SumiCanvas::takeNotices()
   }
 }
 
+int SumiCanvas::messageBoxHandler(void* context, int type, const char* title, const char* message,
+    const char* const* buttons, int buttonCount)
+{
+  QStringList labels;
+  for(int i = 0; i < buttonCount; ++i)
+    labels.append(QString::fromUtf8(buttons[i]));
+  return static_cast<SumiCanvas*>(context)->askMessageBox(type, QString::fromUtf8(title),
+      QString::fromUtf8(message), labels);
+}
+
+// Every caller of ScribbleApp::messageBox needs the answer before it goes on, so a question waits for it in
+//  a nested event loop, as the ugui app's execDialog() did in its own.  While it waits the core is inside
+//  that call: coreAvailable() turns away input, pumping and commands, so only rendering reaches it (which
+//  ugui's loop did too).  A box with one button has a known answer and is only shown - nothing waits.  The
+//  request is queued either way, so boxes reach QML in the order they were asked, and never from inside a
+//  frame being rendered.
+int SumiCanvas::askMessageBox(int type, const QString& title, const QString& message, const QStringList& buttons)
+{
+  if(buttons.size() <= 1) {
+    const QStringList shown = buttons.isEmpty() ? QStringList{tr("OK")} : buttons;
+    QMetaObject::invokeMethod(this, [this, type, title, message, shown](){
+      emit messageBoxRequested(0, type, title, message, shown);
+    }, Qt::QueuedConnection);
+    return 0;
+  }
+  // a frame is being drawn (the core starts inside the first one), the window is gone, or a box already
+  //  waits (nothing should be able to reach the core then): the core shows a notice instead
+  if(m_rendering || m_messageBoxLoop || !m_window || !m_window->isVisible())
+    return SumiHost::MESSAGE_NOT_SHOWN;
+  QEventLoop loop;
+  const int id = ++m_messageBoxSerial;
+  m_messageBoxLoop = &loop;
+  m_messageBoxId = id;
+  m_messageBoxAnswer = SumiHost::MESSAGE_DISMISSED;
+  QMetaObject::invokeMethod(this, [this, id, type, title, message, buttons](){
+    emit messageBoxRequested(id, type, title, message, buttons);
+  }, Qt::QueuedConnection);
+  // quitting the app ends every event loop, this one too: then it counts as dismissed
+  loop.exec();
+  m_messageBoxLoop = nullptr;
+  m_messageBoxId = 0;
+  return m_messageBoxAnswer;
+}
+
+void SumiCanvas::answerMessageBox(int id, int buttonIndex)
+{
+  if(!m_messageBoxLoop || id != m_messageBoxId)
+    return;  // a box that only informed, or one whose wait already ended
+  m_messageBoxAnswer = buttonIndex >= 0 ? buttonIndex : int(SumiHost::MESSAGE_DISMISSED);
+  m_messageBoxLoop->exit();
+}
+
+void SumiCanvas::runStartup()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::runStartupPrompts();
+  onActiveChanged();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::onActiveChanged()
+{
+  // inside a waiting box the check would be a second core call; the 5 s timer catches up afterwards
+  if(!coreAvailable() || !m_window)
+    return;
+  SumiHost::windowActivated(m_window->isActive());
+  syncFromCore();
+  requestFrame();
+}
+
 int SumiCanvas::penWidthCount() const { return m_ready ? SumiHost::penWidthCount() : 0; }
 int SumiCanvas::penWidthSelected() const { return m_ready ? SumiHost::penWidthSelected() : -1; }
 int SumiCanvas::activeTab() const { return m_ready ? SumiHost::activeTab() : -1; }
@@ -228,7 +313,7 @@ bool SumiCanvas::editorTabBar() const { return !m_ready || SumiHost::editorTabBa
 
 void SumiCanvas::selectPenWidth(int idx)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::selectPenWidth(idx);
   syncFromCore();
@@ -236,7 +321,7 @@ void SumiCanvas::selectPenWidth(int idx)
 
 bool SumiCanvas::trigger(const QString& name)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return false;
   // "Page Setup..." names the dialog it opens: without the dots
   m_lastCommandTitle = title(name);
@@ -299,7 +384,7 @@ QVariantList SumiCanvas::shortcuts() const
 
 void SumiCanvas::switchToTab(int idx)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::switchToTab(idx);
   syncFromCore();
@@ -308,7 +393,7 @@ void SumiCanvas::switchToTab(int idx)
 
 void SumiCanvas::closeTab(int idx)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::closeTab(idx);
   syncFromCore();
@@ -332,7 +417,7 @@ void SumiCanvas::refreshSelection()
 
 void SumiCanvas::setSelectionColor(const QColor& color)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::setSelectionColor(color.rgba());
   refreshSelection();
@@ -341,7 +426,7 @@ void SumiCanvas::setSelectionColor(const QColor& color)
 
 void SumiCanvas::setSelectionDashStyle(int style)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::setSelectionDashStyle(style);
   refreshSelection();
@@ -350,7 +435,7 @@ void SumiCanvas::setSelectionDashStyle(int style)
 
 bool SumiCanvas::moveSelectionToLayer(int layerId)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return false;
   const bool moved = SumiHost::moveSelectionToLayer(layerId);
   refreshSelection();
@@ -378,7 +463,7 @@ QVariantList SumiCanvas::layerList() const
 
 void SumiCanvas::closeSelectionPopup()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::closeSelectionPopup();
   syncFromCore();
@@ -395,7 +480,7 @@ QString SumiCanvas::regionKindTitle(int kind) const
 // each edits the document: the canvas redraws, and syncFromCore reads the new params back
 void SumiCanvas::setRegionKind(int kind)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::setRegionKind(kind);
   syncFromCore();
@@ -409,7 +494,7 @@ qreal SumiCanvas::slideRegionSpacing(qreal sliderPos)
 
 void SumiCanvas::endRegionSlide()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::endRegionSlide();
   syncFromCore();
@@ -418,7 +503,7 @@ void SumiCanvas::endRegionSlide()
 
 void SumiCanvas::toggleRegionOpaque()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::toggleRegionOpaque();
   syncFromCore();
@@ -427,7 +512,7 @@ void SumiCanvas::toggleRegionOpaque()
 
 void SumiCanvas::toggleRegionOutline()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::toggleRegionOutline();
   syncFromCore();
@@ -436,7 +521,7 @@ void SumiCanvas::toggleRegionOutline()
 
 void SumiCanvas::levelRegion()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::levelRegion();
   syncFromCore();
@@ -445,7 +530,7 @@ void SumiCanvas::levelRegion()
 
 void SumiCanvas::deleteRegion()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::deleteRegion();
   syncFromCore();
@@ -454,7 +539,7 @@ void SumiCanvas::deleteRegion()
 
 void SumiCanvas::setTool(int tool)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::setTool(tool);
   syncFromCore();
@@ -463,7 +548,7 @@ void SumiCanvas::setTool(int tool)
 
 void SumiCanvas::setPenColor(const QColor& color)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::setPenColor(color.rgba());
   syncFromCore();
@@ -471,7 +556,7 @@ void SumiCanvas::setPenColor(const QColor& color)
 
 void SumiCanvas::undo()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::undo();
   syncFromCore();
@@ -480,7 +565,7 @@ void SumiCanvas::undo()
 
 void SumiCanvas::redo()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::redo();
   syncFromCore();
@@ -489,7 +574,7 @@ void SumiCanvas::redo()
 
 bool SumiCanvas::openDocument(const QString& path)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return false;
   bool opened = SumiHost::openDocument(path.toUtf8().constData());
   syncFromCore();
@@ -527,7 +612,7 @@ bool SumiCanvas::canvasIsTopmostAt(const QPointF& scenePos) const
 bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
 {
   const QEvent::Type type = event->type();
-  if(watched != m_window || !m_ready
+  if(watched != m_window || !coreAvailable()
       || (type != QEvent::TabletPress && type != QEvent::TabletMove && type != QEvent::TabletRelease))
     return QQuickItem::eventFilter(watched, event);
 
@@ -571,7 +656,7 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
 
 void SumiCanvas::mousePressEvent(QMouseEvent* event)
 {
-  if(!m_ready) {
+  if(!coreAvailable()) {
     event->ignore();
     return;
   }
@@ -585,7 +670,7 @@ void SumiCanvas::mousePressEvent(QMouseEvent* event)
 
 void SumiCanvas::mouseMoveEvent(QMouseEvent* event)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   const QPointF pos = event->position();
   SumiHost::pointer(SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
@@ -595,7 +680,7 @@ void SumiCanvas::mouseMoveEvent(QMouseEvent* event)
 
 void SumiCanvas::mouseReleaseEvent(QMouseEvent* event)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   const QPointF pos = event->position();
   SumiHost::pointer(SumiHost::POINTER_RELEASE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
@@ -609,7 +694,7 @@ void SumiCanvas::mouseReleaseEvent(QMouseEvent* event)
 //  left out until something needs it.
 void SumiCanvas::hoverMoveEvent(QHoverEvent* event)
 {
-  if(!m_ready || SumiHost::pendingTagCount() <= 0) {
+  if(!coreAvailable() || SumiHost::pendingTagCount() <= 0) {
     event->ignore();
     return;
   }
@@ -620,7 +705,7 @@ void SumiCanvas::hoverMoveEvent(QHoverEvent* event)
 
 void SumiCanvas::wheelEvent(QWheelEvent* event)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   const QPointF pos = event->position();
   const QPoint angle = event->angleDelta();
@@ -683,7 +768,7 @@ void SumiCanvas::setConfigInt(const QString& name, int value)
 
 void SumiCanvas::jumpToPage(int pagenum)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::jumpToPage(pagenum);
   syncFromCore();
@@ -795,7 +880,7 @@ QVariant SumiCanvas::prefDefault(const QString& name) const
 
 bool SumiCanvas::setPref(const QString& name, const QString& type, const QVariant& value)
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return false;
   const QByteArray key = name.toUtf8();
   bool written = false;
@@ -1125,7 +1210,7 @@ bool SumiCanvas::tagPage(int pagenum, const QStringList& removeIds, const QStrin
 
 void SumiCanvas::cancelTagPlacement()
 {
-  if(!m_ready)
+  if(!coreAvailable())
     return;
   SumiHost::cancelTagPlacement();
   syncFromCore();

@@ -136,9 +136,31 @@ void levelRegion();
 void deleteRegion();
 
 // --- notices: things the core would have shown in a ugui window the host has no version of yet (a modal
-//  dialog, a message box).  postNotice is the core's side.
+//  ugui dialog, or a message box asked while the host could not show one).  postNotice is the core's side.
 void postNotice(const char* text);
 int takeNotice(char* out, int maxLen);  // 0 when there is none
+
+// --- message boxes (ScribbleApp::messageBox: confirmations and errors), shown by the host.  Every caller
+//  needs its answer before it goes on (maybeSave returns whether to proceed), so the handler returns it:
+//  the index of the button pressed, MESSAGE_DISMISSED (Escape; the caller gets "", which every caller takes
+//  as its safe answer: Cancel, Keep Both, Skip) or MESSAGE_NOT_SHOWN when it cannot ask now (the core then
+//  posts a notice).  type is ScribbleApp::MessageType: 0 Info, 1 Question, 2 Warning, 3 Error.  buttons are
+//  in the core's order: the first is the default (Enter), the last the ugui dialog's cancel button.
+//  A handler that waits runs an event loop inside a core call: while it does, the host must not call into
+//  the core except to render (no input, no pumpEvents, no commands) - see SumiCanvas::askMessageBox.
+enum { MESSAGE_DISMISSED = -1, MESSAGE_NOT_SHOWN = -2 };
+enum MessageType { MESSAGE_INFO = 0, MESSAGE_QUESTION, MESSAGE_WARNING, MESSAGE_ERROR };
+typedef int (*MessageBoxHandler)(void* context, int type, const char* title, const char* message,
+    const char* const* buttons, int buttonCount);
+void setMessageBoxHandler(MessageBoxHandler handler, void* context);
+// the core's side: MESSAGE_NOT_SHOWN with no handler set
+int askMessageBox(int type, const char* title, const char* message, const char* const* buttons, int buttonCount);
+// the questions the core asks once at start-up (library migration, default page size).  The host calls it
+//  once it can show a dialog: init() runs inside the first frame's render, where nothing can wait
+void runStartupPrompts();
+// the window gained or lost focus: as the ugui app on SDL_WINDOWEVENT_FOCUS_GAINED/LOST, an active window
+//  checks for documents changed on disk (ScribbleApp::checkExtModified) at once and every 5 seconds
+void windowActivated(bool active);
 
 // the app's UI theme (Preferences): true for light
 bool lightTheme();

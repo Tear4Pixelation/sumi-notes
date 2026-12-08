@@ -326,6 +326,34 @@ int takeNotice(char* out, int maxLen)
   return copyOut(text.empty() ? std::string(" ") : text, out, maxLen);
 }
 
+static MessageBoxHandler messageBoxHandler = NULL;
+static void* messageBoxContext = NULL;
+
+void setMessageBoxHandler(MessageBoxHandler handler, void* context)
+{
+  messageBoxHandler = handler;
+  messageBoxContext = context;
+}
+
+int askMessageBox(int type, const char* title, const char* message, const char* const* buttons, int buttonCount)
+{
+  if(!messageBoxHandler)
+    return MESSAGE_NOT_SHOWN;
+  return messageBoxHandler(messageBoxContext, type, title, message, buttons, buttonCount);
+}
+
+void runStartupPrompts()
+{
+  if(ScribbleApp* app = ScribbleApp::app)
+    app->hostStartupPrompts();
+}
+
+void windowActivated(bool active)
+{
+  if(ScribbleApp::app && Application::gui && ScribbleApp::win)
+    ScribbleApp::app->hostWindowActivated(active);
+}
+
 // FNV-1a over everything the host reads back
 static void mix(unsigned long long& hash, unsigned long long value)
 {
