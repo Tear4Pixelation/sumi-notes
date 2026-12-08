@@ -485,6 +485,7 @@ Rectangle {
     MenuPopup {
         id: docMenu
         canvas: home.canvas
+        minWidth: Tokens.homeMenuMinWidth
         property var doc: null
         property Item anchorItem: null
         property point anchorPoint
@@ -517,6 +518,7 @@ Rectangle {
     MenuPopup {
         id: tagMenu
         canvas: home.canvas
+        minWidth: Tokens.homeMenuMinWidth
         property string tagId: ""
         readonly property bool pinned: home.pinnedIds.includes(tagId)
         groups: tagId !== "" ? [[

@@ -142,6 +142,7 @@ QtObject {
     // --- menus (Hiki's HikiMenu, M3 Expressive vertical menu) ---
     readonly property int menuMinWidth: 112
     readonly property int menuMaxWidth: 280
+    readonly property int homeMenuMinWidth: 180       // a document's and a tag's menu (user: 112 too narrow, x1.5+)
     readonly property int dropdownMinWidth: 200       // a menu field's menu (user decision 2026-12-08)
     readonly property int menuItemHeight: 48
     readonly property int menuGroupPadding: 4         // all sides (Hiki, user decision 2026-11-14)
