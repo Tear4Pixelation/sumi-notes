@@ -8,6 +8,8 @@
 #include <QXmlStreamReader>
 #include <QFileInfo>
 #include <QEventLoop>
+#include <QDir>
+#include <QStandardPaths>
 #include <cmath>
 #include <vector>
 #include "qthost_api.h"
@@ -95,6 +97,7 @@ void SumiCanvas::renderCanvas()
         screenSize.width(), screenSize.height())) {
       m_ready = true;
       SumiHost::setMessageBoxHandler(&SumiCanvas::messageBoxHandler, this);
+      SumiHost::setFilePickerHandler(&SumiCanvas::filePickerHandler, this);
       m_pumpTimer.start();
       QMetaObject::invokeMethod(this, [this](){ syncFromCore(); emit readyChanged(); }, Qt::QueuedConnection);
       // the start-up questions wait until the screen behind them is up
@@ -131,8 +134,11 @@ void SumiCanvas::shutdownCore()
   m_ready = false;
   // a box asked while the core shuts down cannot be shown any more: noted in the log, answered as dismissed
   SumiHost::setMessageBoxHandler(nullptr, nullptr);
+  SumiHost::setFilePickerHandler(nullptr, nullptr);
   if(m_messageBoxLoop)
     m_messageBoxLoop->exit();
+  if(m_filePickerLoop)
+    m_filePickerLoop->exit();
   SumiHost::shutdown();
 }
 
@@ -189,6 +195,8 @@ void SumiCanvas::syncFromCore()
     const bool cropWanted = SumiHost::cropState(&crop);
     m_cropKind = cropWanted ? crop.kind : 0;
     m_cropRevision = cropWanted ? int(crop.revision) : 0;
+    SumiHost::LinkState link;
+    m_linkRevision = SumiHost::linkState(&link) ? int(link.revision) : 0;
     ++m_revision;
     if(m_listsWanted)
       rebuildLists();
@@ -336,7 +344,7 @@ int SumiCanvas::askMessageBox(int type, const QString& title, const QString& mes
   }
   // a frame is being drawn (the core starts inside the first one), the window is gone, or a box already
   //  waits (nothing should be able to reach the core then): the core shows a notice instead
-  if(m_rendering || m_messageBoxLoop || !m_window || !m_window->isVisible())
+  if(m_rendering || m_messageBoxLoop || m_filePickerLoop || !m_window || !m_window->isVisible())
     return SumiHost::MESSAGE_NOT_SHOWN;
   QEventLoop loop;
   const int id = ++m_messageBoxSerial;
@@ -359,6 +367,106 @@ void SumiCanvas::answerMessageBox(int id, int buttonIndex)
     return;  // a box that only informed, or one whose wait already ended
   m_messageBoxAnswer = buttonIndex >= 0 ? buttonIndex : int(SumiHost::MESSAGE_DISMISSED);
   m_messageBoxLoop->exit();
+}
+
+// FileDialog filters for the core's extension list: one for all of them and "All files" to open; to save, one
+//  per extension in the core's order (the first is the format a name without an extension gets)
+static QStringList fileFilters(bool save, const QString& exts)
+{
+  const QStringList extensions = exts.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+  auto label = [](const QStringList& group) {
+    QStringList globs;
+    for(const QString& ext : group)
+      globs.append(QStringLiteral("*.") + ext);
+    const QString first = group.value(0);
+    const QString kind = first == QLatin1String("svgz") || first == QLatin1String("svg") || first.startsWith(QLatin1String("htm"))
+        ? SumiCanvas::tr("Sumi documents") : first == QLatin1String("pdf") ? SumiCanvas::tr("PDF files")
+        : first == QLatin1String("noteful") ? SumiCanvas::tr("Noteful notebooks")
+        : first == QLatin1String("png") && group.size() == 1 ? SumiCanvas::tr("PNG images")
+        : first == QLatin1String("jpg") || first == QLatin1String("png") ? SumiCanvas::tr("Images")
+        : first.toUpper();
+    return kind + QStringLiteral(" (") + globs.join(QLatin1Char(' ')) + QLatin1Char(')');
+  };
+  QStringList filters;
+  if(extensions.isEmpty())
+    return {SumiCanvas::tr("All files (*)")};
+  if(save) {
+    for(const QString& ext : extensions)
+      filters.append(label({ext}));
+  }
+  else
+    filters = {label(extensions), SumiCanvas::tr("All files (*)")};
+  return filters;
+}
+
+int SumiCanvas::filePickerHandler(void* context, bool save, const char* title, const char* suggestedName,
+    const char* exts, char* pathOut, int maxLen)
+{
+  QString path;
+  const int answer = static_cast<SumiCanvas*>(context)->askFilePath(save, QString::fromUtf8(title),
+      QString::fromUtf8(suggestedName), QString::fromUtf8(exts), &path);
+  const QByteArray utf8 = path.toUtf8();
+  if(answer == SumiHost::FILE_PICKED && (utf8.isEmpty() || utf8.size() >= maxLen))
+    return SumiHost::FILE_CANCELLED;
+  if(answer == SumiHost::FILE_PICKED)
+    memcpy(pathOut, utf8.constData(), utf8.size() + 1);
+  return answer;
+}
+
+// The core's FilePicker is synchronous on desktop (Save As needs the path before it goes on), so a picker
+//  waits in a nested event loop exactly as a message box does (askMessageBox): coreAvailable() is false
+//  meanwhile, and a picker asked inside a frame or while another dialog waits is not shown (the core falls
+//  back to a notice).  The dialog is QML's FileDialog (FilePicker.qml), the platform's or portal's dialog
+//  where Qt has one.
+int SumiCanvas::askFilePath(bool save, const QString& title, const QString& suggestedName, const QString& exts,
+    QString* path)
+{
+  if(m_rendering || m_messageBoxLoop || m_filePickerLoop || !m_window || !m_window->isVisible())
+    return SumiHost::FILE_NOT_SHOWN;
+  QEventLoop loop;
+  const int id = ++m_messageBoxSerial;
+  m_filePickerLoop = &loop;
+  m_filePickerId = id;
+  m_filePickerPath.clear();
+  const QStringList filters = fileFilters(save, exts);
+  const QUrl folderUrl = pickerFolder();
+  QMetaObject::invokeMethod(this, [this, id, save, title, suggestedName, filters, folderUrl](){
+    emit filePickerRequested(id, save, title, suggestedName, filters, folderUrl);
+  }, Qt::QueuedConnection);
+  loop.exec();
+  m_filePickerLoop = nullptr;
+  m_filePickerId = 0;
+  *path = m_filePickerPath;
+  return path->isEmpty() ? SumiHost::FILE_CANCELLED : SumiHost::FILE_PICKED;
+}
+
+QUrl SumiCanvas::pickerFolder() const
+{
+  QString folder = m_filePickerFolder;
+  if(folder.isEmpty() || !QDir(folder).exists())
+    folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+  if(folder.isEmpty() || !QDir(folder).exists())
+    folder = QDir::homePath();
+  return QUrl::fromLocalFile(folder);
+}
+
+void SumiCanvas::answerFilePicker(int id, const QUrl& file)
+{
+  if(!m_filePickerLoop || id != m_filePickerId)
+    return;
+  m_filePickerPath = file.isEmpty() ? QString() : file.isLocalFile() ? file.toLocalFile() : file.toString();
+  if(!m_filePickerPath.isEmpty())
+    m_filePickerFolder = QFileInfo(m_filePickerPath).absolutePath();
+  m_filePickerLoop->exit();
+}
+
+void SumiCanvas::dropFile(const QUrl& file, qreal x, qreal y)
+{
+  if(!coreAvailable() || !file.isLocalFile())
+    return;
+  SumiHost::dropFile(file.toLocalFile().toUtf8().constData(), float(x), float(y));
+  syncFromCore();
+  requestFrame();
 }
 
 void SumiCanvas::runStartup()
@@ -1443,6 +1551,68 @@ bool SumiCanvas::finishCrop(int choice, int shapeKind, const QRectF& rect, const
   float rectValues[4];
   rectToArray(rect, rectValues);
   return afterCore(SumiHost::finishCrop(choice, shapeKind, rectValues, flat.data(), int(points.size()), float(radius)));
+}
+
+QVariantMap SumiCanvas::linkState() const
+{
+  SumiHost::LinkState state;
+  if(!m_ready || !SumiHost::linkState(&state))
+    return {};
+  char url[4096];
+  SumiHost::linkUrl(url, sizeof(url));
+  const QColor color = QColor::fromRgba(state.colorArgb);
+  return {{QStringLiteral("color"), color}, {QStringLiteral("type"), state.type},
+      {QStringLiteral("outlineIndex"), state.outlineIndex}, {QStringLiteral("docIndex"), state.docIndex},
+      {QStringLiteral("page"), state.page}, {QStringLiteral("pageCount"), state.pageCount},
+      {QStringLiteral("url"), QString::fromUtf8(url)}};
+}
+
+QVariantList SumiCanvas::linkOutline() const
+{
+  QVariantList entries;
+  char title[1024];
+  int level = 0, page = 0;
+  for(int i = 0; m_ready && SumiHost::linkOutlineEntry(i, title, sizeof(title), &level, &page) >= 0; ++i)
+    entries.append(QVariantMap{{QStringLiteral("title"), QString::fromUtf8(title)},
+        {QStringLiteral("level"), level}, {QStringLiteral("page"), page}});
+  return entries;
+}
+
+QStringList SumiCanvas::linkDocuments() const
+{
+  QStringList names;
+  char name[1024];
+  for(int i = 0; m_ready && SumiHost::linkDocument(i, name, sizeof(name)) >= 0; ++i)
+    names.append(QString::fromUtf8(name));
+  return names;
+}
+
+int SumiCanvas::linkSelectDocument(int idx)
+{
+  return m_ready ? afterCore(SumiHost::linkSelectDocument(idx)) : -1;
+}
+
+int SumiCanvas::linkAddDocument(const QUrl& file)
+{
+  if(!m_ready || !file.isLocalFile())
+    return -1;
+  return afterCore(SumiHost::linkAddDocument(file.toLocalFile().toUtf8().constData()));
+}
+
+bool SumiCanvas::acceptLink(const QColor& color, int type, int outlineIdx, int docIdx, int page, const QString& url)
+{
+  if(!m_ready)
+    return true;
+  return afterCore(SumiHost::acceptLink(color.rgba(), type, outlineIdx, docIdx, page, url.toUtf8().constData()));
+}
+
+void SumiCanvas::cancelLink()
+{
+  if(!m_ready)
+    return;
+  SumiHost::cancelLink();
+  syncFromCore();
+  requestFrame();
 }
 
 void SumiCanvas::cancelCrop()

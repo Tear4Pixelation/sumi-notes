@@ -35,7 +35,7 @@ its Keep Open / Margin Content controls) and picking a bookmark as a link target
   `FilePicker::openFile`) and a page number of it. Another document is loaded only to count its pages.
 - **URL** - free text.
 
-Reopening the dialog on an existing link parses its href back into a type (`LinkDialog::parseHref()`); a
+Reopening the dialog on an existing link parses its href back into a type (`LinkModel::parseHref()`; `LinkModel` holds the logic shared by the ugui dialog and the Qt host's `LinkDialog.qml`); a
 page anchor on a page that carries an outline entry shows as Outline. **OK with nothing changed keeps the
 original href** - otherwise reopening a link to an old bookmark would silently retarget it to the top of
 its page.

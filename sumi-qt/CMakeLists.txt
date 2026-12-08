@@ -98,6 +98,8 @@ qt_add_qml_module(SumiQt
     qml/TagMenu.qml
     qml/PageTagMenu.qml
     qml/CropDialog.qml
+    qml/LinkDialog.qml
+    qml/CoreFilePicker.qml
     qml/ToolbarSlider.qml
     qml/PagesView.qml
     qml/PageThumbnail.qml

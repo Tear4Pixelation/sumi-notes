@@ -13,4 +13,8 @@ namespace SumiHost {
 void openScreenshotCrop(ScribbleArea* area, const ScribbleArea::ScreenshotCapture& capture);
 void openImageEditCrop(ScribbleArea* area, ScribbleArea::ImageEditRequest&& request);
 
+// Create Link (qt-spike.md "Create Link"), opened where ugui opens LinkDialog: a LinkModel for `doc`, shown by
+//  the QML dialog, whose accept calls LinkModel::apply as LinkDialog's OK does
+void openLinkDialog(ScribbleDoc* doc);
+
 }  // namespace SumiHost

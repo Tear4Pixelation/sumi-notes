@@ -75,6 +75,8 @@ class SumiCanvas : public QQuickItem
   //  cropRevision changes with every new image (image://crop/<revision>), a layer change included
   Q_PROPERTY(int cropKind READ cropKind NOTIFY uiChanged)
   Q_PROPERTY(int cropRevision READ cropRevision NOTIFY uiChanged)
+  // Create Link (LinkDialog.qml, SumiHost::linkState): a new number each time the core opens it, 0 while closed
+  Q_PROPERTY(int linkRevision READ linkRevision NOTIFY uiChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -267,6 +269,27 @@ public:
   Q_INVOKABLE bool finishCrop(int choice, int shapeKind, const QRectF& rect, const QVariantList& points, qreal radius);
   Q_INVOKABLE void cancelCrop();
 
+  // Create Link (docs/agent/links.md; qthost_api.h "Create Link"): what the dialog starts from, {color, type
+  //  (0 Outline, 1 Page, 2 URL), outlineIndex, docIndex, page (0-based), pageCount, url}; the outline
+  //  [{title, level, page}]; the documents a page link can point into (the first is this document, ""); a
+  //  document picked (its page count / its index, -1 if unreadable); and the accept, LinkDialog's OK (false:
+  //  nothing to link to, the dialog stays)
+  int linkRevision() const { return m_linkRevision; }
+  Q_INVOKABLE QVariantMap linkState() const;
+  Q_INVOKABLE QVariantList linkOutline() const;
+  Q_INVOKABLE QStringList linkDocuments() const;
+  Q_INVOKABLE int linkSelectDocument(int idx);
+  Q_INVOKABLE int linkAddDocument(const QUrl& file);
+  Q_INVOKABLE bool acceptLink(const QColor& color, int type, int outlineIdx, int docIdx, int page, const QString& url);
+  Q_INVOKABLE void cancelLink();
+
+  // the core's file pickers (askFilePath): the file chosen in filePickerRequested's dialog, empty if cancelled
+  Q_INVOKABLE void answerFilePicker(int id, const QUrl& file);
+  // where a file dialog opens: the folder of the last pick, else Documents, else home (one that exists)
+  Q_INVOKABLE QUrl pickerFolder() const;
+  // a file dropped on the editor (ScribbleApp::dropFile): a document opens, an image is inserted
+  Q_INVOKABLE void dropFile(const QUrl& file, qreal x, qreal y);
+
 signals:
   void readyChanged();
   void uiChanged();
@@ -285,6 +308,11 @@ signals:
   //  one button does not hold it up); otherwise the core waits for answerMessageBox(id, ...)
   void messageBoxRequested(int id, int type, const QString& title, const QString& message,
       const QStringList& buttons);
+  // a core file picker (FilePicker, SumiHost::askFilePath) to show; the core waits for answerFilePicker(id, ...).
+  //  nameFilters as FileDialog takes them ("PDF (*.pdf)"); suggestedName for a save; folder: where the last
+  //  pick was made, else Documents, else home - always one that exists (a missing one opens the cwd)
+  void filePickerRequested(int id, bool save, const QString& title, const QString& suggestedName,
+      const QStringList& nameFilters, const QUrl& folder);
 
 protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
@@ -305,10 +333,14 @@ private:
   static int messageBoxHandler(void* context, int type, const char* title, const char* message,
       const char* const* buttons, int buttonCount);
   int askMessageBox(int type, const QString& title, const QString& message, const QStringList& buttons);
+  static int filePickerHandler(void* context, bool save, const char* title, const char* suggestedName,
+      const char* exts, char* pathOut, int maxLen);
+  int askFilePath(bool save, const QString& title, const QString& suggestedName, const QString& exts, QString* path);
   void runStartup();
   void onActiveChanged();
-  // false while the core waits for a message box's answer: nothing but rendering may call into it then
-  bool coreAvailable() const { return m_ready && !m_messageBoxLoop; }
+  // false while the core waits for a message box's or file picker's answer: nothing but rendering may call
+  //  into it then
+  bool coreAvailable() const { return m_ready && !m_messageBoxLoop && !m_filePickerLoop; }
   bool canvasIsTopmostAt(const QPointF& scenePos) const;
   void requestFrame();
   void rebuildLists();
@@ -357,4 +389,9 @@ private:
   int m_messageBoxId = 0;      // the box that loop waits for
   int m_messageBoxAnswer = -1;
   int m_messageBoxSerial = 0;
+  int m_linkRevision = 0;
+  QEventLoop* m_filePickerLoop = nullptr;  // the nested loop waiting for a file picker's answer
+  int m_filePickerId = 0;
+  QString m_filePickerPath;
+  QString m_filePickerFolder;  // where the last file was picked
 };

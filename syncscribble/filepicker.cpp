@@ -7,6 +7,9 @@
 #include "ulib/fileutil.h"
 #include "ulib/stringutil.h"
 #include "ugui/svggui.h"
+#if SUMI_QT_HOST
+#include "qthost/qthost_api.h"
+#endif
 
 #if PLATFORM_IOS
 #include "ios/ioshelper.h"
@@ -97,7 +100,24 @@ static std::string globList(const std::vector<std::string>& exts, const char* se
   return globs;
 }
 
-#if PLATFORM_WIN
+#if SUMI_QT_HOST
+
+// The Qt host's own dialog (QtQuick.Dialogs FileDialog: the platform's or the portal's where there is one, Qt's
+//  otherwise), never the portal or zenity from here: those block the Qt event loop, which then stops drawing.
+//  Not shown (asked inside a frame, or while another dialog waits) falls back to fallbackFn, a notice.
+static Status systemPick(bool save, const char* title, const std::string& name, const char* exts, std::string* result)
+{
+  std::vector<char> path(4096);
+  int answer = SumiHost::askFilePath(save, title, name.c_str(), exts ? exts : "", path.data(), int(path.size()));
+  if(answer == SumiHost::FILE_NOT_SHOWN)
+    return UNAVAILABLE;
+  if(answer != SumiHost::FILE_PICKED || !path[0])
+    return CANCELLED;
+  *result = path.data();
+  return PICKED;
+}
+
+#elif PLATFORM_WIN
 
 static Status systemPick(bool save, const char* title, const std::string& name, const char* exts, std::string* result)
 {

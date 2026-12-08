@@ -442,6 +442,53 @@ int cropOutline(int shapeKind, const float* rect, const float* pointsXY, int poi
 bool finishCrop(int choice, int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius);
 void cancelCrop();
 
+// --- Create Link (docs/agent/links.md; qt-spike.md "Create Link"): the selection popup's Create Link opens
+//  the QML dialog where ugui opens LinkDialog.  The core's LinkModel holds what the dialog starts from and
+//  makes the link on accept, as the ugui dialog's OK does (one undo step; an unchanged OK keeps the href).
+enum LinkType { LINK_OUTLINE = 0, LINK_PAGE = 1, LINK_URL = 2 };
+struct LinkState {
+  bool open;              // false while no dialog is wanted
+  unsigned int revision;  // a new number for every opening
+  unsigned int colorArgb;
+  int type;               // LinkType the dialog starts with
+  int outlineIndex;       // the entry it starts with (outline type)
+  int outlineCount;
+  int docIndex;           // the document it starts with: linkDocument; 0 is this document
+  int docCount;
+  int page;               // 0-based, in that document
+  int pageCount;
+};
+bool linkState(LinkState* out);
+// an outline entry: its title (returns its length, -1 past the end), nesting level and page
+int linkOutlineEntry(int idx, char* titleOut, int maxLen, int* levelOut, int* pageOut);
+// a document a page link can point into: 0 is this document (name ""), then the other open tabs and any picked
+//  one; returns the name's length, -1 past the end
+int linkDocument(int idx, char* nameOut, int maxLen);
+// the URL the link starts with (a link that is no page of a readable document)
+int linkUrl(char* out, int maxLen);
+// makes document idx the page link's target; its page count, or -1 if it cannot be read (a message box says so)
+int linkSelectDocument(int idx);
+// lists a picked file as a target document (selected); its index, or -1 if it cannot be read
+int linkAddDocument(const char* path);
+// OK: false if there is nothing to link to (the dialog stays open).  Closes the session when it links.
+bool acceptLink(unsigned int argb, int type, int outlineIdx, int docIdx, int page, const char* url);
+void cancelLink();
+
+// --- file pickers (docs/agent/document-library.md "file picker"): every FilePicker dialog of the core (Save As,
+//  exports, Insert Document / Image, imports) is the host's.  Synchronous like the message boxes - Save As needs
+//  the path before it goes on - so a handler that waits runs an event loop inside a core call, with the same
+//  rules (SumiCanvas::askFilePath).  exts: space separated, no dots ("pdf", "svgz svg html htm"), "" for any.
+enum { FILE_CANCELLED = 0, FILE_PICKED = 1, FILE_NOT_SHOWN = -1 };
+typedef int (*FilePickerHandler)(void* context, bool save, const char* title, const char* suggestedName,
+    const char* exts, char* pathOut, int maxLen);
+void setFilePickerHandler(FilePickerHandler handler, void* context);
+// the core's side (filepicker.cpp): FILE_NOT_SHOWN with no handler set
+int askFilePath(bool save, const char* title, const char* suggestedName, const char* exts, char* pathOut, int maxLen);
+
+// --- a file dropped on the editor (ScribbleApp::dropFile, what the ugui app does with SDL_DROPFILE): a document
+//  opens (in a tab), an image is inserted, an external SVG pasted at (x, y) in canvas px
+void dropFile(const char* path, float x, float y);
+
 void shutdown();
 
 }  // namespace SumiHost

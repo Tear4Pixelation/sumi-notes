@@ -125,7 +125,7 @@ nothing and for `checkExtModified` "Keep Both" every time.
   fills in the host. Now `execWindow()` returns at once in host builds, `execTagDocList()` never makes the
   ugui library (made but never shown it stayed "visible", and the next `openDocument()` called
   `finish()` -> `closeWindow()` through a null `SvgGui`: a crash), `execDocumentList()` returns "" with a
-  notice (Save As of an untitled document needs a Qt picker), and `Main.qml` shows the home screen when the
+  notice (no longer reached by Save As: the core's `FilePicker` asks Qt first, see "File pickers"), and `Main.qml` shows the home screen when the
   tab count drops to 0.
 - Verified in the agent display (scratch library, `--savePrompt=1` so a named document asks): the page size
   question on first start (answer and Escape); closing a modified tab - Cancel keeps the tab and the file,
@@ -757,6 +757,55 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
 - A debug core crashes on purpose on a failed `ASSERT`; ptrace attach is blocked here, so launch under
   gdb inside the display to get a stack.
 
+## Create Link
+
+The selection bar's Create Link is `LinkDialog.qml`, the ugui `LinkDialog`'s behaviour on the crop dialog's
+pattern: `ScribbleApp::createLink()` calls `SumiHost::openLinkDialog(doc)` in host builds, which makes a
+session; its revision goes into `uiStateHash`, the canvas exposes it as `linkRevision`, and the popup opens
+on it. Accept and cancel end the session (`acceptLink` / `cancelLink`); a session whose document stopped
+being the active one is dropped.
+
+- **One model, two frontends.** The logic moved out of the ugui dialog into `LinkModel` (`linkdialog.h`,
+  no widgets): it reads the selection's href, colour, outline and the open tabs, parses an existing href
+  (`#pg-`, `#b-`, `<path>#page=N`, URL), counts another document's pages (`setTargetDoc`, loading it only
+  for that) and `apply()`s. The ugui `LinkDialog` and the host both call `apply`, so an **unchanged OK keeps
+  the old href** in both (checked: a hand-written `#page=3` survived OK; changing the page made `#pg-...`).
+- The dialog: Outline / Page / URL as equal choice buttons (`primary` selected); the outline as joined rows
+  (indent by level, page trailing, the current page's entry in `currentContainer`); Page lists the open
+  documents ("This Document" first) plus "Other Document..." (a `FileDialog`), then a page stepper "of N";
+  URL a text field; colour cells from the pen swatches plus a custom colour. Tokens under `link*`.
+- Verified: an outline link (followed with Pan to its page), a page link, a URL link, another document's page
+  (`../home/Documents/saved-untitled.svgz#page=1`, followed with Pan: it opens in a new tab). A Pan tap on a
+  link right after drawing or selecting may select instead - clear the selection first.
+
+## File pickers and drop
+
+Every core file chooser (Save As, Export PDF/PNG/SVG, Insert Document, Insert Image, import, the link
+dialog's other document) goes through the core's `FilePicker::systemPick`, which in host builds calls
+`SumiHost::askFilePath` -> the canvas's handler -> signal `filePickerRequested` -> `CoreFilePicker.qml`
+(one Qt `FileDialog`) and waits in a nested `QEventLoop`, like `askMessageBox`. `FILE_NOT_SHOWN` (asked
+during rendering, or while another picker or box waits) maps to UNAVAILABLE, the core's old fallback.
+The start folder is the last pick's folder, else Documents, else home (`pickerFolder()`); saving gets one
+name filter per extension and `defaultSuffix` from the chosen filter, so a typed name gets its extension.
+
+- **`popupType: T.Popup.Item` is required** on every `FileDialog` here. Qt's own fallback dialog (no
+  platform theme, as in the agent display) otherwise opens as a separate window, and in cage closing it
+  crashed Xwayland (`pointer_handle_leave` BUG in session.log) and keys stopped reaching the app. As an
+  item inside the window it survives. A native dialog is unaffected. `PagesController` and `HomeScreen`'s
+  own FileDialogs still use the default.
+- Qt's fallback dialog does **not show the suggested name** for a file that does not exist yet (Save As
+  "Untitled", export names); a native dialog does. Setting `selectedFile` after `open()` did not help.
+- New (Ctrl+N) in the host opens an untitled tab (`doNewDocument()`; there is no ugui library to pick from),
+  which is what made Save As of an untitled document testable: it wrote the file and renamed the tab.
+- **Drop**: a `DropArea` in `Main.qml` (`dropUrls`). In the editor it calls `ScribbleApp::dropFile(path,
+  pos)`, the body of the SDL `dropEvent` moved into a function (a NaN position means the SDL mouse
+  position, the old behaviour), so a document opens in a tab and an image or SVG is inserted where it was
+  dropped. On the home screen it imports into the library and opens, as the import FAB does. Checked by
+  calling `dropUrls` from a temporary shortcut (the agent display cannot drag between windows): the photo
+  was inserted at the point. A real XDND drag was not tested.
+- Verified: Save As of an untitled document, Export PDF (4 pages, the links as `/Link` annotations), Export
+  PNG (cancel), Insert Image, the link dialog's other document.
+
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
@@ -770,10 +819,10 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
-  dialog and the message boxes; the document list (Save As of an untitled document), editing a page layout,
-  split view. Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
-  document's page with a file picker, keeping an unchanged link). The canvas background and paper are still
-  the core's.
+  dialog, Create Link, the file pickers and the message boxes; editing a page layout, split view. The canvas
+  background and paper are still the core's.
+- New (Ctrl+N) skips the core's theme question for a new document, so it posts a "not in the Qt UI" notice
+  while the untitled tab opens.
 
 ## Migration path, if Qt is chosen
 

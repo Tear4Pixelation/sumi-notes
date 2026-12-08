@@ -53,41 +53,28 @@ static std::string resolveDocPath(const std::string& from, const std::string& pa
   return file.exists() ? canonicalPath(file) : "";
 }
 
-LinkDialog::LinkDialog(ScribbleDoc* sd) : PopupDialog(createPopupDialogNode()), scribbleDoc(sd)
+// --- LinkModel: the dialog without its widgets
+
+LinkModel::LinkModel(ScribbleDoc* sd) : scribbleDoc(sd)
 {
   ScribbleArea* scribbleArea = scribbleDoc->activeArea;
   StrokeProperties props(Color::INVALID_COLOR, -1);
-  Selection* sel = scribbleArea->currSelection;
-  if(sel)
+  if(Selection* sel = scribbleArea->currSelection)
     props = sel->getStrokeProperties();
   // NULL if not a hyperref
   const char* href = scribbleArea->getHyperRef();
   origHref = href ? href : "";
 
-  Rect pbbox = ScribbleApp::win->winBounds();
-  setWinBounds(Rect::centerwh(pbbox.center(), std::min(pbbox.width(), Dim(500)), std::min(pbbox.height() - 60, Dim(340))));
-
   // linkColor might make sense as per-doc option, but there's no clear way in UI to set global vs. per-doc
   Color linkcolor = Color::fromArgb(ScribbleApp::cfg->Int("linkColor"));
-  penColorPicker = createColorEditBox();
+  color = linkcolor.isValid() ? linkcolor : props.color;
 
-  typeCombo = createComboBox({_("Outline"), _("Page"), _("URL")});
-  typeCombo->onChanged = [this](const char*){ setType(typeCombo->index()); };
-
-  // Outline: the entries of this document, indented by level as in the sidebar
+  // Outline: the entries of this document
   outline = scribbleDoc->outline(true);
-  std::vector<std::string> entries;
-  for(const OutlineEntry& entry : outline)
-    entries.push_back(std::string(2*entry.level, ' ') + entry.title);
-  if(entries.empty())
-    entries.push_back(_("No outline entries"));
-  outlineCombo = createComboBox(entries);
-  outlineCombo->setEnabled(!outline.empty());
 
-  // Page: a document (this one, another open tab, or any file) and a page of it
-  std::vector<std::string> docnames = {_("This Document")};
+  // Page: this document, then the other open tabs
   docChoices = {""};
-  std::string thisdoc = scribbleDoc->fileName()[0] ? canonicalPath(FSPath(scribbleDoc->fileName())) : "";
+  std::string thisdoc = thisDocPath();
   for(const EditorTab& tab : ScribbleApp::app->tabs.tabs) {
     if(tab.path.empty() || !FSPath(tab.path).exists())
       continue;
@@ -95,7 +82,154 @@ LinkDialog::LinkDialog(ScribbleDoc* sd) : PopupDialog(createPopupDialogNode()), 
     if(path == thisdoc || std::find(docChoices.begin(), docChoices.end(), path) != docChoices.end())
       continue;
     docChoices.push_back(path);
-    docnames.push_back(FSPath(path).baseName());
+  }
+
+  // default for a new link: an outline entry if there are any, else a page; then whatever the link says
+  setTargetDoc("", scribbleArea->getCurrPageNum());
+  type = outline.empty() ? TARGET_PAGE : TARGET_OUTLINE;
+  if(!origHref.empty()) {
+    parseHref(origHref.c_str());
+    type = origType;
+  }
+}
+
+std::string LinkModel::thisDocPath() const
+{
+  return scribbleDoc->fileName()[0] ? canonicalPath(FSPath(scribbleDoc->fileName())) : "";
+}
+
+bool LinkModel::setTargetDoc(const std::string& path, int pagenum)
+{
+  std::string thisdoc = thisDocPath();
+  int npages = 0;
+  if(path.empty() || path == thisdoc)
+    npages = scribbleDoc->document->numPages();
+  else {
+    // only the page count is needed: a .svgz loads its pages lazily, so this reads little more than the index
+    Document otherdoc;
+    if(otherdoc.load(new FileStream(path.c_str(), "rb"), true) != Document::LOAD_OK || otherdoc.numPages() <= 0) {
+      ScribbleApp::messageBox(ScribbleApp::Warning, _("Create Link"), _("Unable to open the document."));
+      return false;
+    }
+    npages = otherdoc.numPages();
+  }
+  targetDoc = path == thisdoc ? "" : path;
+  targetPageCount = npages;
+  targetPage = std::min(std::max(0, pagenum), npages - 1);
+  if(std::find(docChoices.begin(), docChoices.end(), targetDoc) == docChoices.end())
+    docChoices.push_back(targetDoc);
+  return true;
+}
+
+void LinkModel::parseHref(const char* href)
+{
+  Document* doc = scribbleDoc->document;
+  std::string link(href);
+  size_t hash = link.find('#');
+  std::string path = hash == std::string::npos ? link : link.substr(0, hash);
+  std::string frag = hash == std::string::npos ? "" : link.substr(hash);
+  origType = TARGET_URL;
+  if(path.empty() && !frag.empty()) {
+    // within this document: a page anchor, a page number or an old bookmark
+    int pagenum = doc->findPageTarget(frag.c_str());
+    if(pagenum < 0) {
+      pagenum = scribbleDoc->activeArea->getCurrPageNum();  // where the search starts
+      if(!doc->findNamedNode(frag.c_str(), &pagenum))
+        pagenum = -1;
+    }
+    if(pagenum >= 0) {
+      origType = TARGET_PAGE;
+      origPage = pagenum;
+      // a page anchor on a page with an outline entry was made by picking that entry
+      if(doc->findPageTarget(frag.c_str()) >= 0) {
+        for(size_t ii = 0; ii < outline.size(); ++ii) {
+          if(outline[ii].pagenum == pagenum) {
+            origType = TARGET_OUTLINE;
+            origOutline = int(ii);
+            outlineIndex = int(ii);
+          }
+        }
+      }
+      setTargetDoc("", pagenum);
+    }
+  }
+  else if(!path.empty()) {
+    std::string docpath = resolveDocPath(scribbleDoc->fileName(), path);
+    if(!docpath.empty()) {
+      int pagenum = 0;
+      if(frag.compare(0, 6, "#page=") == 0)
+        pagenum = std::max(0, atoi(frag.c_str() + 6) - 1);
+      if(setTargetDoc(docpath, pagenum)) {
+        origType = TARGET_PAGE;
+        origPage = targetPage;
+      }
+    }
+  }
+  if(origType == TARGET_URL)
+    url = href;
+  origDoc = targetDoc;
+}
+
+bool LinkModel::apply(Color c, int linktype, int outlineIdx, const std::string& doc, int pagenum, const std::string& href)
+{
+  ScribbleArea* scribbleArea = scribbleDoc->activeArea;
+  StrokeProperties props(c, -1);
+  std::string target = doc == thisDocPath() ? "" : doc;
+  // unchanged: keep the link exactly as it was (it may point somewhere within a page)
+  bool unchanged = !origHref.empty() && linktype == origType && ((linktype == TARGET_OUTLINE
+      && outlineIdx == origOutline) || (linktype == TARGET_PAGE && target == origDoc && pagenum == origPage));
+  if(unchanged)
+    scribbleArea->setSelProperties(&props, origHref.c_str());
+  else if(linktype == TARGET_URL) {
+    if(href.empty())
+      return false;  // nothing to link to; the dialog stays open
+    scribbleArea->setSelProperties(&props, href.c_str());
+  }
+  else if(linktype == TARGET_OUTLINE) {
+    if(outlineIdx < 0 || outlineIdx >= int(outline.size()))
+      return false;
+    scribbleArea->createPageLink(scribbleDoc->document->pages[outline[outlineIdx].pagenum], &props);
+  }
+  else if(target.empty()) {
+    if(pagenum < 0 || pagenum >= scribbleDoc->document->numPages())
+      return false;
+    scribbleArea->createPageLink(scribbleDoc->document->pages[pagenum], &props);
+  }
+  else {
+    // another document is never written to, so its page is named by number
+    std::string link = relativeDocPath(scribbleDoc->fileName(), target) + fstring("#page=%d", pagenum + 1);
+    scribbleArea->setSelProperties(&props, link.c_str());
+  }
+  ScribbleApp::cfg->set("linkColor", c.argb());
+  return true;
+}
+
+// --- LinkDialog: the ugui dialog
+
+LinkDialog::LinkDialog(ScribbleDoc* sd) : PopupDialog(createPopupDialogNode()), model(sd)
+{
+  Rect pbbox = ScribbleApp::win->winBounds();
+  setWinBounds(Rect::centerwh(pbbox.center(), std::min(pbbox.width(), Dim(500)), std::min(pbbox.height() - 60, Dim(340))));
+
+  penColorPicker = createColorEditBox();
+
+  typeCombo = createComboBox({_("Outline"), _("Page"), _("URL")});
+  typeCombo->onChanged = [this](const char*){ setType(typeCombo->index()); };
+
+  // Outline: the entries of this document, indented by level as in the sidebar
+  std::vector<std::string> entries;
+  for(const OutlineEntry& entry : model.outline)
+    entries.push_back(std::string(2*entry.level, ' ') + entry.title);
+  if(entries.empty())
+    entries.push_back(_("No outline entries"));
+  outlineCombo = createComboBox(entries);
+  outlineCombo->setEnabled(!model.outline.empty());
+
+  // Page: a document (this one, another open tab, or any file) and a page of it
+  std::vector<std::string> docnames;
+  for(const std::string& path : model.docChoices) {
+    docChoices.push_back(path);
+    docnames.push_back(path.empty() ? std::string(_("This Document")) : FSPath(path).baseName());
   }
   docChoices.push_back(OTHER_DOC);
   docnames.push_back(_("Other Document..."));
@@ -139,17 +273,13 @@ LinkDialog::LinkDialog(ScribbleDoc* sd) : PopupDialog(createPopupDialogNode()), 
   dialogBody->addWidget(createStretch());
 
   // color picker must be added to document before setting color
-  penColorPicker->setColor(linkcolor.isValid() ? linkcolor : props.color);
-
-  // default for a new link: an outline entry if there are any, else a page; then whatever the link says
-  setTargetDoc("", scribbleArea->getCurrPageNum());
-  int type = outline.empty() ? TARGET_PAGE : TARGET_OUTLINE;
-  if(!origHref.empty()) {
-    parseHref(origHref.c_str());
-    type = origType;
-  }
-  typeCombo->setIndex(type);
-  setType(type);
+  penColorPicker->setColor(model.color);
+  if(!model.outline.empty())
+    outlineCombo->setIndex(model.outlineIndex);
+  hrefEdit->setText(model.url.c_str());
+  showTargetDoc();
+  typeCombo->setIndex(model.type);
+  setType(model.type);
 
   setTitle(_("Create Link"));
   acceptBtn = addButton(_("OK"), [this](){ accept(); });
@@ -158,127 +288,38 @@ LinkDialog::LinkDialog(ScribbleDoc* sd) : PopupDialog(createPopupDialogNode()), 
 
 void LinkDialog::setType(int type)
 {
-  outlineRow->setVisible(type == TARGET_OUTLINE);
-  docRow->setVisible(type == TARGET_PAGE);
-  pageRow->setVisible(type == TARGET_PAGE);
-  urlRow->setVisible(type == TARGET_URL);
+  outlineRow->setVisible(type == LinkModel::TARGET_OUTLINE);
+  docRow->setVisible(type == LinkModel::TARGET_PAGE);
+  pageRow->setVisible(type == LinkModel::TARGET_PAGE);
+  urlRow->setVisible(type == LinkModel::TARGET_URL);
 }
 
 bool LinkDialog::setTargetDoc(const std::string& path, int pagenum)
 {
-  std::string thisdoc = scribbleDoc->fileName()[0] ? canonicalPath(FSPath(scribbleDoc->fileName())) : "";
-  int npages = 0;
-  if(path.empty() || path == thisdoc)
-    npages = scribbleDoc->document->numPages();
-  else {
-    // only the page count is needed: a .svgz loads its pages lazily, so this reads little more than the index
-    Document otherdoc;
-    if(otherdoc.load(new FileStream(path.c_str(), "rb"), true) != Document::LOAD_OK || otherdoc.numPages() <= 0) {
-      ScribbleApp::messageBox(ScribbleApp::Warning, _("Create Link"), _("Unable to open the document."));
-      return false;
-    }
-    npages = otherdoc.numPages();
-  }
-  targetDoc = path == thisdoc ? "" : path;
-  targetPageCount = npages;
-  // ComboBox can only append, so a picked document is listed after "Other Document..."
-  auto it = std::find(docChoices.begin(), docChoices.end(), targetDoc);
-  if(it == docChoices.end()) {
-    docCombo->addItems({FSPath(targetDoc).baseName()});
-    it = docChoices.insert(docChoices.end(), targetDoc);
-  }
-  docComboIndex = int(it - docChoices.begin());
-  docCombo->setIndex(docComboIndex);
-  pageSpin->setLimits(1, npages);
-  pageSpin->setValue(std::min(std::max(0, pagenum), npages - 1) + 1);
-  pageCountLabel->setText(fstring(_("of %d"), npages).c_str());
+  if(!model.setTargetDoc(path, pagenum))
+    return false;
+  showTargetDoc();
   return true;
 }
 
-void LinkDialog::parseHref(const char* href)
+void LinkDialog::showTargetDoc()
 {
-  Document* doc = scribbleDoc->document;
-  std::string link(href);
-  size_t hash = link.find('#');
-  std::string path = hash == std::string::npos ? link : link.substr(0, hash);
-  std::string frag = hash == std::string::npos ? "" : link.substr(hash);
-  origType = TARGET_URL;
-  if(path.empty() && !frag.empty()) {
-    // within this document: a page anchor, a page number or an old bookmark
-    int pagenum = doc->findPageTarget(frag.c_str());
-    if(pagenum < 0) {
-      pagenum = scribbleDoc->activeArea->getCurrPageNum();  // where the search starts
-      if(!doc->findNamedNode(frag.c_str(), &pagenum))
-        pagenum = -1;
-    }
-    if(pagenum >= 0) {
-      origType = TARGET_PAGE;
-      origPage = pagenum;
-      // a page anchor on a page with an outline entry was made by picking that entry
-      if(doc->findPageTarget(frag.c_str()) >= 0) {
-        for(size_t ii = 0; ii < outline.size(); ++ii) {
-          if(outline[ii].pagenum == pagenum) {
-            origType = TARGET_OUTLINE;
-            origOutline = int(ii);
-            outlineCombo->setIndex(int(ii));
-          }
-        }
-      }
-      setTargetDoc("", pagenum);
-    }
+  // ComboBox can only append, so a picked document is listed after "Other Document..."
+  auto it = std::find(docChoices.begin(), docChoices.end(), model.targetDoc);
+  if(it == docChoices.end()) {
+    docCombo->addItems({FSPath(model.targetDoc).baseName()});
+    it = docChoices.insert(docChoices.end(), model.targetDoc);
   }
-  else if(!path.empty()) {
-    std::string docpath = resolveDocPath(scribbleDoc->fileName(), path);
-    if(!docpath.empty()) {
-      int pagenum = 0;
-      if(frag.compare(0, 6, "#page=") == 0)
-        pagenum = std::max(0, atoi(frag.c_str() + 6) - 1);
-      if(setTargetDoc(docpath, pagenum)) {
-        origType = TARGET_PAGE;
-        origDoc = targetDoc;
-        origPage = int(pageSpin->value()) - 1;
-      }
-    }
-  }
-  if(origType == TARGET_URL)
-    hrefEdit->setText(href);
-  origDoc = targetDoc;
+  docComboIndex = int(it - docChoices.begin());
+  docCombo->setIndex(docComboIndex);
+  pageSpin->setLimits(1, model.targetPageCount);
+  pageSpin->setValue(model.targetPage + 1);
+  pageCountLabel->setText(fstring(_("of %d"), model.targetPageCount).c_str());
 }
 
 void LinkDialog::accept()
 {
-  ScribbleArea* scribbleArea = scribbleDoc->activeArea;
-  Color c = penColorPicker->color();
-  StrokeProperties props(c, -1);
-  ScribbleApp::cfg->set("linkColor", c.argb());
-
-  int type = typeCombo->index();
-  int pagenum = int(pageSpin->value()) - 1;
-  // unchanged: keep the link exactly as it was (it may point somewhere within a page)
-  bool unchanged = !origHref.empty() && type == origType && ((type == TARGET_OUTLINE
-      && outlineCombo->index() == origOutline) || (type == TARGET_PAGE && targetDoc == origDoc && pagenum == origPage));
-  if(unchanged)
-    scribbleArea->setSelProperties(&props, origHref.c_str());
-  else if(type == TARGET_URL) {
-    if(hrefEdit->text().empty())
-      return;  // nothing to link to; the dialog stays open
-    scribbleArea->setSelProperties(&props, hrefEdit->text().c_str());
-  }
-  else if(type == TARGET_OUTLINE) {
-    int idx = outlineCombo->index();
-    if(idx < 0 || idx >= int(outline.size()))
-      return;
-    scribbleArea->createPageLink(scribbleDoc->document->pages[outline[idx].pagenum], &props);
-  }
-  else if(targetDoc.empty()) {
-    if(pagenum < 0 || pagenum >= scribbleDoc->document->numPages())
-      return;
-    scribbleArea->createPageLink(scribbleDoc->document->pages[pagenum], &props);
-  }
-  else {
-    // another document is never written to, so its page is named by number
-    std::string link = relativeDocPath(scribbleDoc->fileName(), targetDoc) + fstring("#page=%d", pagenum + 1);
-    scribbleArea->setSelProperties(&props, link.c_str());
-  }
-  finish(ACCEPTED);
+  if(model.apply(penColorPicker->color(), typeCombo->index(), outlineCombo->index(), model.targetDoc,
+      int(pageSpin->value()) - 1, hrefEdit->text()))
+    finish(ACCEPTED);
 }

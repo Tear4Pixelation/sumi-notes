@@ -16,7 +16,7 @@ class ScribbleDoc
   friend class ScribbleTest;
 #endif
   friend class UndoHistory; // for syncing; hopefully only temporary
-  friend class LinkDialog;
+  friend struct LinkModel;
   friend class ScribbleArea;
 public:
   ScribbleDoc(ScribbleApp* parent, ScribbleConfig* _cfg, ScribbleMode* _mode);

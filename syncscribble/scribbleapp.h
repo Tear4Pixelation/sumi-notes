@@ -54,6 +54,7 @@ class ScribbleApp : public Application
 {
 public:
   void dropEvent(SDL_Event* event);
+  void dropFile(const char* path, Point pos);
   bool keyPressEvent(SDL_Event* event);
   int sdlEventFilter(SDL_Event* event);
   bool sdlEventHandler(SDL_Event* event);

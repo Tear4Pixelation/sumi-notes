@@ -21,6 +21,7 @@
 #include "newdocdialog.h"
 #include "tagdoclist.h"
 #include "screenshot.h"
+#include "linkdialog.h"
 #include "qthost_core.h"
 #include "usvg/svgparser.h"
 #include "usvg/svgpainter.h"
@@ -63,6 +64,10 @@ struct CropSession {
   unsigned int revision = 0;
 };
 static CropSession cropSession;
+
+// Create Link while the QML dialog is open (openLinkDialog): the ugui LinkDialog's model
+static std::unique_ptr<LinkModel> linkSession;
+static unsigned int linkRevision = 0;
 
 bool init(int argc, char** argv, void* (*glGetProcAddress)(const char*), float devicePixelRatio,
     int screenWidth, int screenHeight)
@@ -416,6 +421,29 @@ int askMessageBox(int type, const char* title, const char* message, const char* 
   return messageBoxHandler(messageBoxContext, type, title, message, buttons, buttonCount);
 }
 
+static FilePickerHandler filePickerHandler = NULL;
+static void* filePickerContext = NULL;
+
+void setFilePickerHandler(FilePickerHandler handler, void* context)
+{
+  filePickerHandler = handler;
+  filePickerContext = context;
+}
+
+int askFilePath(bool save, const char* title, const char* suggestedName, const char* exts, char* pathOut, int maxLen)
+{
+  if(!filePickerHandler)
+    return FILE_NOT_SHOWN;
+  return filePickerHandler(filePickerContext, save, title ? title : "", suggestedName ? suggestedName : "",
+      exts ? exts : "", pathOut, maxLen);
+}
+
+void dropFile(const char* path, float x, float y)
+{
+  if(ScribbleApp::app && path && path[0])
+    ScribbleApp::app->dropFile(path, Point(x, y));
+}
+
 void runStartupPrompts()
 {
   if(ScribbleApp* app = ScribbleApp::app)
@@ -482,6 +510,7 @@ unsigned long long uiStateHash()
   mix(hash, notices.size());
   mix(hash, editorTabBar());
   mix(hash, cropSession.kind | (cropSession.revision << 2));
+  mix(hash, linkSession ? linkRevision : 0);
   // what the sidebar lists: outline(false) loads nothing (Sidebar::docState), the layer table serialized
   if(ScribbleDoc* doc = activeDoc()) {
     for(const OutlineEntry& entry : doc->outline(false)) {
@@ -1818,8 +1847,112 @@ void cancelCrop()
   endCropSession();
 }
 
+// --- Create Link
+
+void openLinkDialog(ScribbleDoc* doc)
+{
+  linkSession.reset(new LinkModel(doc));
+  ++linkRevision;
+}
+
+// the dialog's document is still the one being edited: a tab switch or close ends what it was opened on
+static LinkModel* liveLinkSession()
+{
+  if(linkSession && linkSession->scribbleDoc != activeDoc())
+    linkSession.reset();
+  return linkSession.get();
+}
+
+bool linkState(LinkState* out)
+{
+  LinkModel* model = liveLinkSession();
+  if(!model)
+    return false;
+  out->open = true;
+  out->revision = linkRevision;
+  out->colorArgb = model->color.isValid() ? model->color.argb() : Color::BLUE;
+  out->type = model->type;
+  out->outlineIndex = model->outlineIndex;
+  out->outlineCount = int(model->outline.size());
+  const std::vector<std::string>& docs = model->docChoices;
+  out->docIndex = int(std::find(docs.begin(), docs.end(), model->targetDoc) - docs.begin());
+  out->docCount = int(docs.size());
+  out->page = model->targetPage;
+  out->pageCount = model->targetPageCount;
+  return true;
+}
+
+int linkOutlineEntry(int idx, char* titleOut, int maxLen, int* levelOut, int* pageOut)
+{
+  LinkModel* model = liveLinkSession();
+  if(!model || idx < 0 || idx >= int(model->outline.size()))
+    return -1;
+  const OutlineEntry& entry = model->outline[idx];
+  if(levelOut)
+    *levelOut = entry.level;
+  if(pageOut)
+    *pageOut = entry.pagenum;
+  return copyOut(entry.title, titleOut, maxLen);
+}
+
+int linkDocument(int idx, char* nameOut, int maxLen)
+{
+  LinkModel* model = liveLinkSession();
+  if(!model || idx < 0 || idx >= int(model->docChoices.size()))
+    return -1;
+  const std::string& path = model->docChoices[idx];
+  return copyOut(path.empty() ? std::string() : FSPath(path).baseName(), nameOut, maxLen);
+}
+
+int linkUrl(char* out, int maxLen)
+{
+  LinkModel* model = liveLinkSession();
+  return model ? copyOut(model->url, out, maxLen) : 0;
+}
+
+int linkSelectDocument(int idx)
+{
+  LinkModel* model = liveLinkSession();
+  if(!model || idx < 0 || idx >= int(model->docChoices.size()))
+    return -1;
+  return model->setTargetDoc(model->docChoices[idx]) ? model->targetPageCount : -1;
+}
+
+int linkAddDocument(const char* path)
+{
+  LinkModel* model = liveLinkSession();
+  if(!model || !path || !path[0] || !FSPath(path).exists())
+    return -1;
+  if(!model->setTargetDoc(canonicalPath(FSPath(path))))
+    return -1;
+  const std::vector<std::string>& docs = model->docChoices;
+  return int(std::find(docs.begin(), docs.end(), model->targetDoc) - docs.begin());
+}
+
+bool acceptLink(unsigned int argb, int type, int outlineIdx, int docIdx, int page, const char* url)
+{
+  LinkModel* model = liveLinkSession();
+  if(!model)
+    return true;  // nothing left to link: the dialog closes
+  if(!activeArea() || !activeArea()->hasSelection()) {
+    linkSession.reset();
+    return true;
+  }
+  std::string doc = docIdx >= 0 && docIdx < int(model->docChoices.size()) ? model->docChoices[docIdx] : std::string();
+  if(!model->apply(Color::fromArgb(argb), type, outlineIdx, doc, page, url ? url : ""))
+    return false;
+  linkSession.reset();
+  return true;
+}
+
+void cancelLink()
+{
+  linkSession.reset();
+}
+
 void shutdown()
 {
+  linkSession.reset();
   Application::hostShutdown();
 }
 

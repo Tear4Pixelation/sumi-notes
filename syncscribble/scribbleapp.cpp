@@ -4,6 +4,7 @@
 #include "scribbleapp.h"
 #if SUMI_QT_HOST
 #include "qthost/qthost_api.h"
+#include "qthost/qthost_core.h"
 #endif
 #include "application.h"
 #include "basics.h"
@@ -1266,8 +1267,18 @@ void ScribbleApp::dropEvent(SDL_Event* event)
       messageBox(Error, _("Save As"), _("Error saving document. Please try a different folder."));
   }
 #else
-  FSPath fileinfo(event->drop.file);
+  std::string path = event->drop.file;
   SDL_free(event->drop.file);
+  dropFile(path.c_str(), Point(NaN, NaN));
+#endif
+}
+
+#if !PLATFORM_IOS
+// a file dropped on the window (SDL_DROPFILE; the Qt host's DropArea): a document opens, an image is inserted,
+//  an SVG that is no Sumi document is pasted at `pos` (window px; NaN = where the mouse is)
+void ScribbleApp::dropFile(const char* path, Point pos)
+{
+  FSPath fileinfo(path);
   std::string basename = fileinfo.baseName();
   std::string ext = fileinfo.extension();
   if(!fileinfo.exists())
@@ -1285,12 +1296,15 @@ void ScribbleApp::dropEvent(SDL_Event* event)
       Clipboard* clip = svgdoc ? importExternalDoc(svgdoc) : NULL;
       if(clip) {
         // can we get drop event on Android?  if so, how to handle this?
-        int x, y, x0, y0;
-        SDL_GetGlobalMouseState(&x, &y);
-        SDL_GetWindowPosition(win->sdlWindow, &x0, &y0);
+        if(pos.isNaN()) {
+          int x, y, x0, y0;
+          SDL_GetGlobalMouseState(&x, &y);
+          SDL_GetWindowPosition(win->sdlWindow, &x0, &y0);
+          pos = Point(x - x0, y - y0)*gui->inputScale;
+        }
         // offset.isNan() selects PasteCenter instead of PasteOrigin
         clip->content->addClass("external");
-        activeArea()->clipboardDropped(clip, Point(x - x0, y - y0)*gui->inputScale, Point(NaN, NaN));
+        activeArea()->clipboardDropped(clip, pos, Point(NaN, NaN));
         delete clip;
         return;
       }
@@ -1304,8 +1318,8 @@ void ScribbleApp::dropEvent(SDL_Event* event)
   // default: try to load as document
   if(maybeSave())
     openDocument(fileinfo.c_str());
-#endif
 }
+#endif
 
 void ScribbleApp::appSuspending()
 {
@@ -2443,6 +2457,12 @@ void ScribbleApp::onLoadFile(const std::string& filename, bool addrecent)
 void ScribbleApp::newDocument()
 {
   if(maybeSave()) {
+#if SUMI_QT_HOST
+    // the host has no ugui library to create the file (execTagDocList is skipped): New is an untitled tab,
+    //  named by Save As (the Qt file picker); the home screen's New Notebook is the library's way
+    doNewDocument();
+    return;
+#endif
     // DocumentList creates a new blank HTML file, which we then open
     if(!openOrCreateDoc())
       doNewDocument();
@@ -3827,6 +3847,11 @@ void ScribbleApp::exportPagesPNG(const std::vector<int>& pages)
 
 void ScribbleApp::createLink()
 {
+#if SUMI_QT_HOST
+  // the QML dialog (qt-spike.md "Create Link") over the same LinkModel; it opens itself from the ui state
+  SumiHost::openLinkDialog(activeDoc());
+  return;
+#endif
   //LinkDialog dialog(activeDoc());
   //execDialog(&dialog);  // blocking
   asyncDialog(new LinkDialog(activeDoc()));
