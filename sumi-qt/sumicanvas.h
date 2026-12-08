@@ -225,6 +225,16 @@ public:
   Q_INVOKABLE bool deleteDocument(const QString& path);
   Q_INVOKABLE QString addTag(const QString& name, const QString& parentId);
   Q_INVOKABLE bool renameTag(const QString& id, const QString& name);
+  // select mode and the tag menu (HomeScreen.qml; TagDocList's select bar, tag Delete, Change Cover).  The
+  //  batch calls rescan once: [{path, tags}] each written as setDocumentTags; deleteDocuments returns the
+  //  names it could not delete.  A cover color with alpha 0 is no cover.
+  Q_INVOKABLE int setDocumentsTags(const QVariantList& entries);
+  Q_INVOKABLE QStringList deleteDocuments(const QStringList& paths);
+  Q_INVOKABLE bool setDocumentCover(const QString& path, const QColor& cover);
+  Q_INVOKABLE int docsWithTagCount(const QString& id, bool subtree);
+  Q_INVOKABLE bool deleteTag(const QString& id, bool deleteChildren, bool retagDocs);
+  Q_INVOKABLE bool undoTagDelete();
+  Q_INVOKABLE QString tagUndoLabel() const;  // "" when no tag delete can be undone
   // paper layouts (docs/agent/qt-spike.md "Paper previews"): the Add Page chooser's entries as
   //  {category, label, layout, description, customIdx}, `layout` the core's layout string; view 0 the recent
   //  row, 1 the full grid.  Previews come from image://paper/ (PaperProvider), with paperRevision() in the URL.

@@ -441,6 +441,20 @@ QtObject {
     readonly property real cardAspect: 1.41421356     // height / width: A-series paper, cover.h PREVIEW_ASPECT
     readonly property int coverBandWidth: 14          // a cover's band along the spine
     readonly property int cardGlyphSize: 40           // the glyph on a document without a preview
+    // home screen select mode (docs/agent/ui-floating-bar.md, "Selection marks on cards"): ring 3, badge 24
+    //  8 in from the preview's top and end, 16 check; colors as the Pages view's marks
+    readonly property int cardRingWidth: 3
+    readonly property int cardBadgeSize: 24
+    readonly property int cardBadgeInset: 8
+    readonly property int cardBadgeIconSize: 16
+    readonly property real cardBadgeBorder: 1.5
+    readonly property color cardSelectedRing: selectedContainer
+    readonly property color cardBadgeChecked: selectedContainer
+    readonly property color iconOnCardBadge: iconOnSelected
+    readonly property color cardBadgeUnchecked: pageBadgeUnchecked  // over any page or cover
+    readonly property color cardBadgeOutline: pageBadgeOutline
+    readonly property int homeSelectLabelWidth: 140   // the select bar's count, fixed so the buttons never slide
+    readonly property int homeGroupLabelHeight: 32    // "Matches all / some selected tags" over each group
 
     // --- paper chooser (docs/agent/qt-spike.md "Add Page chooser"): the ugui tiles' geometry
     //  (addpagemenu.cpp TILE_W less padding, TILE_PREVIEW_H), so the 1:1 half shows as much ruling ---

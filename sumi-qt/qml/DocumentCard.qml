@@ -14,6 +14,11 @@ Item {
     property double modified: 0
     property var cover: undefined          // a cover's color, or undefined: the first page shows
     property var coverBand: undefined
+    // select mode (docs/agent/ui-floating-bar.md, "Selection marks on cards"): every card shows a badge it can
+    //  be picked by, a picked one a ring and a checked badge; a click toggles it (the owner's clicked()) and
+    //  there is no menu
+    property bool selectMode: false
+    property bool checked: false
     signal clicked()
     signal menuRequested(real x, real y)
 
@@ -86,10 +91,31 @@ Item {
             opacity: mouse.pressed ? Tokens.pressedStateOpacity : hover.hovered ? Tokens.hoverStateOpacity : 0
         }
 
+        // select mode: the badge every card shows, checked on a picked one
+        Rectangle {
+            visible: card.selectMode
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: Tokens.cardBadgeInset
+            width: Tokens.cardBadgeSize
+            height: width
+            radius: width / 2
+            color: card.checked ? Tokens.cardBadgeChecked : Tokens.cardBadgeUnchecked
+            border.width: card.checked ? 0 : Tokens.cardBadgeBorder
+            border.color: Tokens.cardBadgeOutline
+            Icon {
+                visible: card.checked
+                anchors.centerIn: parent
+                name: "ic_menu_accept"
+                size: Tokens.cardBadgeIconSize
+                color: Tokens.iconOnCardBadge
+            }
+        }
+
         // the menu button, revealed on hover
         Item {
             id: menuButton
-            visible: hover.hovered
+            visible: hover.hovered && !card.selectMode
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Tokens.cardTextGap
@@ -115,17 +141,30 @@ Item {
         }
     }
 
+    // picked in select mode: a ring just outside the preview
+    Rectangle {
+        visible: card.selectMode && card.checked
+        x: preview.x - Tokens.cardRingWidth
+        y: preview.y - Tokens.cardRingWidth
+        width: preview.width + 2 * Tokens.cardRingWidth
+        height: preview.height + 2 * Tokens.cardRingWidth
+        radius: Tokens.cardCorner + Tokens.cardRingWidth
+        color: "transparent"
+        border.width: Tokens.cardRingWidth
+        border.color: Tokens.cardSelectedRing
+    }
+
     MouseArea {
         id: mouse
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: event => {
-            if (event.button === Qt.RightButton)
+            if (event.button === Qt.RightButton && !card.selectMode)
                 card.menuRequested(event.x, event.y)
-            else
+            else if (event.button === Qt.LeftButton)
                 card.clicked()
         }
-        onPressAndHold: event => card.menuRequested(event.x, event.y)
+        onPressAndHold: event => { if (!card.selectMode) card.menuRequested(event.x, event.y) }
     }
     // above the card's own area, so the button takes its presses
     MouseArea {
