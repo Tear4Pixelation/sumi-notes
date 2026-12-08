@@ -25,22 +25,10 @@ Item {
 
     implicitHeight: column.implicitHeight + 2 * Tokens.menuGroupPadding
 
-    Rectangle {
+    MenuSurface {
         anchors.fill: parent
-        color: Tokens.toolbarContainer
-        topLeftRadius: group.first ? Tokens.menuOuterCorner : Tokens.menuInnerCorner
-        topRightRadius: topLeftRadius
-        bottomLeftRadius: group.last ? Tokens.menuOuterCorner : Tokens.menuInnerCorner
-        bottomRightRadius: bottomLeftRadius
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            shadowColor: Tokens.shadow
-            shadowHorizontalOffset: 0
-            shadowVerticalOffset: Tokens.menuShadowOffsetY
-            shadowBlur: 1.0
-            blurMax: Tokens.menuShadowBlur
-        }
+        first: group.first
+        last: group.last
     }
 
     Column {

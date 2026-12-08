@@ -99,37 +99,4 @@ T.Popup {
             }
         }
     }
-
-    // M3 text button
-    component DialogButton: Item {
-        id: button
-        property string text: ""
-        signal clicked()
-        width: label.implicitWidth + 2 * Tokens.textButtonPaddingH
-        height: Tokens.textButtonHeight
-        opacity: enabled ? 1 : Tokens.disabledContentOpacity
-
-        Rectangle {
-            anchors.fill: parent
-            radius: height / 2
-            color: Tokens.dialogAction
-            opacity: mouse.pressed ? Tokens.pressedStateOpacity : mouse.containsMouse ? Tokens.hoverStateOpacity : 0
-        }
-        Text {
-            id: label
-            anchors.centerIn: parent
-            text: button.text
-            color: Tokens.dialogAction
-            font.family: Tokens.fontFamily
-            font.pixelSize: Tokens.labelLargeSize
-            font.weight: Tokens.labelLargeWeight
-        }
-        MouseArea {
-            id: mouse
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: button.enabled
-            onClicked: button.clicked()
-        }
-    }
 }

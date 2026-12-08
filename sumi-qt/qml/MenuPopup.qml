@@ -18,6 +18,16 @@ T.Popup {
     // narrowest the menu gets: M3's 112, more for a drop-down (a settings menu field), which looks lost
     //  when it is much narrower than the field it opens from
     property int minWidth: Tokens.menuMinWidth
+    // something other than items as the menu's first group, on a group surface of its own and as wide as it
+    //  needs (the menu's width cap does not apply to it): the Add Page menu's paper chooser.  Its item is
+    //  `leadingItem`; a reload() it has runs each time the menu opens.  groupsHidden hides the item groups
+    //  while the content wants the room (the chooser's full grid).
+    property Component leadingContent: null
+    property Item leadingItem: null
+    property bool groupsHidden: false
+    // room below the menu's top for the leading content, inside the window's margin
+    readonly property real leadingMaxHeight: parent ? parent.height - y - Tokens.menuOffset
+        - 2 * Tokens.menuGroupPadding : 0
 
     property var openSubmenuEntry: null
     // which item's submenu is open, by key: an entry reaches a delegate as a copy (a Repeater's modelData),
@@ -48,7 +58,11 @@ T.Popup {
     //  a menu is up
     property var shownGroups: []
     property var shownSubmenuGroups: []
-    onAboutToShow: shownGroups = visibleGroups(groups)
+    onAboutToShow: {
+        shownGroups = visibleGroups(groups)
+        if (leadingItem && leadingItem.reload)
+            leadingItem.reload()
+    }
     function visibleGroups(source) {
         const shown = []
         for (const group of source || []) {
@@ -111,7 +125,8 @@ T.Popup {
             id: mainColumn
             popup: menu
             x: menu.submenuOnLeft && menu.openSubmenuEntry ? subColumn.width + Tokens.menuGroupGap : 0
-            groups: menu.shownGroups
+            groups: menu.groupsHidden ? [] : menu.shownGroups
+            leading: menu.leadingContent
         }
 
         MenuColumn {
@@ -131,12 +146,40 @@ T.Popup {
         required property MenuPopup popup
         property var groups: []
         property bool inSubmenu: false
+        property Component leading: null
         spacing: Tokens.menuGroupGap
         width: {
             let widest = column.popup.minWidth
-            for (let i = 0; i < children.length; ++i)
-                widest = Math.max(widest, children[i].contentWidth || 0)
-            return Math.min(Tokens.menuMaxWidth, widest)
+            let uncappedWidest = 0
+            for (let i = 0; i < children.length; ++i) {
+                if (children[i].uncapped)
+                    uncappedWidest = Math.max(uncappedWidest, children[i].contentWidth || 0)
+                else
+                    widest = Math.max(widest, children[i].contentWidth || 0)
+            }
+            return Math.max(uncappedWidest, Math.min(Tokens.menuMaxWidth, widest))
+        }
+
+        // the leading content's surface: first of the menu, last too while no group shows
+        Item {
+            id: leadingSurface
+            visible: column.leading !== null
+            readonly property bool uncapped: true
+            readonly property real contentWidth: column.leading !== null
+                ? leadingLoader.implicitWidth + 2 * Tokens.menuGroupPadding : 0
+            width: column.width
+            height: column.leading !== null ? leadingLoader.implicitHeight + 2 * Tokens.menuGroupPadding : 0
+            MenuSurface {
+                anchors.fill: parent
+                last: column.groups.length === 0
+            }
+            Loader {
+                id: leadingLoader
+                x: Tokens.menuGroupPadding
+                y: Tokens.menuGroupPadding
+                sourceComponent: column.leading
+                onLoaded: column.popup.leadingItem = item
+            }
         }
 
         Repeater {
@@ -149,7 +192,7 @@ T.Popup {
                 canvas: column.popup.canvas
                 menu: column.popup
                 inSubmenu: column.inSubmenu
-                first: index === 0
+                first: index === 0 && column.leading === null
                 last: index === column.groups.length - 1
             }
         }

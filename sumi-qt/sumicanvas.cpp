@@ -880,3 +880,81 @@ bool SumiCanvas::renameTag(const QString& id, const QString& name)
   emit libraryChanged();
   return renamed;
 }
+
+// --- paper layouts
+
+QVariantList SumiCanvas::pageLayouts(int view) const
+{
+  QVariantList entries;
+  if(!m_ready)
+    return entries;
+  QByteArray buffer(64 * 1024, '\0');
+  const int length = SumiHost::pageLayoutList(view, buffer.data(), buffer.size());
+  const QStringList lines = QString::fromUtf8(buffer.constData(), length).split('\n', Qt::SkipEmptyParts);
+  for(const QString& line : lines) {
+    const QStringList fields = line.split('\t');
+    if(fields.size() < 5)
+      continue;
+    entries.append(QVariantMap{{"category", fields[0]}, {"label", fields[1]}, {"layout", fields[2]},
+        {"description", fields[3]}, {"customIdx", fields[4].toInt()}});
+  }
+  return entries;
+}
+
+QString SumiCanvas::paperRevision() const
+{
+  return m_ready ? QString::number(SumiHost::paperPreviewRevision(), 16) : QString();
+}
+
+bool SumiCanvas::addPageWithLayout(const QString& layout)
+{
+  return afterCore(SumiHost::addPageWithLayout(layout.toUtf8().constData()));
+}
+
+bool SumiCanvas::layoutMarginLine() const
+{
+  return m_ready && SumiHost::layoutMarginLine();
+}
+
+void SumiCanvas::setLayoutMarginLine(bool on)
+{
+  if(m_ready)
+    SumiHost::setLayoutMarginLine(on);
+}
+
+// --- Create Notebook
+
+QVariantMap SumiCanvas::newNotebookDefaults() const
+{
+  QVariantMap defaults;
+  if(!m_ready)
+    return defaults;
+  char text[1024];
+  SumiHost::newNotebookName(text, sizeof(text));
+  defaults["name"] = QString::fromUtf8(text);
+  defaults["coverOn"] = SumiHost::newNotebookCoverOn();
+  defaults["coverSeed"] = argbColor(SumiHost::newNotebookCoverSeed());
+  SumiHost::newNotebookLayout(text, sizeof(text));
+  defaults["layout"] = QString::fromUtf8(text);
+  QVariantList covers;
+  for(int i = 0; i < SumiHost::coverPresetCount(); ++i) {
+    const unsigned int seed = SumiHost::coverPreset(i);
+    covers.append(QVariantMap{{"seed", argbColor(seed)}, {"band", argbColor(SumiHost::coverBand(seed))}});
+  }
+  defaults["covers"] = covers;
+  return defaults;
+}
+
+QColor SumiCanvas::coverBand(const QColor& seed) const
+{
+  return m_ready ? argbColor(SumiHost::coverBand(seed.rgba())) : seed;
+}
+
+bool SumiCanvas::createNotebook(const QString& name, const QStringList& tagIds, bool coverOn,
+    const QColor& coverSeed, const QString& layout)
+{
+  const bool created = afterCore(SumiHost::createNotebook(name.toUtf8().constData(),
+      tagIds.join(',').toUtf8().constData(), coverOn, coverSeed.rgba(), layout.toUtf8().constData()));
+  emit libraryChanged();
+  return created;
+}
