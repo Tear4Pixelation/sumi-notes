@@ -10,8 +10,8 @@ Item {
     property bool selected: false
     property bool highlighted: false
     property string tooltip: ""
-    property color contentColor: selected ? MaterialColors.onSecondaryContainer : Tokens.iconOnTopBar
-    property color containerColor: MaterialColors.secondaryContainer
+    property color contentColor: selected ? Tokens.textOnCurrent : Tokens.iconOnTopBar
+    property color containerColor: Tokens.currentContainer
     signal clicked()
     signal pressed()
 

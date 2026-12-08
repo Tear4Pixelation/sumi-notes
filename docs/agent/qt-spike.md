@@ -102,8 +102,10 @@ role names). Inputs: seed (Sumi's accent `#2EA3CF` until the seed is decided), d
 to the core's uiTheme), variant (TonalSpot), contrast (0). `Tokens.qml` holds every size and maps each
 component color onto a role, Hiki's way: vibrant = `tertiaryContainer` bar with `tertiary` selected,
 standard (default since 2026-12-08, user: the toolbars a plain surface like the tab row) =
-`surfaceContainerHighest`, the tabs' color, with `primary` selected (user: the active item stays primary). The active tab keeps
-`tertiaryContainer` in both, or it would vanish into the row. The toolbars sit `toolbarTopMargin` 8 below
+`surfaceContainerHighest`, the tabs' color, with `primary` selected (user: the active item stays primary). One accent family (user 2026-12-08, purple tab beside a blue tool
+read as two schemes): `primary` for the active tool, `currentContainer` = `primaryContainer` for where you
+are (active tab, home while home shows, the current sidebar row and settings category), `secondaryContainer`
+only for neutral tonal parts, tertiary only for search hits. The toolbars sit `toolbarTopMargin` 8 below
 the top bar. No hex value in QML.
 
 - The library builds as the `materialcolor` static target: cam, contrast, dislike, dynamiccolor,

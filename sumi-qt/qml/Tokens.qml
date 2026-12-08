@@ -16,6 +16,11 @@ QtObject {
     // --- color roles: toolbar and its menus share one style (Hiki, user decision 2026-11-14) ---
     readonly property color toolbarContainer: vibrant ? MaterialColors.tertiaryContainer : MaterialColors.surfaceContainerHighest
     readonly property color iconOnToolbar: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface  // content and state layer
+    // one accent family (user 2026-12-08): primary for the active tool; primaryContainer for "where you are"
+    //  (active tab, home while home shows, the current sidebar row and settings category); secondaryContainer
+    //  only for neutral tonal parts (tag chips, unselected choices, slider tracks); tertiary only for search hits
+    readonly property color currentContainer: MaterialColors.primaryContainer
+    readonly property color textOnCurrent: MaterialColors.onPrimaryContainer
     readonly property color selectedContainer: vibrant ? MaterialColors.tertiary : MaterialColors.primary  // the active item (user 2026-12-08)
     readonly property color iconOnSelected: vibrant ? MaterialColors.onTertiary : MaterialColors.onPrimary
     readonly property color swatchOutline: MaterialColors.outlineVariant
@@ -33,17 +38,16 @@ QtObject {
     // tabs are joined surfaces like the toolbars: the open ones quiet, the active one in the toolbar's color
     readonly property color tabContainer: MaterialColors.surfaceContainerHighest
     readonly property color tabText: MaterialColors.onSurfaceVariant
-    //  (standard style: the toolbar is the tab row's color, so the active tab keeps the tertiary container)
-    readonly property color activeTabContainer: MaterialColors.tertiaryContainer
-    readonly property color textOnActiveTab: MaterialColors.onTertiaryContainer
+    readonly property color activeTabContainer: currentContainer
+    readonly property color textOnActiveTab: textOnCurrent
     // sidebar (Hiki's sidebar, hiki/docs/ui-sidebar.md).  Pinned it is Hiki's frame: the window surface
     //  around the sidebar and the bar, the canvas a rounded pane; floating, an elevated panel over the canvas.
     readonly property color windowFrame: MaterialColors.surfaceContainer
     readonly property color floatingSidebar: MaterialColors.surfaceContainer
     readonly property color rowText: MaterialColors.onSurface
     readonly property color rowSubtle: MaterialColors.onSurfaceVariant      // page numbers, trailing icons
-    readonly property color rowSelected: MaterialColors.secondaryContainer  // the current entry or layer
-    readonly property color textOnRowSelected: MaterialColors.onSecondaryContainer
+    readonly property color rowSelected: currentContainer  // the current entry or layer
+    readonly property color textOnRowSelected: textOnCurrent
     readonly property color sectionHeaderText: MaterialColors.onSurfaceVariant
     // dialogs (M3 basic dialog)
     readonly property color dialogContainer: MaterialColors.surfaceContainerHigh
@@ -60,8 +64,8 @@ QtObject {
     readonly property color settingsText: MaterialColors.onSurface
     readonly property color settingsSubtle: MaterialColors.onSurfaceVariant      // supporting text, headers
     readonly property color settingsCategory: MaterialColors.surfaceBright        // a category item at rest
-    readonly property color settingsCategorySelected: MaterialColors.secondaryContainer
-    readonly property color textOnSettingsCategorySelected: MaterialColors.onSecondaryContainer
+    readonly property color settingsCategorySelected: currentContainer
+    readonly property color textOnSettingsCategorySelected: textOnCurrent
     readonly property color settingsSearchField: MaterialColors.surfaceContainerHighest
     readonly property color settingsPane: MaterialColors.dark ? MaterialColors.surfaceContainerHigh : MaterialColors.surfaceContainerLowest
     readonly property color settingsItem: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainerLow
