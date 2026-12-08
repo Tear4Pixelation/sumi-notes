@@ -164,8 +164,14 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
 Floating, it closes on a press anywhere over the canvas, except on the sidebar button: that press used to
 close it and then reach the button, whose click opened it again. Menus from the floating toolbars open
 under the toolbar (`EditorMenus.toggleBelowToolbar`, `Tokens.toolbarMenuGap`), not under the button, which
-sits inside the toolbar's padding and left the menu touching the toolbar's edge. On the home screen the
+sits inside the toolbar's padding and left the menu touching the toolbar's edge. The gap is `segmentGap`,
+like the quick settings row under the tools (user: segmented spacing, not 8 px). On the home screen the
 top bar's View button is hidden and the tab strip runs to the overflow button.
+
+The tool's quick settings are shown by default; tapping the tool in hand hides them, and that choice is
+kept in the Qt-only config key `quickSettingsShown`. A toolbar button's press spring (`pressWidening` 6,
+`pressedCorner` 16, `pressSpring`/`pressDamping`, `minSpringMs` 80) is smaller and faster than the shared
+`spatialSpring`, which the sidebar, tabs and switches still use (user: the press was too big and slow).
 
 Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline and layer table (user decisions
 2026-12-08: Hiki pane + floating; Outline and Layers first, Pages later).

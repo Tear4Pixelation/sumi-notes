@@ -120,9 +120,9 @@ QtObject {
     // --- toolbar buttons: no container, a round fill when selected ---
     readonly property int buttonSize: 40
     readonly property int iconSize: 20
-    readonly property int pressWidening: 12        // a pressed button springs this much wider
-    readonly property int pressedCorner: 14        // ... its corners from round (20) to 14
-    readonly property int minSpringMs: 120         // a quick tap still shows the spring
+    readonly property int pressWidening: 6         // a pressed button springs this much wider (user: smaller, faster)
+    readonly property int pressedCorner: 16        // ... its corners from round (20) to 16
+    readonly property int minSpringMs: 80          // a quick tap still shows the spring
     readonly property int swatchSize: 24           // a color dot in its 40 button
     readonly property var presetLineWidths: [2, 4, 7]  // the thickness presets, thin to thick, as bars
     readonly property int dashCount: 2                // a dashed bar's dashes
@@ -161,7 +161,7 @@ QtObject {
     readonly property int menuItemInnerCorner: 4
     readonly property int menuItemActiveCorner: 12    // hovered, pressed, selected
     readonly property int menuOffset: 4               // from the button that opened it
-    readonly property int toolbarMenuGap: sidebarFloatingGap  // a floating toolbar's menu below the toolbar
+    readonly property int toolbarMenuGap: segmentGap  // a toolbar's menu below it, joined like a segment (user 2026-12-08)
     readonly property int menuShadowOffsetY: 2        // elevation level 2
     readonly property int menuShadowBlur: 6
 
@@ -358,5 +358,7 @@ QtObject {
     // --- motion (M3 Expressive fast spatial spring; effects as short tweens) ---
     readonly property real spatialSpring: 5.0      // SpringAnimation.spring
     readonly property real spatialDamping: 0.32    // below critical: the slight overshoot of the expressive scheme
+    readonly property real pressSpring: 9.0        // a toolbar button's press: stiffer than spatialSpring
+    readonly property real pressDamping: 0.45
     readonly property int effectsDuration: 150     // color, opacity
 }

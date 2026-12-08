@@ -12,7 +12,7 @@ Item {
     id: toolbar
     required property SumiCanvas canvas
 
-    property bool quickSettingsOpen: false
+    property bool quickSettingsOpen: true   // shown by default, hidden by choice (user 2026-12-08)
 
     readonly property var tools: [
         { action: "actionPan", icon: "ic_menu_pan", mode: "" },
@@ -38,7 +38,13 @@ Item {
     Connections {
         target: toolbar.canvas
         function onUiChanged() { toolbar.mode = toolbar.readMode() }
+        // the choice to hide them is kept (Qt-only config key quickSettingsShown)
+        function onReadyChanged() {
+            if (toolbar.canvas.ready)
+                toolbar.quickSettingsOpen = toolbar.canvas.configInt("quickSettingsShown", 1) !== 0
+        }
     }
+    onQuickSettingsOpenChanged: if (canvas.ready) canvas.setConfigInt("quickSettingsShown", quickSettingsOpen ? 1 : 0)
     readonly property bool quickSettingsShown: quickSettingsOpen && mode !== ""
 
     implicitWidth: column.width

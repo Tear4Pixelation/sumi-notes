@@ -20,9 +20,9 @@ Item {
 
     property bool springing: false
     property real widening: springing ? Tokens.pressWidening : 0
-    Behavior on widening { SpringAnimation { spring: Tokens.spatialSpring; damping: Tokens.spatialDamping } }
+    Behavior on widening { SpringAnimation { spring: Tokens.pressSpring; damping: Tokens.pressDamping } }
     property real corner: springing ? Tokens.pressedCorner : Tokens.buttonSize / 2
-    Behavior on corner { SpringAnimation { spring: Tokens.spatialSpring; damping: Tokens.spatialDamping } }
+    Behavior on corner { SpringAnimation { spring: Tokens.pressSpring; damping: Tokens.pressDamping } }
 
     // the spring overshoots below zero on its way back; a button never gets narrower than its slot
     implicitWidth: Tokens.buttonSize + Math.max(0, widening)
