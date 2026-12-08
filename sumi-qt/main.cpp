@@ -3,9 +3,48 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSurfaceFormat>
+#ifdef Q_OS_UNIX
+#include <QSocketNotifier>
+#include <csignal>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 #include "iconprovider.h"
 #include "thumbnailprovider.h"
 #include "sumicanvas.h"
+
+#ifdef Q_OS_UNIX
+// SIGTERM and SIGINT quit like closing the window, so the core saves (SumiCanvas::shutdownCore).  A signal
+//  handler may only write to a pipe; the notifier on the other end quits from the event loop.  The core
+//  asks SDL for no signal handlers of its own (Application::hostInit), or SDL turned these into an
+//  SDL_QUIT event nobody reads and the app ignored them
+static int quitSignalPipe[2] = {-1, -1};
+
+static void onQuitSignal(int)
+{
+  const char byte = 1;
+  [[maybe_unused]] ssize_t written = ::write(quitSignalPipe[0], &byte, 1);
+}
+
+static void quitOnSignals(QGuiApplication& app)
+{
+  if(::socketpair(AF_UNIX, SOCK_STREAM, 0, quitSignalPipe) != 0)
+    return;
+  QSocketNotifier* notifier = new QSocketNotifier(quitSignalPipe[1], QSocketNotifier::Read, &app);
+  QObject::connect(notifier, &QSocketNotifier::activated, &app, [notifier](){
+    notifier->setEnabled(false);
+    char byte;
+    [[maybe_unused]] ssize_t bytesRead = ::read(quitSignalPipe[1], &byte, 1);
+    QCoreApplication::quit();
+  });
+  struct sigaction action = {};
+  action.sa_handler = onQuitSignal;
+  sigemptyset(&action.sa_mask);
+  action.sa_flags = SA_RESTART;
+  sigaction(SIGTERM, &action, nullptr);
+  sigaction(SIGINT, &action, nullptr);
+}
+#endif
 
 int main(int argc, char* argv[])
 {
@@ -22,6 +61,9 @@ int main(int argc, char* argv[])
 
   QGuiApplication app(argc, argv);
   app.setApplicationName("Sumi");
+#ifdef Q_OS_UNIX
+  quitOnSignals(app);
+#endif
   SumiCanvas::setCommandLine(argc, argv);
   // the UI font, from the source tree like the icons (Tokens.fontFamily)
   QFontDatabase::addApplicationFont(QStringLiteral(SUMI_FONT_DIR "/Satoshi-Medium.otf"));

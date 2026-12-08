@@ -291,8 +291,9 @@ documents.
   loaded first, the old thumbnail carried over, saved, the cache entry updated. A document open in a tab
   is changed there and saved instead, so the tab and the file agree.
 - Pins and the default tag go through `setConfigValue`. Like every config change, they reach disk only
-  when the core saves its config at a clean exit, and the agent display kills the app. A pin made in one
-  test run is therefore gone in the next.
+  when the core saves its config at a clean exit. SIGTERM/SIGINT are a clean exit (main.cpp turns them
+  into `quit()`, and the core asks SDL for no signal handlers, whose SDL_QUIT the host never read - the
+  app used to ignore SIGTERM). A SIGKILL still loses them.
 - Left out: page cards (tagged pages), deleting and moving tags, drag to tag, covers chosen from the
   menu, multi-select, folders other than the library root.
 

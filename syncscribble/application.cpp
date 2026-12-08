@@ -899,6 +899,9 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   hostScreenWidth = screenWidth;
   hostScreenHeight = screenHeight;
   unet_init();
+  // the host handles SIGTERM/SIGINT (sumi-qt main.cpp); SDL's handlers would turn them into an SDL_QUIT
+  //  event the host never reads, so the app ignored them
+  SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
   SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER);
   const char* sdlBasePath = SDL_GetBasePath();
   appDir = sdlBasePath ? sdlBasePath : "";
