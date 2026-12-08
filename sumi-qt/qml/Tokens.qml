@@ -1,26 +1,26 @@
 pragma Singleton
 import QtQuick
+import Sumi
 
-// The Qt UI's design tokens.  Every color is a ugui/theme.cpp variable, named beside it, so the Qt UI and
-//  the ugui UI share one palette while both exist; the property name is the Material 3 role it plays here.
-//  No color is invented in QML: a role with no theme.cpp variable gets one added there first.
-//  M3's "on-" roles are named icon*, since a QML property called on<Name> is read as a signal handler.
+// The Qt UI's design tokens.  Colors are Material 3 roles only, generated from a seed by MaterialColors
+//  (material-color-utilities, 2021 color spec); a component token here names the role it takes, never a
+//  hex value.  Moving to the 2025 spec changes the generated values, not these names.
 // Shapes, sizes and motion are Hiki's floating toolbar (Hiki: hiki/docs/ui-formatting-bar.md,
-//  editor/FormattingBar.kt): M3 Expressive floating toolbars, 48 high instead of 64, joined like a split
-//  button where they meet.
+//  editor/FormattingBar.kt): M3 Expressive floating toolbars, 48 high instead of 64, joined like
+//  segmented buttons where they meet.
 QtObject {
-    // uiTheme 2 in the core; the dark theme (uiTheme 1) is the default
-    property bool light: false
+    // Hiki's two color styles for toolbars and menus: vibrant (default) and standard
+    property bool vibrant: true
 
-    // --- color roles (theme.cpp: svg.window / svg.window.light) ---
-    readonly property color toolbarContainer: light ? "#FFFFFF" : "#2A2A2A"   // --floating-bg
-    readonly property color iconOnToolbar: light ? "#303030" : "#CDCDCD"      // --icon (content and state layer)
-    readonly property color selectedContainer: "#2EA3CF"                       // --checked (accent)
-    readonly property color iconOnSelected: "#FFFFFF"                          // --on-checked
-    readonly property color swatchOutline: light ? "#CCCCCC" : "#444444"       // --floating-outline
-    readonly property color canvas: light ? "#BBBBBB" : "#333333"              // --canvas
-    // elevation: the selection popup's floating shadow (.menu.sel-popup: 0 3px 8px rgba(0,0,0,0.45))
-    readonly property color shadow: Qt.rgba(0, 0, 0, 0.45)
+    // --- color roles: toolbar and its menus share one style (Hiki, user decision 2026-11-14) ---
+    readonly property color toolbarContainer: vibrant ? MaterialColors.tertiaryContainer : MaterialColors.surfaceContainerLow
+    readonly property color iconOnToolbar: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface  // content and state layer
+    readonly property color selectedContainer: vibrant ? MaterialColors.tertiary : MaterialColors.tertiaryContainer
+    readonly property color iconOnSelected: vibrant ? MaterialColors.onTertiary : MaterialColors.onTertiaryContainer
+    readonly property color swatchOutline: MaterialColors.outlineVariant
+    readonly property color canvas: MaterialColors.surfaceDim  // behind the pages, where the core does not draw
+    // elevation level 3 (Hiki: shadow 6 dp): the shadow role, at the selection popup's softness
+    readonly property color shadow: Qt.alpha(MaterialColors.shadow, 0.45)
     readonly property int shadowOffsetY: 3
     readonly property int shadowBlur: 8
 

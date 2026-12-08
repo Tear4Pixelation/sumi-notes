@@ -88,11 +88,24 @@ The look is **Hiki's formatting bar** (user decision; Hiki repo `hiki/docs/ui-fo
 - **Buttons** (`BarButton.qml`): 40, no container, round fill in the selected colors when selected, flat
   state layer (8 % hover, 10 % press); a press springs 12 wider (corners 20 -> 14), held at least 120 ms.
 
-`Tokens.qml` holds every size, and every color is an existing `ugui/theme.cpp` variable (named beside it):
-container `--floating-bg`, content `--icon`, selected `--checked`/`--on-checked`, shadow the selection
-popup's. Hiki's own colors (tertiary roles, vibrant/standard) have no Sumi equivalent yet. M3 "on-X" roles
-are named `iconX`: QML reads a property called `on<Name>` as a signal handler and refuses to load. Icons
-are the app's own SVGs from `scribbleres/icons`, recoloured by `iconprovider.cpp`
+**Colors are Material 3 roles from the start** (user decision 2026-12-08): `MaterialColors`
+(`materialcolors.h/.cpp`, a C++ QML singleton) generates every role of a `DynamicScheme` with Google's
+material-color-utilities (submodule `material-color-utilities/`, C++ port, **2021 color spec** - the C++
+port has no 2025 spec; that port is the separate low-priority roadmap item, and it changes values, not
+role names). Inputs: seed (Sumi's accent `#2EA3CF` until the seed is decided), dark (true; not yet tied
+to the core's uiTheme), variant (TonalSpot), contrast (0). `Tokens.qml` holds every size and maps each
+component color onto a role, Hiki's way: vibrant (default) = `tertiaryContainer` bar with `tertiary`
+selected, standard = `surfaceContainerLow` with `tertiaryContainer` selected. No hex value in QML.
+
+- The library builds as the `materialcolor` static target: cam, contrast, dislike, dynamiccolor,
+  palettes, scheme, temperature, plus `quantize/lab.cc` (LabFromInt). `utils.cc` needs **abseil** for
+  `HexFromArgb` (system abseil now; mobile builds need it or a shim). `temperature_cache.h` lacks
+  `#include <optional>` upstream, so the target force-includes it instead of patching the submodule.
+- The "on" roles keep their Material names on the C++ side: QML **reads** a C++ property called `onX`
+  fine; only a property **declared** in QML with that name is taken for a signal handler (and fails to
+  load), which is why QML-side tokens are named `iconX`.
+
+Icons are the app's own SVGs from `scribbleres/icons`, recoloured by `iconprovider.cpp`
 (`image://icon/<name>?<rrggbb>`).
 
 ## Traps found

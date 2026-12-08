@@ -18,10 +18,30 @@ set(SUMI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(SUMI_CORE_LIB "${SUMI_ROOT}/syncscribble/QtHostDebug/libsumicore.a" CACHE FILEPATH
     "The core library (make QT_HOST=1 corelib)")
 
+# Material color roles: Google's material-color-utilities (submodule), C++ port - the scheme code and what
+#  it needs (temperature, and the quantizer's lab.cc for LabFromInt).  Its includes are "cpp/...", so the
+#  include root is the submodule.  utils.cc needs abseil for one function (HexFromArgb): system abseil for
+#  now, a portability item for mobile builds.
+find_package(absl REQUIRED)
+set(MCU_DIR "${SUMI_ROOT}/material-color-utilities")
+file(GLOB MCU_SOURCES
+  "${MCU_DIR}/cpp/cam/*.cc" "${MCU_DIR}/cpp/contrast/*.cc" "${MCU_DIR}/cpp/dislike/*.cc"
+  "${MCU_DIR}/cpp/dynamiccolor/*.cc" "${MCU_DIR}/cpp/palettes/*.cc" "${MCU_DIR}/cpp/scheme/*.cc"
+  "${MCU_DIR}/cpp/temperature/*.cc" "${MCU_DIR}/cpp/quantize/lab.cc"
+  "${MCU_DIR}/cpp/utils/*.cc")
+list(FILTER MCU_SOURCES EXCLUDE REGEX "_test\\.cc$")
+add_library(materialcolor STATIC ${MCU_SOURCES})
+target_include_directories(materialcolor PUBLIC "${MCU_DIR}")
+target_link_libraries(materialcolor PUBLIC absl::strings)
+# temperature_cache.h uses std::optional without including <optional> (upstream; it compiles there by
+#  luck of include order), so it is force-included rather than patching the submodule
+target_compile_options(materialcolor PRIVATE -include optional)
+
 qt_add_executable(SumiQt
   main.cpp
   sumicanvas.h sumicanvas.cpp
   iconprovider.h iconprovider.cpp
+  materialcolors.h materialcolors.cpp
 )
 
 set_source_files_properties(qml/Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -43,6 +63,7 @@ target_compile_definitions(SumiQt PRIVATE SUMI_ICON_DIR="${SUMI_ROOT}/scribblere
 
 target_link_libraries(SumiQt PRIVATE
   Qt6::Gui Qt6::Quick Qt6::Svg
+  materialcolor
   "${SUMI_CORE_LIB}"
   ${SDL2_LIBRARIES}
   X11 Xi dl pthread

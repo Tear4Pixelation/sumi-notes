@@ -47,6 +47,7 @@ The main application lives in `syncscribble/`. Everything else is a git submodul
 - `pugixml`, `stb`, `miniz` - vendored XML, image, and compression libraries
 - `SDL` - platform layer (uses branches `write-linux`/`write-mac`/`write-win`, not upstream master - see per-platform build steps below)
 - `mupdf` - PDF reader used for PDF import; compiled inline rather than linked (see `syncscribble/mupdf.mk`)
+- `material-color-utilities` - Google's Material color library (upstream, not a fork); only the Qt frontend (`sumi-qt/`) uses it, for Material 3 color roles (C++ port, 2021 spec)
 
 Because everything is included via `../` relative paths in the Makefile, always run builds from `syncscribble/`, and clone with `git clone --recurse-submodules`.
 
@@ -151,7 +152,7 @@ relevant file before changing that area.
 - [profiling.md](docs/agent/profiling.md) - `PROFILE=1 BUILDDIR=Profile` build, `perf record` on the agent display's app, flame graph; sanitizer runs and suppressions are in [tests.md](docs/agent/tests.md#sanitizers-and-valgrind)
 - [undo-persistence.md](docs/agent/undo-persistence.md) - last N undo/redo steps saved beside `saved/` (never in the document), keyed by path + file fingerprint, `persist()` writes held not live state, ownership contiguity, base for the crash journal
 - [ios-build.md](docs/agent/ios-build.md) - manual iOS workflow, ad hoc signing secrets set up from Linux, installing on the iPad
-- [qt-spike.md](docs/agent/qt-spike.md) - Qt Quick frontend spike (`sumi-qt/`): core built as `libsumicore.a` (`make QT_HOST=1 corelib`), drawn into Qt's GL frame, plain-type `qthost_api.h` boundary, M3E toolbar in QML, skipped modal dialogs, run with `QT_QPA_PLATFORM=xcb` in the agent display
+- [qt-spike.md](docs/agent/qt-spike.md) - Qt Quick frontend spike (`sumi-qt/`): core built as `libsumicore.a` (`make QT_HOST=1 corelib`), drawn into Qt's GL frame, plain-type `qthost_api.h` boundary, M3E toolbar in QML with Material color roles (`MaterialColors`), skipped modal dialogs, run with `QT_QPA_PLATFORM=xcb` in the agent display
 
 Other design documents at the repo root: `SHAPES_SPEC.md`, `COLORS_SPEC.md`, `COLORS_HANDOFF.md`,
 `LAYERS_INVESTIGATION.md`, `SIDEBAR_SPEC.md`, `JAGGED_STROKES.md`.
