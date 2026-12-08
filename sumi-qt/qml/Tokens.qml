@@ -274,8 +274,8 @@ QtObject {
     readonly property color splitHandle: MaterialColors.outline
     readonly property color splitHandlePressed: MaterialColors.onSurface
     readonly property color splitActiveMarker: currentContainer      // where you are
-    readonly property color splitChip: chipContainer
-    readonly property color textOnSplitChip: textOnChip
+    readonly property color splitChip: MaterialColors.surfaceContainerHighest
+    readonly property color textOnSplitChip: MaterialColors.onSurfaceVariant
     readonly property color splitChipActive: currentContainer
     readonly property color textOnSplitChipActive: textOnCurrent
     readonly property color splitDropPreview: currentContainer

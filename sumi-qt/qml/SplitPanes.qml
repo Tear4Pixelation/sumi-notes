@@ -14,6 +14,9 @@ Item {
     required property SumiCanvas canvas
     // the canvas pane's own corners (rounded while the sidebar is pinned); the split's outer corners follow
     property real outerCorner: 0
+    // a floating control drawn over the panes (the navigation bar), in the panes' coordinates; a name chip
+    //  that would sit under it moves up above it
+    property rect avoidRect: Qt.rect(0, 0, 0, 0)
     // the fresh second pane's "Open Document": the host shows the library, which opens into the active pane
     signal openDocumentRequested()
 
@@ -207,7 +210,11 @@ Item {
             readonly property rect place: panes.paneRect(index)
             readonly property color contentColor: active ? Tokens.textOnSplitChipActive : Tokens.textOnSplitChip
             x: place.x + Tokens.toolbarMargin
-            y: place.y + place.height - height - Tokens.toolbarMargin
+            readonly property real restingY: place.y + place.height - height - Tokens.toolbarMargin
+            readonly property bool underAvoid: panes.avoidRect.width > 0
+                && x < panes.avoidRect.x + panes.avoidRect.width && x + width > panes.avoidRect.x
+                && restingY < panes.avoidRect.y + panes.avoidRect.height && restingY + height > panes.avoidRect.y
+            y: underAvoid ? panes.avoidRect.y - height - Tokens.sidebarFloatingGap : restingY
             height: Tokens.splitChipHeight
             width: Math.min(Tokens.splitChipMaxWidth, place.width - 2 * Tokens.toolbarMargin,
                 Tokens.splitChipPaddingH + chipLabel.implicitWidth + Tokens.topBarSpacing + Tokens.splitChipCloseSize

@@ -136,6 +136,8 @@ Window {
             anchors.fill: parent
             canvas: canvas
             outerCorner: window.framed ? Tokens.paneCorner : 0
+            avoidRect: navigationBar.visible
+                ? Qt.rect(navigationBar.x, navigationBar.y, navigationBar.width, navigationBar.height) : Qt.rect(0, 0, 0, 0)
             onOpenDocumentRequested: window.homeShown = true
         }
     }
