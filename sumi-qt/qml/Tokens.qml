@@ -129,6 +129,11 @@ QtObject {
 
     // --- typography (M3 type scale) ---
     readonly property string fontFamily: "Satoshi"    // the ugui UI font, until the Qt UI picks its own
+    readonly property string titleFontFamily: "Satoshi Variable"  // headline titles: page, dialog, Settings
+    // heavier than the Medium body text (user asked for about 550; Satoshi's 550 is hardly distinguishable
+    //  from 500, 600 is the first step that reads as bolder).  Set as font.variableAxes only: font.weight on
+    //  this family snaps to a named instance (550 -> Bold)
+    readonly property int titleWeight: 600
     readonly property int labelLargeSize: 14           // menu items, tabs, snackbar action
     readonly property int labelLargeWeight: Font.Medium
     readonly property int bodyMediumSize: 14           // snackbar text
@@ -166,6 +171,7 @@ QtObject {
     readonly property int tabCorner: 20               // full, where a tab does not meet another (inner: innerCorner)
     readonly property int tabSpacing: segmentGap      // joined, like the toolbars
     readonly property int tabMinWidth: 96             // ugui's floor and cap: the tabs share the strip equally
+    readonly property int tabFillerMinWidth: 24       // narrower, the empty surface after the tabs is left out
     readonly property int tabMaxWidth: 360            //  (user: the wide tabs were better than title-sized)
     readonly property int tabCloseSize: 24            // close button on the active tab
     readonly property int tabCloseIconSize: 16
@@ -280,6 +286,8 @@ QtObject {
     readonly property int homeHeaderHeight: 72        // title row inside the pane
     readonly property int homePanePadding: 24         // the grid and header from the pane's edges
     readonly property int homeTitleSize: 24           // headlineSmall
+    readonly property int homeCountSize: 16           // the document count after the title
+    readonly property int homeCountGap: 12            // title to count
     readonly property int homeSearchWidth: 280
     // M3 Expressive motion scheme springs (androidx ExpressiveMotionTokens), for MotionSpring: stiffness
     //  (mass 1) and damping ratio

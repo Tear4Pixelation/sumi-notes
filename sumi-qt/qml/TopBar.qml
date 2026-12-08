@@ -55,6 +55,11 @@ Rectangle {
         // equal shares of the strip, like the ugui bar's fitTabs()
         readonly property real tabWidth: count === 0 ? 0 : Math.max(Tokens.tabMinWidth,
             Math.min(Tokens.tabMaxWidth, (width - (count - 1) * Tokens.tabSpacing) / count))
+        readonly property real tabsWidth: count === 0 ? 0 : count * tabWidth + (count - 1) * Tokens.tabSpacing
+        // the rest of the strip after the last tab is an empty tab surface joined to it (user: a last tab
+        //  ending short of the row's end looked unfinished); none when the tabs already fill the strip
+        readonly property real fillerWidth: width - tabsWidth - (count > 0 ? Tokens.tabSpacing : 0)
+        readonly property bool hasFiller: fillerWidth >= Tokens.tabFillerMinWidth
 
         Row {
             anchors.verticalCenter: parent.verticalCenter
@@ -68,7 +73,7 @@ Rectangle {
                     title: modelData
                     active: !bar.homeSelected && index === bar.canvas.activeTab
                     joinLeft: index > 0
-                    joinRight: index < strip.count - 1
+                    joinRight: index < strip.count - 1 || strip.hasFiller
                     onClicked: {
                         bar.tabClicked()
                         if (index !== bar.canvas.activeTab)
@@ -76,6 +81,18 @@ Rectangle {
                     }
                     onCloseClicked: bar.canvas.closeTab(index)
                 }
+            }
+
+            Rectangle {
+                visible: strip.hasFiller
+                width: Math.max(0, strip.fillerWidth)
+                height: Tokens.tabHeight
+                readonly property real leftRadius: strip.count > 0 ? Tokens.innerCorner : Tokens.tabCorner
+                topLeftRadius: leftRadius
+                bottomLeftRadius: leftRadius
+                topRightRadius: Tokens.tabCorner
+                bottomRightRadius: Tokens.tabCorner
+                color: Tokens.tabContainer
             }
         }
     }

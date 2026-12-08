@@ -299,24 +299,32 @@ Rectangle {
             anchors.rightMargin: Tokens.homePanePadding
             height: Tokens.homeHeaderHeight
 
-            Column {
+            // the title and the number of documents shown, on one baseline
+            Item {
                 anchors.left: parent.left
                 anchors.right: searchField.left
                 anchors.rightMargin: Tokens.homePanePadding
                 anchors.verticalCenter: parent.verticalCenter
+                height: headerTitle.height
                 Text {
-                    width: parent.width
+                    id: headerTitle
+                    width: Math.min(implicitWidth, parent.width - headerCount.width - Tokens.homeCountGap)
                     text: home.activeTag === "" ? qsTr("All Documents") : home.tagName(home.activeTag)
                     elide: Text.ElideRight
                     color: Tokens.homeTitle
-                    font.family: Tokens.fontFamily
+                    font.family: Tokens.titleFontFamily
+                    font.variableAxes: { "wght": Tokens.titleWeight }
                     font.pixelSize: Tokens.homeTitleSize
                 }
                 Text {
-                    text: home.shownDocs.length === 1 ? qsTr("1 document") : qsTr("%1 documents").arg(home.shownDocs.length)
+                    id: headerCount
+                    anchors.left: headerTitle.right
+                    anchors.leftMargin: Tokens.homeCountGap
+                    anchors.baseline: headerTitle.baseline
+                    text: home.shownDocs.length
                     color: Tokens.homeSubtle
                     font.family: Tokens.fontFamily
-                    font.pixelSize: Tokens.cardMetaSize
+                    font.pixelSize: Tokens.homeCountSize
                 }
             }
 

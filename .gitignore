@@ -21,6 +21,7 @@ syncscribble/ReleaseSDL/
 syncscribble/QtHost/
 syncscribble/QtHostDebug/
 sumi-qt/build/
+sumi-qt/build-*/
 SDL-wasm/
 __pycache__/
 .nimbalyst/

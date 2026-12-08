@@ -52,7 +52,8 @@ T.Popup {
             width: parent.width
             text: dialog.title
             color: Tokens.dialogTitle
-            font.family: Tokens.fontFamily
+            font.family: Tokens.titleFontFamily
+            font.variableAxes: { "wght": Tokens.titleWeight }
             font.pixelSize: Tokens.dialogTitleSize
             wrapMode: Text.Wrap
         }

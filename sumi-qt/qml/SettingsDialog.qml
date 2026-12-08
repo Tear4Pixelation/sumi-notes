@@ -423,9 +423,9 @@ T.Popup {
                             rightPadding: Tokens.iconButtonSize
                             text: dialog.currentPage ? dialog.currentPage.label : ""
                             color: Tokens.settingsTitle
-                            font.family: Tokens.fontFamily
+                            font.family: Tokens.titleFontFamily
+                            font.variableAxes: { "wght": Tokens.titleWeight }
                             font.pixelSize: Tokens.settingsTitleSize
-                            font.weight: Font.DemiBold
                             lineHeight: Tokens.settingsTitleLineHeight
                             lineHeightMode: Text.FixedHeight
                             elide: Text.ElideRight

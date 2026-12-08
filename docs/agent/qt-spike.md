@@ -222,6 +222,10 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
 
 ## Home screen (`HomeScreen.qml`, `DocumentCard.qml`)
 
+Header: the title and the bare document count on one baseline. The top bar fills the strip after the last
+tab with an empty tab surface joined to it (`TopBar.qml`, `tabFillerMinWidth`), so the row always ends at
+the View button.
+
 Hiki's main window with the library in it (user decision: "like hiki main screen but the content is the
 grid of documents and the tree is the tags"). The rail on the window surface is the ugui library's sidebar,
 and the rounded pane (Hiki's pane tone, `paneMargin`/`paneCorner` like the editor's canvas pane) holds the
@@ -312,6 +316,19 @@ through `IconProvider`: these are Sumi's own tools with no fair symbol (tape, ru
 select, the skip-lines/ruled/erase-stroke toggles, stretch). To add one, edit the JSON, rerun the
 script, rebuild. Every icon goes through `Icon`; `BarButton` had its own `Image`, which is why the
 toolbar kept the old icons at first.
+
+## Title font (`Tokens.titleFontFamily`, `titleWeight`)
+
+Headline titles (home header, Settings page, dialog titles) use `fonts/Satoshi-Variable.ttf` (Fontshare,
+ITF Free Font License, beside it) at wght 600; body text stays on the static `Satoshi-Medium.otf`. The user
+asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
+- Set the weight **only** as `font.variableAxes: { "wght": ... }`. `font.weight: 550` on this family snaps
+  to the nearest named instance (Bold), and the default instance with neither is Black (900).
+- The FFL forbids modifying the font, **subsetting and static instancing included**, so the variable
+  file ships unchanged. It also forbids redistribution through a repository; the Medium file was
+  already in the repo under the same license, so whether a public repo is fine needs checking.
+- To compare weights, render offscreen with `/usr/lib/qt6/bin/qml` and measure the grab's **alpha**
+  channel (the grab has a transparent background).
 
 ## Traps found
 
