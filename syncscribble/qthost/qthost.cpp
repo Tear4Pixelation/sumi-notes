@@ -93,23 +93,23 @@ int msUntilNextTimer()
   return gui->nextTimeout > now ? int(gui->nextTimeout - now) : 0;
 }
 
-void render(int x, int y, int width, int height, int fbHeight)
+void render(const int* rects, int paneCount, int fbHeight)
 {
-  Application::hostRender(x, y, width, height, fbHeight);
+  Application::hostRender(rects, paneCount, fbHeight);
 }
 
-void pointer(int eventType, int source, float x, float y, float pressure, unsigned int buttons)
+void pointer(int pane, int eventType, int source, float x, float y, float pressure, unsigned int buttons)
 {
   int sdlType = eventType == POINTER_PRESS ? SDL_FINGERDOWN
       : eventType == POINTER_RELEASE ? SDL_FINGERUP : SDL_FINGERMOTION;
   long long touchId = source == SOURCE_PEN ? PenPointerPen
       : source == SOURCE_ERASER ? PenPointerEraser : SDL_TOUCH_MOUSEID;
-  Application::hostPointer(sdlType, touchId, buttons, x, y, pressure);
+  Application::hostPointer(pane, sdlType, touchId, buttons, x, y, pressure);
 }
 
-void wheel(float dx, float dy, bool ctrl, bool shift, float x, float y)
+void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y)
 {
-  Application::hostWheel(dx, dy, ctrl, shift, x, y);
+  Application::hostWheel(pane, dx, dy, ctrl, shift, x, y);
 }
 
 void undo()
@@ -499,6 +499,9 @@ unsigned long long uiStateHash()
   }
   mix(hash, lightTheme());
   mix(hash, pendingTagCount());
+  // the split: layout, which half is active, what each shows, the second pane's placeholder
+  mix(hash, splitLayout() | (activePane() << 4) | (splitPlaceholderShown() << 5));
+  mix(hash, (unsigned long long)(paneTab(0) + 1) | ((unsigned long long)(paneTab(1) + 1) << 32));
   return hash;
 }
 
@@ -532,6 +535,69 @@ bool closeTab(int idx)
 {
   ScribbleApp* app = ScribbleApp::app;
   return app && idx >= 0 && idx < app->tabs.size() && app->closeTab(idx);
+}
+
+// --- split view
+
+int splitLayout()
+{
+  MainWindow* win = ScribbleApp::win;
+  return win && win->splitState > 0 && Application::hostPaneArea(1) ? win->splitState : 0;
+}
+
+int activePane()
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app && splitLayout() > 0 && app->activeArea() == app->scribbleAreas[1] ? 1 : 0;
+}
+
+void activatePane(int pane)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  ScribbleArea* area = Application::hostPaneArea(pane);
+  if(app && area && area != app->activeArea())
+    app->setActiveArea(area);
+}
+
+int paneTab(int pane)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  ScribbleArea* area = Application::hostPaneArea(pane);
+  return app && area ? app->tabs.findDoc(area->scribbleDoc) : -1;
+}
+
+bool splitPlaceholderShown()
+{
+  MainWindow* win = ScribbleApp::win;
+  return splitLayout() > 0 && win->splitPlaceholder && win->splitPlaceholder->isVisible();
+}
+
+void dismissSplitPlaceholder()
+{
+  MainWindow* win = ScribbleApp::win;
+  if(win && win->splitPlaceholder)
+    win->splitPlaceholder->setVisible(false);
+}
+
+bool closePane(int pane)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app && splitLayout() > 0 && (pane == 0 || pane == 1) && app->closePane(pane);
+}
+
+int tabDropEdge(float width, float height, float x, float y)
+{
+  return int(nearestDropEdge(0, 0, width, height, x, y));
+}
+
+bool dropTab(int tabIdx, int pane, int edge)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  ScribbleArea* target = Application::hostPaneArea(pane);
+  if(!app || !target || tabIdx < 0 || tabIdx >= app->tabs.size())
+    return false;
+  // ugui's drop runs deferred because a save prompt may run; the host's message boxes wait in a nested loop
+  return app->dropTabOnArea(tabIdx, target, splitLayout() > 0 ? -1 : edge);
 }
 
 // --- page position

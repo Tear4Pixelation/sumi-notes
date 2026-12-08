@@ -36,11 +36,13 @@ AGENT_DISPLAY_APP=/path/to/wrapper.sh ../tools/agent-display.sh run -- --library
 ```
 Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
  ├─ SumiCanvas (QQuickItem, below the top bar) ── beforeRenderPassRecording ─┐
- │     QTimer 8 ms ─ SumiHost::pumpEvents()  (SDL timers/user events → SvgGui)  │
- │     pointer/tablet/wheel → SumiHost::pointer()/wheel()                    │
- └─ QML: TopBar, toolbars, menus, SelectionBar, Shortcuts                  ▼
-                         libsumicore.a: Application::hostRender() → ScribbleArea::doPaintEvent()
-                         into nanovg's own FBO, blitted into the item's rect, QML drawn on top
+ │   │ QTimer 8 ms ─ SumiHost::pumpEvents()  (SDL timers/user events → SvgGui)│
+ │   └─ SplitPanes.qml: SumiPane 0 [, SumiPane 1]  (one per ScribbleArea)     │
+ │         mouse/hover/wheel → SumiHost::pointer(pane, ...)/wheel(pane, ...)  │
+ │      (tablet: SumiCanvas's window event filter, to the pane under the pen) │
+ └─ QML: TopBar, toolbars, menus, SelectionBar, Shortcuts                     ▼
+                     libsumicore.a: Application::hostRender(pane rects) → each ScribbleArea's
+                     doPaintEvent() into its own FBO, blitted into its pane item's rect, QML on top
 ```
 
 - **`syncscribble/qthost/qthost_api.h` is the only header the Qt side includes**, plain types only.
@@ -54,8 +56,9 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
   `touchId` = `PenPointerPen`/`PenPointerEraser`/`SDL_TOUCH_MOUSEID`, `fingerId` = button mask, then
   `scribbleInput->sdlEvent()` and `doRefresh()`. It bypasses `SvgGui` and `ScribbleWidget` entirely.
 - **Tablet events need a window event filter**: Qt Quick items receive only synthesized mouse events
-  (no pressure). The filter forwards a tablet event to the core only if the canvas is the topmost item
-  with accepted buttons at that point (`topmostInputItem()`), so the pen still works the toolbar.
+  (no pressure). The filter forwards a tablet event to the core only if a `SumiPane` of this canvas is the
+  topmost item with accepted buttons at that point (`topmostInputItem()`, `SumiCanvas::paneAt`), so the pen
+  still works the toolbar; the press's pane keeps the stroke (`m_penPane`).
 - **Scale**: `setupUIScale()` has a host branch with `paintScale = devicePixelRatio`, `inputScale = 1`;
   the canvas works in Qt's logical px.
 - **Wheel units**: the core's wheel math expects SvgGui's 120 per notch (`svggui.cpp` rescales SDL's);
@@ -70,8 +73,10 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
   ugui modal that swallowed the canvas' input. The log line is the to-do list of dialogs needing a QML
   version. `execWindow()` (the ugui library, the document list) is skipped too, without a notice - see
   "Message boxes" for why. Message boxes are real QML dialogs: next section.
-- **Canvas in an item rect**: `hostRender(x, y, w, h, fbHeight)` blits nanovg's FBO to the item's scene
-  rect (GL y flipped); pointer positions are item-local.
+- **Panes in item rects**: `hostRender(rects, paneCount, fbHeight)` draws each shown `ScribbleArea` in a
+  nanovg frame of its own and blits it to its `SumiPane`'s scene rect (GL y flipped); pointer positions
+  are pane-local, every area's `screenOrigin` stays 0. `SumiCanvas` itself draws nothing and takes no
+  input: it is the core's owner and the coordinate space of the QML over the canvas. See "Split view".
 - `SvgGui::headless` (ugui, **not yet in the `sumi` fork**) lets the first window be shown without an
   SDL window.
 
@@ -248,6 +253,77 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
     Delete, undo of each as one step, the over-the-patch placement. Not checked: tooltips (none yet), a
     patch on a locked layer, the Coordinate System's "+" menu entry with the panel.
 - **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
+
+## Split view (`SplitPanes.qml`, `sumipane.*`; core: [editor-tabs.md](editor-tabs.md))
+
+Two document views side by side, the ugui app's `scribbleAreas[0..1]`. The core part is unchanged: the
+second `ScribbleArea` is still made, shown and closed by `MainWindow::toggleSplitView`, `openSplit`,
+`closeSplit` and `setActiveArea`; tabs, saving and `closeTab` all already handled two panes.
+
+**Design: one `SumiPane` item per `ScribbleArea` (option a), not one canvas drawing both with the core's
+divider (option b).** The host was one item for one area, but the area count was never the hard part:
+`hostRender` already drew an area into an item rect at origin 0, and input already went to an area. So
+`SumiCanvas` keeps everything it owned (core start-up, pump, state, the QML overlays' coordinate space)
+and stops being the pane; `SumiPane { canvas; pane }` items, children of it in `SplitPanes.qml`, are. Why
+not (b): the ugui divider, focus ring and placeholder are widgets that are never laid out in the host, so
+(b) would have meant hit testing and drawing ugui chrome inside one blit, and QML could not have put the
+connected-surface gap, the drag handle and the pane chips between the halves. With (a) the split is
+ordinary QML layout and the core sees two plain areas.
+
+- **Render**: `SumiCanvas::renderCanvas` gives `SumiHost::render` the rect of every visible pane;
+  `Application::hostRender` resizes each area to its rect, runs `ScribbleView::prepareLayers` **once**
+  (it walks every view; a call per pane prepared both twice), then draws each pane in its own frame into
+  **its own FBO** (`nvglFB` and `hostPaneFB[1]`: one shared FBO would be reallocated twice a frame once the
+  divider makes the panes differ) and blits it.
+- **Input**: `SumiPane` forwards mouse, hover and wheel to `SumiCanvas::paneMouse/paneHover/paneWheel`,
+  which call `SumiHost::pointer(pane, ...)` / `wheel(pane, ...)`. A press in the inactive half makes it
+  active (`setActiveArea`) and still draws, as the ugui pane's FOCUS_GAINED did. The wheel scrolls or zooms
+  the pane under the pointer without activating it, as in ugui. `Application::hostPaneArea` is the one gate:
+  pane 1 counts only while `win->splitState > 0` (the area outlives an unsplit).
+- **Positions from the core are the active pane's** (selection popup, Paper Patch panel):
+  `syncFromCore` adds `activePaneOffset()`, so `SelectionBar` and `RegionPanel` keep working in canvas
+  coordinates. A pane moving or resizing (divider, layout) sets `m_panesMoved`; the next frame re-reads them.
+- **Opening**: the core's actions (`actionSplitView`, Ctrl+T, checked while split; `actionSplitV12/V21/H12/H21`
+  in the View menu's "Split Layout") and a **tab dragged off the top bar onto the canvas** (`TabChip`
+  drag signals → `TopBar.tabDragMoved/tabDropped` → `SplitPanes.previewTabDrop/dropTab`). The drop works as
+  ugui's: unsplit, the second pane opens at the nearest edge of the pane (`SumiHost::tabDropEdge` =
+  `nearestDropEdge`) showing the tab; split, the tab replaces what the pane under the pointer shows. The
+  preview is that half (or the whole pane) in `splitDropPreview`. `ScribbleApp::dropTabOnCanvas` was split:
+  `dropTabOnArea(idx, area, edge)` is the drop once pane and edge are known, called by ugui (from widget
+  bounds) and the host (from pane items). Reordering tabs along the bar is not in the Qt bar yet.
+- **The fresh second pane** shows ugui's placeholder choice (`splitPlaceholderShown`): "Open Document…"
+  dismisses it and opens the library; a document picked there opens into the active pane, which is the new
+  one. "This Document" keeps the active document in both.
+- **Closing**: each half's chip has an X (`SumiHost::closePane`). Pane 1 closes through the toggle (ugui's
+  `closeSplit`); closing pane 0 is new (`ScribbleApp::closePane(0)`): pane 1's tab and view move into pane 0
+  (`switchToTab(idx, first)`, a save point), then the toggle closes pane 1 and the view is restored. An
+  untitled document in pane 1 is no tab, so then pane 1 closes instead. Ctrl+T and the View menu unsplit too.
+- **Look** (tokens `split*` in `Tokens.qml`): the halves are connected surfaces - `splitGap` (8, the
+  pane margin) of `windowFrame` between them, the facing corners rounded `splitInnerCorner` by
+  `PaneCorners` (now with per-corner flags), outer corners the pane's own. The M3 pane drag handle (4 x 48,
+  12 wide while dragged, `outline`) sits in the gap; its band is `splitDividerHitSize` 24, each half at
+  least `splitMinPaneSize`. The active half has a `splitMarkerWidth` ring and its chip (bottom left, title +
+  close) in `currentContainer` ("where you are"); the other chip in `chipContainer`. A tap on a chip
+  activates that half. The divider position is QML state (`fraction`), reset to half on each split, as ugui.
+- **Toolbars stay one set**: tools, colour and width are app-wide in the core; actions, undo, page
+  indicator, tabs, sidebar lists all read `activeArea()`, so they follow the active half with no change.
+  The active half's document is the active tab (`activeTabIndex()` is the active document's).
+- **Trap: "Cached bounds are wrong"**. `ScribbleWidget::bounds()` is the area's `screenRect`; the ugui tree
+  caches node bounds, and the host resizes areas behind its back. Once the divider had resized a pane, the
+  next `toggleSplitView` (it asks the layout container for bounds) hit the debug core's assertion and
+  aborted. `hostRender` now `invalidateBounds()` the area widget's node on every resize.
+
+Verified in agent-display (two new notebooks, Alpha and Bravo): Ctrl+T (top/bottom) with the placeholder,
+"This Document", the Alpha tab dropped on the bottom pane; a stroke in each half and Ctrl+S in each - both
+`.svgz` files grew; the active ring, chip and tab follow a press in the other half; Ctrl+Z undid only the
+active half's stroke; the highlighter picked while the bottom was active drew in the top on the next press;
+Ctrl+= twice zoomed the top half only and the wheel scrolled the inactive bottom half alone; divider dragged;
+pane 0 closed by its chip after a divider drag (Alpha stayed); View → Split Layout → Split L/R; "Open
+Document…" put Alpha into the new right half; closing the Alpha tab shown on the right moved that half to
+Bravo, no crash; Ctrl+T unsplit; the Bravo tab dragged to the right edge (the preview showed the top half
+mid-drag, then the right half) split left/right; a rectangle selection in the right half put the selection bar
+under it. Not checked: a pen (no tablet here), a selection or patch dragged across the divider, Paper Patch
+panel in the second pane, a split with the sidebar pinned (outer corners).
 
 ## Crop dialog (`CropDialog.qml`, `cropprovider.*`; [screenshot.md](screenshot.md))
 
@@ -766,12 +842,12 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
   modified document saved, an untitled one to a recovery file. It used to delete the app unsaved and lose
   the strokes (found 2026-12-08, fixed the same day; checked: a stroke, SIGTERM, the file grew). The
   window is gone by then, so there is no "Save changes?" prompt on quit yet.
-- The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
-- The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
+- The whole canvas is redrawn on every Qt frame (both panes while split); the ugui app only redraws dirty areas.
+- Every pane's `screenOrigin` is 0 (positions are pane-local); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
   dialog and the message boxes; the document list (Save As of an untitled document), editing a page layout,
-  split view. Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
+  reordering tabs by dragging along the top bar (dragging one onto the canvas splits). Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
   document's page with a file picker, keeping an unchanged link). The canvas background and paper are still
   the core's.
 

@@ -14,6 +14,9 @@ Rectangle {
     signal tabClicked()
     // the home screen shows: home is the selected button and no tab is active
     property bool homeSelected: false
+    // a tab dragged off the bar (scene positions): the canvas splits or the pane shows it (SplitPanes.qml)
+    signal tabDragMoved(int index, point scenePos)
+    signal tabDropped(int index, point scenePos)
     signal viewClicked(Item button)
     signal overflowClicked(Item button)
     property alias viewButton: viewButton
@@ -85,6 +88,8 @@ Rectangle {
                             bar.canvas.switchToTab(index)
                     }
                     onCloseClicked: bar.canvas.closeTab(index)
+                    onDragMoved: scenePos => bar.tabDragMoved(index, scenePos)
+                    onDragReleased: scenePos => bar.tabDropped(index, scenePos)
                 }
             }
 

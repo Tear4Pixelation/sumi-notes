@@ -39,6 +39,7 @@ target_compile_options(materialcolor PRIVATE -include optional)
 qt_add_executable(SumiQt
   main.cpp
   sumicanvas.h sumicanvas.cpp
+  sumipane.h sumipane.cpp
   coreaction.h coreaction.cpp
   iconprovider.h iconprovider.cpp
   thumbnailprovider.h thumbnailprovider.cpp
@@ -66,6 +67,7 @@ qt_add_qml_module(SumiQt
     qml/SidebarRow.qml
     qml/TextDialog.qml
     qml/PaneCorners.qml
+    qml/SplitPanes.qml
     qml/SettingsDialog.qml
     qml/SettingsCatalog.js
     qml/SettingRow.qml

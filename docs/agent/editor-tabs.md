@@ -95,6 +95,11 @@ event put the debug build seconds behind a slow drag. The preview (`MainWindow::
 top = `H21`, bottom = `H12`) and shows the tab there; split, it replaces the document of the pane under the
 point. All four edges and the onto-a-pane case were driven in agent-display.
 
+The drop itself is `dropTabOnArea(idx, area, edge)` (edge a `DropEdge`, -1 onto a pane of a split):
+`dropTabOnCanvas` finds the pane and edge from widget bounds and calls it, and the Qt host calls it from its
+own pane items (qt-spike.md, "Split view"). The host also closes the *first* pane (`closePane(0)`: the second
+pane's tab and view move into it, then `closeSplit`); ugui only ever closes the second.
+
 **From the top bar** (mode 2, the default, where the sidebar's Tabs view is gone): `TopBar` (editor bar
 only) has its own `RowDrag` over the tab buttons, owner = the bar, so "outside" means off the bar. Along the
 bar = reorder (`onMoveTab` -> `moveTab`; `.dragging` / `.drop-target` styling in `TopBar::stylesheet`); off it

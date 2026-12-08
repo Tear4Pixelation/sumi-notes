@@ -74,6 +74,13 @@ Window {
         onTabClicked: window.homeShown = false
         onViewClicked: button => menus.toggle(menus.view, button, true)
         onOverflowClicked: button => menus.toggle(menus.overflow, button, true)
+        // a tab dragged onto the canvas splits it (SplitPanes.qml); not over the home screen
+        onTabDragMoved: (index, scenePos) => { if (!window.homeShown) splitPanes.previewTabDrop(scenePos) }
+        onTabDropped: (index, scenePos) => {
+            if (window.homeShown)
+                return
+            splitPanes.dropTab(index, scenePos)
+        }
     }
 
     // pinned: the column beside the canvas pane
@@ -121,6 +128,15 @@ Window {
         onReadyChanged: if (ready) {
             window.loadSidebarState()
             window.homeShown = canvas.configInt("reopenLastDoc", 1) === 0 || canvas.tabs.length === 0
+        }
+
+        // the panes the core draws into, one or two (split view)
+        SplitPanes {
+            id: splitPanes
+            anchors.fill: parent
+            canvas: canvas
+            outerCorner: window.framed ? Tokens.paneCorner : 0
+            onOpenDocumentRequested: window.homeShown = true
         }
     }
 

@@ -254,6 +254,31 @@ QtObject {
     readonly property int sidebarFloatingGap: 8       // below the toolbar row
     readonly property int paneCorner: 28              // the canvas pane while the sidebar is pinned
     readonly property int paneMargin: 8               // end and bottom; the sidebar's padding is the gap at its side
+
+    // --- split view (SplitPanes.qml): the two halves are connected surfaces, the window's frame between them
+    readonly property int splitGap: paneMargin             // between the panes, as between pane and window edge
+    readonly property int splitInnerCorner: innerCorner    // corners facing the other pane (outer: the pane's)
+    readonly property int splitDividerHitSize: 24          // the divider's grab band across the gap
+    readonly property int splitHandleThickness: 4          // M3 pane drag handle, at rest
+    readonly property int splitHandleThicknessPressed: 12  // ... while dragged
+    readonly property int splitHandleLength: 48
+    readonly property int splitMinPaneSize: 160            // neither pane drags smaller
+    readonly property int splitMarkerWidth: 3              // the ring around the active pane
+    readonly property int splitChipHeight: 32
+    readonly property int splitChipPaddingH: 12
+    readonly property int splitChipMaxWidth: 240
+    readonly property int splitChipCloseSize: 24
+    readonly property real splitDropPreviewOpacity: 0.5
+    readonly property color splitDivider: windowFrame
+    readonly property color splitHandle: MaterialColors.outline
+    readonly property color splitHandlePressed: MaterialColors.onSurface
+    readonly property color splitActiveMarker: currentContainer      // where you are
+    readonly property color splitChip: chipContainer
+    readonly property color textOnSplitChip: textOnChip
+    readonly property color splitChipActive: currentContainer
+    readonly property color textOnSplitChipActive: textOnCurrent
+    readonly property color splitDropPreview: currentContainer
+    readonly property color splitPlaceholder: canvas
     readonly property int rowHeight: 40               // pointer; Hiki's touch rows are 48
     readonly property int rowGap: 2
     readonly property int rowIndent: 16               // per outline level, the whole row's start margin
