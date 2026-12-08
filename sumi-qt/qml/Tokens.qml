@@ -543,6 +543,34 @@ QtObject {
     readonly property color toolbarSliderInactive: MaterialColors.secondaryContainer
     readonly property int toolbarSliderHandleGap: 4    // the track stops this far from each side of the handle
 
+    // --- History panel (HistoryPanel.qml; ugui's ButtonDragTimeline, docs/agent/history-panel.md): lanes
+    //  stacked under the toolbar, each a ruler of ticks under a fixed mark ---
+    readonly property int historyTickSpacing: 20       // one tick of drag is one step (ugui TIMELINE_STEP_PX)
+    readonly property int historyLaneHeight: toolbarHeight
+    readonly property int historyLabelPaddingH: 12     // the lane's name from its leading edge
+    readonly property int historyLabelTop: 4           // ... and from its top, inside the toolbar padding
+    readonly property int historyCountGap: 8           // the step count keeps this clear of the name
+    readonly property int historyTickBaseline: 4       // every tick grows up from here, above the lane's bottom padding
+    readonly property int historyTickWidth: 2
+    readonly property int historyTickHeight: 7
+    readonly property int historyEndTickWidth: 3       // the history's ends: heavier and taller, same color
+    readonly property int historyEndTickHeight: 12
+    readonly property int historyMarkWidth: 4          // the fixed mark at the centre: where you are now
+    readonly property int historyMarkHeight: 18
+    readonly property real historyTickOpacity: 0.7
+    readonly property real historyIdleLaneOpacity: 0.5  // the lane not armed: still legible, so both read at a glance
+    readonly property int historyLabelWeight: Font.Normal
+    readonly property int historyArmedLabelWeight: Font.Bold
+    readonly property int historyEdgeSize: 24          // this close to the window edge keeps stepping (ugui TIMELINE_EDGE_PX)
+    readonly property int historyEdgeRepeatMs: 110
+    readonly property int historyScrollDuration: 90    // the ticks slide a step under the mark
+    readonly property int historyHintHeight: 32        // the first-run hint, a short toolbar of its own
+    readonly property color historyLaneArmed: currentContainer  // the lane a drag acts in: where you are
+    readonly property color textOnHistoryLaneArmed: textOnCurrent
+    readonly property color historyLaneContent: iconOnToolbar
+    readonly property color historyMark: selectedContainer       // the active position stays primary
+    readonly property color historyHintText: iconOnToolbar
+
     // --- crop dialog (CropDialog.qml, the ugui ImageCropDialog; docs/agent/screenshot.md) ---
     readonly property int cropDialogMaxWidth: 820      // ugui's size, less cropDialogInset from the window
     readonly property int cropDialogMaxHeight: 720

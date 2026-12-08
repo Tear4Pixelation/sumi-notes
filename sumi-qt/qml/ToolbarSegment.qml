@@ -15,10 +15,13 @@ Item {
     property bool joinBottom: false
     // a stacked toolbar is as wide as the one it sits on
     property real minimumWidth: 0
+    property color containerColor: Tokens.toolbarContainer
+    // a toolbar shorter or taller than the standard bar (the History panel's hint)
+    property real barHeight: Tokens.toolbarHeight
     default property alias content: row.data
 
     implicitWidth: Math.max(minimumWidth, row.implicitWidth + 2 * Tokens.toolbarPaddingH)
-    implicitHeight: Tokens.toolbarHeight
+    implicitHeight: barHeight
     width: implicitWidth
     height: implicitHeight
 
@@ -28,7 +31,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Tokens.toolbarContainer
+        color: segment.containerColor
+        Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
         topLeftRadius: segment.joinLeft || segment.joinTop ? segment.inner : segment.outer
         topRightRadius: segment.joinRight || segment.joinTop ? segment.inner : segment.outer
         bottomLeftRadius: segment.joinLeft || segment.joinBottom ? segment.inner : segment.outer

@@ -651,6 +651,42 @@ int MainWindow::regionKindOf(const RulingRegionParams& params) { return regionKi
 const char* MainWindow::regionKindName(int kind) { return regionKindTitle(kind); }
 real MainWindow::regionSliderPos(Dim spacing, bool staff) { return regionSpacingToSlider(spacing, staff); }
 
+// the History panel's lanes (ButtonDragTimeline here, HistoryPanel.qml in the Qt host)
+void MainWindow::historyRange(int& back, int& fwd)
+{
+  UndoHistory* hist = app->activeDoc() ? app->activeDoc()->history : NULL;
+  back = hist ? int(hist->undoSteps()) : 0;
+  fwd = hist ? int(hist->redoSteps()) : 0;
+}
+
+int MainWindow::historyStep(int delta)
+{
+  ScribbleDoc* doc = app->activeDoc();
+  while(doc && delta > 0 && doc->canRedo()) {
+    app->doCommand(ID_REDO);
+    delta--;
+  }
+  while(doc && delta < 0 && doc->canUndo()) {
+    app->doCommand(ID_UNDO);
+    delta++;
+  }
+  return delta;
+}
+
+int MainWindow::recentSelectStep(int delta)
+{
+  ScribbleArea* area = app->activeArea();
+  if(!area)
+    return delta;
+  if(delta == 0)
+    area->recentStrokeSelDone();
+  while(delta > 0 && area->recentStrokeDeselect())
+    delta--;
+  while(delta < 0 && area->recentStrokeSelect())
+    delta++;
+  return delta;
+}
+
 void MainWindow::setSelRegionKind(int kind)
 {
   ScribbleArea* area = app->activeArea();
@@ -2937,31 +2973,9 @@ void MainWindow::setupActions()
     undoRedoBtn->addWidget(historyTip);
     historyTip->setVisible(false);
   }
-  undoTimeline->getRange = [this](int& back, int& fwd){
-    UndoHistory* hist = app->activeDoc()->history;
-    back = int(hist->undoSteps());
-    fwd = int(hist->redoSteps());
-  };
-  undoTimeline->onStep = [this](int delta){
-    while(delta > 0 && app->activeDoc()->canRedo()) {
-      app->doCommand(ID_REDO);
-      delta--;
-    }
-    while(delta < 0 && app->activeDoc()->canUndo()) {
-      app->doCommand(ID_UNDO);
-      delta++;
-    }
-    return delta;
-  };
-  undoTimeline->onAltStep = [this](int delta){
-    if(delta == 0)
-      app->activeArea()->recentStrokeSelDone();
-    while(delta > 0 && app->activeArea()->recentStrokeDeselect())
-      delta--;
-    while(delta < 0 && app->activeArea()->recentStrokeSelect())
-      delta++;
-    return delta;
-  };
+  undoTimeline->getRange = [this](int& back, int& fwd){ historyRange(back, fwd); };
+  undoTimeline->onStep = [this](int delta){ return historyStep(delta); };
+  undoTimeline->onAltStep = [this](int delta){ return recentSelectStep(delta); };
   setupTooltip(undoRedoBtn, altTooltip(_("History (tap to undo)"), _("Select Recent")));
 }
 

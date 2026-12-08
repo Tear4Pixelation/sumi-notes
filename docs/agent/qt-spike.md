@@ -309,6 +309,55 @@ its `chip*` tokens): one control, as ugui had.
   `key 5` did. Not verified: long press (no touch here), the Pages select bar's lift over the bar, a document
   with 10+ pages (readout widening by a digit), the light theme.
 
+## History panel (`HistoryPanel.qml`; ugui: [history-panel.md](history-panel.md))
+
+![four steps undone mid-drag: the Undo / Redo lane armed, -4, the first-run hint under the lanes](images/qt-history-panel.png)
+
+ugui's `ButtonDragTimeline` (the History button's drag ruler) on the Qt toolbar's Undo and Redo buttons. Same
+behaviour: two lanes (Undo / Redo, Select recent), ticks one per step sliding under a fixed mark, **drag right
+undoes, left redoes**, steps only once the pointer is inside the lanes, the first landed step locks the lane,
+one tick of drag (`historyTickSpacing` 20 logical px) is one step, holding within `historyEdgeSize` of the
+window edge keeps stepping (`historyEdgeRepeatMs`), refused steps pin the true end, the Select lane's range is
+`undoSteps` back and 0 forward, the hint is retired by the first step that lands (`historyHintDone`, shared
+with ugui) at the end of that gesture.
+- **Same code as ugui**: the panel's three lambdas (`getRange`, `onStep`, `onAltStep`) moved into
+  `MainWindow::historyRange`, `historyStep` and `recentSelectStep`, which ugui's lambdas now call and
+  `SumiHost::historyRange/historyStep/recentSelectStep` wrap (`SumiCanvas.historyStepsBack/Forward`,
+  `historyStep`, `recentSelectStep`, each step `afterCore`). So every step is a real `ID_UNDO`/`ID_REDO`
+  through `ScribbleApp::doCommand`, the canvas follows live, and **a release leaves the document where the drag
+  put it** - there is nothing to commit. `recentSelectStep(0)` on release after a select scrub shows the
+  selection bar, as ugui.
+- **Entry differs from ugui on purpose.** ugui has one History button whose *press* opens the panel (a tap that
+  never moved is still an undo). The Qt bar keeps separate Undo and Redo buttons, so a panel flashing on every
+  tap would be noise: a tap is one undo / redo, a **drag past the drag threshold** (any direction - the way
+  down into the lanes) or a **long press** opens the panel for the rest of that press, and a **right press**
+  opens it locked to Select recent (ugui's right click). ugui's long press locks Select recent; here a long press
+  is how touch opens the panel at all, so it opens unlocked and the lane is chosen by position. Either button
+  opens the same panel; each is enabled by its own action, so with nothing to undo the panel is reached from
+  Redo.
+- `BarButton` grew `tracksPress` (+ `pressStarted(secondary, scenePos)`, `pressMoved`, `pressHeld`,
+  `pressEnded`, `pressDragging`): the whole press in scene px, `preventStealing` on, right button accepted; a
+  press that dragged or was held is not a click. `hasDrag` (the zoom button's sideways drag) is unchanged.
+- **Look**: connected toolbars stacked under the bar where the quick settings were (they fade out while it is
+  open; the bar's bottom corners go inner), as wide as the bar. Each lane is a `ToolbarSegment`; the armed one
+  takes `historyLaneArmed` = `currentContainer` (where you are) with its name bold, the other is at
+  `historyIdleLaneOpacity`. The mark is `historyMark` = `selectedContainer` (primary); ticks and the history's
+  ends (heavier, taller - not brighter, as ugui) in the lane's content colour. The step count ("-4", or the
+  number of strokes selected) sits centred over the mark once the lane has moved. The hint is a third, shorter
+  segment (`historyHintHeight`). `ToolbarSegment` grew `containerColor` and `barHeight` for these. All sizes and
+  colours are `history*` tokens.
+- The ruler is the bar's width, not ugui's `2*max(back, fwd) + 1` ticks: a stacked toolbar is as wide as the one
+  it sits on, and the ticks simply stop at the history's ends, so lopsided histories still show both ends while
+  they fit (about 12 ticks either side at the bar's width).
+- Verified in the agent display (scratch library, a new notebook, six strokes): a drag from Undo into the Undo /
+  Redo lane, four ticks right - four strokes gone during the drag, still gone after release, Redo enabled; a
+  drag from Redo two ticks left - two back; the hint gone from the second gesture on; a plain tap on Undo -
+  one stroke; a drag into Select recent - the last three strokes selected live, the refused fourth step pinned
+  the end, release showed the selection bar; a long press with no movement opened the panel and its release
+  undid nothing. Not verified: the right press (agent-display drives the left button only), the edge
+  auto-repeat, touch, the light theme. Not ported: ugui's unprompted arrow tip on the button (no tooltips in the
+  Qt UI yet), translation of the lane labels and hint.
+
 ## Split view (`SplitPanes.qml`, `sumipane.*`; core: [editor-tabs.md](editor-tabs.md))
 
 Two document views side by side, the ugui app's `scribbleAreas[0..1]`. The core part is unchanged: the

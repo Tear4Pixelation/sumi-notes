@@ -254,6 +254,13 @@ public:
   //  pick (REGION_LINED ... REGION_AXES in mainwindow.cpp), a spacing slider step (pos 0..1, previewed;
   //  returns the spacing) and the end of the drag (records it as one undo step)
   void setSelRegionKind(int kind);
+  // what the History panel's lanes do (docs/agent/history-panel.md), shared by ugui's ButtonDragTimeline
+  //  and the Qt host's panel: the undo steps either side of now, and a step of delta in the Undo / Redo or
+  //  Select recent lane, returning the part of delta that could not be applied.  recentSelectStep(0) ends
+  //  a select gesture (shows the selection's popup)
+  void historyRange(int& back, int& fwd);
+  int historyStep(int delta);
+  int recentSelectStep(int delta);
   Dim slideSelRegionSpacing(real pos);
   void endSelRegionSlide();
   bool selRegionSliding() const { return bool(regionSlideStart); }
