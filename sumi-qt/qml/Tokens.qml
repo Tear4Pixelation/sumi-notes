@@ -283,6 +283,10 @@ QtObject {
     readonly property int fieldPaddingH: 16
     readonly property int textButtonHeight: 40
     readonly property int textButtonPaddingH: 12
+    // the core's message boxes (MessageDialog.qml): M3's dialog width range is 280-560, and a dialog keeps
+    //  this far from the window's edges (a long message scrolls inside it)
+    readonly property int messageDialogMaxWidth: 560
+    readonly property int dialogWindowMargin: 48
 
     // --- settings (Hiki: ui-settings.md, SettingsDialog.kt) ---
     readonly property int settingsWideWindow: 840      // from here a dialog, below it full screen

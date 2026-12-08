@@ -352,8 +352,12 @@ void ScribbleApp::init()
   win->applyTopBarMode();
   // not for a command line conversion (--out), which must not stop to ask anything
   if(outDoc.empty()) {
+#if SUMI_QT_HOST
+    hostStartupPromptsDue = true;  // asked by hostStartupPrompts() once the host can show a dialog
+#else
     offerLibraryMigration();
     askDefaultPageSize();
+#endif
   }
 
 #if PLATFORM_ANDROID
@@ -511,10 +515,20 @@ std::string ScribbleApp::messageBox(MessageType type,
     std::string title, std::string message, std::vector<std::string> buttons)
 {
 #if SUMI_QT_HOST
-  // the Qt host has no ugui window to show it in: answered as dismissed, until it has a QML version
-  PLATFORM_LOG("Qt host: message box skipped: %s\n", title.c_str());
-  SumiHost::postNotice(title.c_str());
-  return "";
+  // the Qt host shows it as a QML dialog (qthost_api.h, askMessageBox).  Dismissed gives "", which every
+  //  caller takes as its safe answer (Cancel, Keep Both, Skip).  Not shown - only while the host is drawing
+  //  a frame, where it cannot wait - it is a notice in the snackbar instead, answered as dismissed.
+  {
+    std::vector<const char*> labels;
+    for(const std::string& button : buttons)
+      labels.push_back(button.c_str());
+    int answer = SumiHost::askMessageBox(int(type), title.c_str(), message.c_str(), labels.data(), int(labels.size()));
+    if(answer == SumiHost::MESSAGE_NOT_SHOWN) {
+      PLATFORM_LOG("Qt host: message box not shown: %s\n", title.c_str());
+      SumiHost::postNotice(title.c_str());
+    }
+    return (answer >= 0 && answer < int(buttons.size())) ? buttons[answer] : "";
+  }
 #endif
   // copied from usvg/test/mainwindow.cpp ... can we deduplicate?
   Dialog* dialog = createPopupDialog(title.c_str());
@@ -1701,6 +1715,30 @@ bool ScribbleApp::localeUsesLetter()
 // Once, on first start (or the first start of a build that has this).  The default used to be the screen
 //  turned on its side, which on a 16:9 monitor is a 0.56 strip narrower than any paper - and since pages
 //  grow as they are written on, the width, i.e. the shape, is all a default size really decides.
+#if SUMI_QT_HOST
+void ScribbleApp::hostStartupPrompts()
+{
+  if(!hostStartupPromptsDue)
+    return;
+  hostStartupPromptsDue = false;
+  offerLibraryMigration();
+  askDefaultPageSize();
+}
+#endif
+
+#if SUMI_QT_HOST
+void ScribbleApp::hostWindowActivated(bool active)
+{
+  isWindowActive = active;
+  if(active) {
+    gui->setTimer(5000, win);  // external modification check timer: sdlEventHandler's SvgGui::TIMER
+    checkExtModified();
+  }
+  else
+    gui->removeTimer(win);
+}
+#endif
+
 void ScribbleApp::askDefaultPageSize()
 {
   if(cfg->Bool("pageSizeAsked"))
@@ -1814,6 +1852,12 @@ std::string ScribbleApp::execDocumentList(int mode, const char* exts, bool cance
   else if(mode == DocumentList::SAVE_DOC)
     iosSaveAs(iosSaveAsMode);
   return "";
+#elif SUMI_QT_HOST
+  // no ugui window can show here (execWindow): as execTagDocList, never made, so nothing is left "visible"
+  //  for openDocument() to close through a null SvgGui.  Save As of an untitled document needs a Qt picker
+  PLATFORM_LOG("Qt host: document list skipped\n");
+  SumiHost::postNotice("");
+  return "";
 #else
   if(!documentList)
     documentList = new DocumentList(docRoot.c_str(), tempPath.c_str());
@@ -1825,6 +1869,16 @@ std::string ScribbleApp::execDocumentList(int mode, const char* exts, bool cance
 
 void ScribbleApp::execTagDocList(bool openResult)
 {
+#if SUMI_QT_HOST
+  // the host's home screen is the library (closing the last tab shows it, Main.qml): the ugui one is never
+  //  made, so callers find it cancelled.  Made but never shown, it stayed "visible" and the next
+  //  openDocument() closed it through a null SvgGui (a crash)
+  if(tagDocList) {
+    tagDocList->result = TagDocList::REJECTED;
+    tagDocList->selectedFile.clear();
+  }
+  return;
+#endif
   if(!tagDocList)
     tagDocList = new TagDocList(tagBrowserRoot().c_str());
   if(libraryTemporary && PLATFORM_ANDROID)

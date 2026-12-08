@@ -6,6 +6,7 @@
 #include <QQuickItem>
 #include <QStringList>
 #include <QTimer>
+class QEventLoop;
 #include <QUrl>
 #include <QVariantList>
 
@@ -205,6 +206,9 @@ public:
   Q_INVOKABLE QStringList pageTags(int pagenum) const;
   Q_INVOKABLE bool tagPage(int pagenum, const QStringList& removeIds, const QStringList& placeIds, bool todo);
   Q_INVOKABLE void cancelTagPlacement();
+  // the core's message boxes (askMessageBox): the button the user picked in messageBoxRequested's dialog,
+  //  by its index in `buttons`, or -1 when it was dismissed
+  Q_INVOKABLE void answerMessageBox(int id, int buttonIndex);
 
 signals:
   void readyChanged();
@@ -219,6 +223,10 @@ signals:
   void libraryChanged();
   // something the core would have shown in a ugui window the Qt UI has no version of yet
   void notice(const QString& text);
+  // a core message box (ScribbleApp::messageBox) to show.  id 0: the core already has its answer (a box with
+  //  one button does not hold it up); otherwise the core waits for answerMessageBox(id, ...)
+  void messageBoxRequested(int id, int type, const QString& title, const QString& message,
+      const QStringList& buttons);
 
 protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
@@ -236,6 +244,13 @@ private:
   void pumpCore();
   void syncFromCore();
   void takeNotices();
+  static int messageBoxHandler(void* context, int type, const char* title, const char* message,
+      const char* const* buttons, int buttonCount);
+  int askMessageBox(int type, const QString& title, const QString& message, const QStringList& buttons);
+  void runStartup();
+  void onActiveChanged();
+  // false while the core waits for a message box's answer: nothing but rendering may call into it then
+  bool coreAvailable() const { return m_ready && !m_messageBoxLoop; }
   bool canvasIsTopmostAt(const QPointF& scenePos) const;
   void requestFrame();
   void rebuildLists();
@@ -272,4 +287,9 @@ private:
   QVariantList m_layers;
   int m_currentLayer = -1;
   QString m_lastCommandTitle;  // names a dialog the core skipped while running it
+  bool m_rendering = false;    // inside renderCanvas (the core starts there): no event loop may run
+  QEventLoop* m_messageBoxLoop = nullptr;  // the nested loop waiting for a message box's answer
+  int m_messageBoxId = 0;      // the box that loop waits for
+  int m_messageBoxAnswer = -1;
+  int m_messageBoxSerial = 0;
 };

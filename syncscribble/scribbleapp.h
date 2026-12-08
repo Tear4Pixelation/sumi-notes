@@ -266,6 +266,12 @@ public:
   // the Qt Settings wrote a pref: what the Preferences dialog's OK does, at once (the ghost page for the
   //  default page size, a new libraryPath moving the documents), then the config is saved
   void hostPrefsChanged(const std::string& prevLibraryPath);
+  // the start-up questions (library migration, default page size), which the constructor leaves to the host:
+  //  it starts the core while drawing its first frame, where it cannot wait for an answer (qthost.cpp)
+  void hostStartupPrompts();
+  bool hostStartupPromptsDue = false;
+  // the Qt window gained or lost focus: what SDL_WINDOWEVENT_FOCUS_GAINED/LOST do for the external change check
+  void hostWindowActivated(bool active);
 #endif
   void doCommand(int cmd);
   void setClipboard(Clipboard* cb, const Page* srcpage, int flags);

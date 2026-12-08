@@ -70,6 +70,7 @@ qt_add_qml_module(SumiQt
     qml/SettingSwitch.qml
     qml/HomeScreen.qml
     qml/ConfirmDialog.qml
+    qml/MessageDialog.qml
     qml/DialogButton.qml
     qml/FabMenu.qml
     qml/FabMenuItems.qml
