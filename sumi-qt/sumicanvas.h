@@ -9,6 +9,11 @@
 class QEventLoop;
 #include <QUrl>
 #include <QVariantList>
+#include <QPointer>
+#include <QList>
+class SumiPane;
+class QMouseEvent;
+class QWheelEvent;
 
 // The document canvas: the core's ScribbleArea drawn by its own nanovg painter into this item's rectangle
 //  of the window, under the QML scene (Application::hostRender), and the QML side's way into the core.
@@ -79,10 +84,17 @@ class SumiCanvas : public QQuickItem
   //  cropRevision changes with every new image (image://crop/<revision>), a layer change included
   Q_PROPERTY(int cropKind READ cropKind NOTIFY uiChanged)
   Q_PROPERTY(int cropRevision READ cropRevision NOTIFY uiChanged)
+  // split view (docs/agent/qt-spike.md "Split view"): 0 unsplit, else where the second pane is - 1 below,
+  //  2 above, 3 right, 4 left (the core's SPLIT_H12, H21, V12, V21)
+  Q_PROPERTY(int splitLayout READ splitLayout NOTIFY uiChanged)
+  Q_PROPERTY(int activePane READ activePane NOTIFY uiChanged)
+  Q_PROPERTY(bool splitPlaceholder READ splitPlaceholder NOTIFY uiChanged)
+  Q_PROPERTY(QVariantList paneTabs READ paneTabs NOTIFY uiChanged)  // the tab each pane shows, -1 untitled
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
   Q_ENUM(Tool)
+  enum PanePointer { PanePress = 0, PaneMove, PaneRelease };  // SumiHost::PointerEvent
 
   explicit SumiCanvas(QQuickItem* parent = nullptr);
   static void setCommandLine(int argc, char** argv);
@@ -146,6 +158,23 @@ public:
   int currentLayer() const { return m_currentLayer; }
   QVariantList pages() const { return m_pages; }
   int pendingTagCount() const;
+  int splitLayout() const;
+  int activePane() const;
+  bool splitPlaceholder() const;
+  QVariantList paneTabs() const;
+  Q_INVOKABLE bool closePane(int pane);
+  Q_INVOKABLE void activatePane(int pane);
+  Q_INVOKABLE void dismissSplitPlaceholder();
+  Q_INVOKABLE int tabDropEdge(qreal width, qreal height, qreal x, qreal y) const;  // 0 left 1 right 2 top 3 bottom
+  Q_INVOKABLE bool dropTab(int tabIdx, int pane, int edge);
+
+  // --- for SumiPane: the panes draw through this item and send it their input
+  void registerPane(SumiPane* pane);
+  void unregisterPane(SumiPane* pane);
+  void paneGeometryChanged();
+  bool paneMouse(SumiPane* pane, QMouseEvent* event, int pointerEvent);
+  bool paneHover(SumiPane* pane, const QPointF& pos);
+  bool paneWheel(SumiPane* pane, QWheelEvent* event);
 
   Q_INVOKABLE void undo();
   Q_INVOKABLE void redo();
@@ -309,11 +338,6 @@ protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
   void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
-  void mousePressEvent(QMouseEvent* event) override;
-  void mouseMoveEvent(QMouseEvent* event) override;
-  void mouseReleaseEvent(QMouseEvent* event) override;
-  void hoverMoveEvent(QHoverEvent* event) override;
-  void wheelEvent(QWheelEvent* event) override;
 
 private:
   void renderCanvas();
@@ -328,7 +352,9 @@ private:
   void onActiveChanged();
   // false while the core waits for a message box's answer: nothing but rendering may call into it then
   bool coreAvailable() const { return m_ready && !m_messageBoxLoop; }
-  bool canvasIsTopmostAt(const QPointF& scenePos) const;
+  SumiPane* paneAt(const QPointF& scenePos) const;  // the pane topmost under the point, if any
+  SumiPane* paneItem(int pane) const;
+  QPointF activePaneOffset() const;  // the active pane's top left in this item
   void requestFrame();
   void rebuildLists();
   // after a call that may have changed the document or the UI state
@@ -338,7 +364,9 @@ private:
   QTimer m_pumpTimer;
   bool m_ready = false;
   bool m_initFailed = false;
-  bool m_penOnCanvas = false;  // a pen press went to the canvas: its moves and release follow it there
+  QPointer<SumiPane> m_penPane;  // a pen press went to this pane: its moves and release follow it there
+  QList<QPointer<SumiPane>> m_panes;
+  bool m_panesMoved = false;  // a pane moved or resized: positions read from the core are read again
   int m_revision = 0;
   unsigned long long m_stateHash = 0;
   int m_tool = Other;

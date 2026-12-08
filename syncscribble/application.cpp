@@ -8,6 +8,8 @@
 #if SUMI_QT_HOST
 #include "scribblearea.h"
 #include "qthost/qthost_api.h"
+#include "mainwindow.h"
+#include "scribblewidget.h"
 #endif
 #include "canvaslayer.h"
 #include "scribbleconfig.h"
@@ -960,53 +962,104 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   return runApplication;
 }
 
-void Application::hostRender(int x, int y, int width, int height, int fbHeight)
+// The split's second pane (scribbleAreas[1]) counts only while MainWindow shows it: the area outlives an
+//  unsplit (toggleSplitView creates it once and keeps it)
+ScribbleArea* Application::hostPaneArea(int pane)
 {
-  ScribbleArea* area = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
-  if(!area || !painter || width <= 0 || height <= 0)
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || pane < 0 || pane >= int(app->scribbleAreas.size()))
+    return NULL;
+  if(pane > 0 && (!ScribbleApp::win || ScribbleApp::win->splitState <= 0))
+    return NULL;
+  ScribbleArea* area = app->scribbleAreas[pane];
+  return area && area->scribbleDoc ? area : NULL;
+}
+
+// one framebuffer per pane: a shared one would be resized twice a frame once the divider makes the panes differ
+static NVGLUframebuffer* hostPaneFB[2] = {NULL, NULL};
+
+void Application::hostRender(const int* rects, int paneCount, int fbHeight)
+{
+  if(!painter || !gui || !ScribbleApp::app)
     return;
-  // the canvas fills its item; in UI units (device pixels / paintScale) like the rest of the core.  Its
-  //  origin stays 0,0: the host gives pointer positions relative to the item (qthost.cpp)
-  Rect uiRect = Rect::wh(width/gui->paintScale, height/gui->paintScale);
-  if(area->screenRect != uiRect) {
-    area->screenOrigin = Point(0, 0);
-    area->doResizeEvent(uiRect);
+  paneCount = std::min(paneCount, 2);
+  // each pane fills its item; in UI units (device pixels / paintScale) like the rest of the core.  Every
+  //  pane's origin stays 0,0: the host gives pointer positions relative to the pane's item (qthost.cpp), and
+  //  each is drawn in a frame of its own, then blitted to its item's place
+  ScribbleArea* areas[2] = {NULL, NULL};
+  Rect allPanes;
+  for(int pane = 0; pane < paneCount; ++pane) {
+    const int* rect = rects + 4*pane;
+    ScribbleArea* area = hostPaneArea(pane);
+    if(!area || rect[2] <= 0 || rect[3] <= 0)
+      continue;
+    Rect uiRect = Rect::wh(rect[2]/gui->paintScale, rect[3]/gui->paintScale);
+    if(area->screenRect != uiRect) {
+      area->screenOrigin = Point(0, 0);
+      area->doResizeEvent(uiRect);
+      // ScribbleWidget::bounds() is the area's screenRect: the never laid out ugui tree caches it, and
+      //  anything asking that tree for bounds later (toggleSplitView does) tripped the debug core's
+      //  "Cached bounds are wrong" assertion once the divider had resized a pane
+      if(area->widget)
+        area->widget->node->invalidateBounds(false);
+    }
+    areas[pane] = area;
+    allPanes.rectUnion(uiRect);
   }
-  painter->deviceRect = Rect::wh(width, height);
-  // canvas layers render their retained content first, in frames of their own (SvgGui::onBeforeDraw)
-  ScribbleView::prepareLayers(painter, uiRect);
-  painter->beginFrame();
-  painter->scale(gui->paintScale);
-  painter->clipRect(area->screenRect);
-  painter->setsRGBAdjAlpha(false);
-  // Qt redraws its whole window every frame, so the whole canvas is drawn every frame (SvgGui would draw
-  //  only the dirty rect into a retained framebuffer) - see docs/agent/qt-spike.md, performance
-  area->doPaintEvent(painter, Rect());
-  int prev = nvgluBindFramebuffer(nvglFB);
-  nvgluSetFramebufferSize(nvglFB, width, height, nvglFBFlags);
-  GLint canvasFBO = 0;
-  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &canvasFBO);
-  painter->endFrame();
-  nvgluSetScissor(0, 0, 0, 0);
-  // to the item's place in Qt's framebuffer (GL's y runs up), then Qt's framebuffer is bound again
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, canvasFBO);
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev);
-  int bottom = fbHeight - y - height;
-  glBlitFramebuffer(0, 0, width, height, x, bottom, x + width, bottom + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-  glBindFramebuffer(GL_FRAMEBUFFER, prev);
+  if(!allPanes.isValid())
+    return;
+  // canvas layers render their retained content first, in frames of their own (SvgGui::onBeforeDraw) - once
+  //  for every view: prepareLayers() walks them all
+  painter->deviceRect = Rect::wh(allPanes.width()*gui->paintScale, allPanes.height()*gui->paintScale);
+  ScribbleView::prepareLayers(painter, allPanes);
+  for(int pane = 0; pane < paneCount; ++pane) {
+    ScribbleArea* area = areas[pane];
+    if(!area)
+      continue;
+    const int x = rects[4*pane], y = rects[4*pane + 1], width = rects[4*pane + 2], height = rects[4*pane + 3];
+    NVGLUframebuffer*& paneFB = pane == 0 ? nvglFB : hostPaneFB[pane];
+    if(!paneFB)
+      paneFB = nvgluCreateFramebuffer(painter->vg, 0, 0, NVGLU_NO_NVG_IMAGE | nvglFBFlags);
+    painter->deviceRect = Rect::wh(width, height);
+    painter->beginFrame();
+    painter->scale(gui->paintScale);
+    painter->clipRect(area->screenRect);
+    painter->setsRGBAdjAlpha(false);
+    // Qt redraws its whole window every frame, so the whole canvas is drawn every frame (SvgGui would draw
+    //  only the dirty rect into a retained framebuffer) - see docs/agent/qt-spike.md, performance
+    area->doPaintEvent(painter, Rect());
+    int prev = nvgluBindFramebuffer(paneFB);
+    nvgluSetFramebufferSize(paneFB, width, height, nvglFBFlags);
+    GLint canvasFBO = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &canvasFBO);
+    painter->endFrame();
+    nvgluSetScissor(0, 0, 0, 0);
+    // to the item's place in Qt's framebuffer (GL's y runs up), then Qt's framebuffer is bound again
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, canvasFBO);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev);
+    int bottom = fbHeight - y - height;
+    glBlitFramebuffer(0, 0, width, height, x, bottom, x + width, bottom + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, prev);
+  }
 }
 
 // What ScribbleWidget's handler and SvgGui's pointer translation do for an SDL window, done here directly:
 //  the ugui window is never laid out, so SvgGui cannot hit test into it.  x, y are the window's logical
-//  pixels relative to the canvas item, whose top left is the area's origin (hostRender).
-void Application::hostPointer(int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure)
+//  pixels relative to the pane's item, whose top left is the area's origin (hostRender).
+void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure)
 {
-  ScribbleView* view = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
-  if(!view || !gui)
+  ScribbleArea* area = hostPaneArea(pane);
+  ScribbleView* view = area;
+  if(!area || !gui)
     return;
   // a press anywhere on the canvas closes the selection popup, as an outside press closes ugui's
-  if(sdlType == SDL_FINGERDOWN)
+  if(sdlType == SDL_FINGERDOWN) {
     ScribbleApp::app->hostSelPopupOpen = false;
+    // a press in the other half of a split makes it the active one and still draws, as the ugui pane's
+    //  container taking focus does (MainWindow::createScribbleAreaWidget, FOCUS_GAINED)
+    if(area != ScribbleApp::app->activeArea())
+      ScribbleApp::app->setActiveArea(area);
+  }
   SDL_Event event = {};
   event.type = sdlType;
   event.tfinger.timestamp = SDL_GetTicks();
@@ -1022,9 +1075,10 @@ void Application::hostPointer(int sdlType, long long touchId, unsigned int butto
     view->doRefresh();
 }
 
-void Application::hostWheel(float dx, float dy, bool ctrl, bool shift, float x, float y)
+// the pane under the pointer scrolls or zooms, active or not, as in the ugui app
+void Application::hostWheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y)
 {
-  ScribbleView* view = ScribbleApp::app ? ScribbleApp::app->activeArea() : NULL;
+  ScribbleView* view = hostPaneArea(pane);
   if(!view || !gui)
     return;
   // ScribbleWidget's math below expects SvgGui's wheel units, 120 per notch (svggui.cpp rescales SDL's)
@@ -1061,6 +1115,11 @@ void Application::hostShutdown()
   if(nvglFB)
     nvgluDeleteFramebuffer(nvglFB);
   nvglFB = NULL;
+  for(NVGLUframebuffer*& paneFB : hostPaneFB) {
+    if(paneFB)
+      nvgluDeleteFramebuffer(paneFB);
+    paneFB = NULL;
+  }
   SvgDocument::sharedBoundsCalc = NULL;
   delete hostBoundsCalc;
   delete hostBoundsPainter;

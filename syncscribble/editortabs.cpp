@@ -381,9 +381,24 @@ bool ScribbleApp::dropTabOnCanvas(int idx, Point pos)
   if(!target || idx < 0 || idx >= tabs.size())
     return false;
   if(win->splitState > 0)
-    return switchToTab(idx, target);
+    return dropTabOnArea(idx, target, -1);
   Rect bounds = target->widget->node->bounds();
   DropEdge edge = nearestDropEdge(bounds.left, bounds.top, bounds.width(), bounds.height(), pos.x, pos.y);
+  return dropTabOnArea(idx, target, int(edge));
+}
+
+// The drop itself, once the pane and edge are known - ugui finds them from its widgets' bounds
+//  (dropTabOnCanvas), the Qt host from its pane items (qthost.cpp dropTab).  Split: the tab replaces what
+//  `target` shows (edge ignored).  Unsplit: the second pane opens at `edge` (a DropEdge) showing the tab.
+bool ScribbleApp::dropTabOnArea(int idx, ScribbleArea* target, int edgeIndex)
+{
+  if(!target || idx < 0 || idx >= tabs.size())
+    return false;
+  if(win->splitState > 0)
+    return switchToTab(idx, target);
+  if(edgeIndex < 0)
+    return false;
+  DropEdge edge = DropEdge(edgeIndex);
   std::string path = tabs[idx].path;
   // where the new pane should open: a document already shown (the active tab dragged out) where it is
   //  being read, any other at its tab's own view (where it was last read)
@@ -416,6 +431,37 @@ bool ScribbleApp::dropTabOnCanvas(int idx, Point pos)
   }
   onLoadFile(activeDoc()->fileName());
   return true;
+}
+
+// Closes one half of a split.  The second pane is MainWindow's toggle (closeSplit, as the ugui app always
+//  did); closing the first moves the second pane's document and view into it first, so what stays is what
+//  the second pane showed.  An untitled document in the second pane is no tab and cannot move: then the
+//  second pane closes instead, as the toggle would.
+bool ScribbleApp::closePane(int pane)
+{
+  if(!win || win->splitState <= 0 || scribbleAreas.size() < 2)
+    return false;
+  ScribbleArea* first = scribbleAreas[0];
+  ScribbleArea* second = scribbleAreas[1];
+  if(pane == 0 && second->scribbleDoc && second->scribbleDoc->document) {
+    TabViewState view = viewOf(second);
+    int idx = second->scribbleDoc != first->scribbleDoc ? tabs.findDoc(second->scribbleDoc) : -2;
+    if(idx >= 0 || idx == -2) {
+      // switchToTab() is a save point for the first pane's document, as switching tabs there would be
+      if(idx >= 0 && !switchToTab(idx, first))
+        return false;
+      win->toggleSplitView(-std::abs(win->splitState));
+      if(win->splitState > 0)
+        return false;  // a save prompt was cancelled
+      if(view.isValid() && first->scribbleDoc && first->scribbleDoc->document) {
+        first->restoreView(view.pagenum, Point(view.x, view.y), view.zoom);
+        refreshUI(first->scribbleDoc, UIState::SetDoc);
+      }
+      return true;
+    }
+  }
+  win->toggleSplitView(-std::abs(win->splitState));
+  return win->splitState <= 0;
 }
 
 void ScribbleApp::updateSplitLabels()

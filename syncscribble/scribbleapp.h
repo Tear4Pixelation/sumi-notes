@@ -252,6 +252,8 @@ public:
   //  coordinates): onto the existing pane of a split, or - unsplit - into a new pane on the edge nearest
   //  the drop.  The active tab too: unsplit, both panes then show its document
   bool dropTabOnCanvas(int idx, Point pos);
+  bool dropTabOnArea(int idx, ScribbleArea* target, int edge);  // edge: a DropEdge, -1 onto the pane
+  bool closePane(int pane);  // 0 or 1: closes that half of the split
   // feedback while dragging: highlight what dropTabOnCanvas would do at `pos`; NaN hides it
   void previewTabDrop(Point pos);
   // bring the list in line with the documents in the panes (new file, Save As, a document reset to

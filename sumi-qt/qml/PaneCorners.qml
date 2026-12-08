@@ -9,11 +9,17 @@ Item {
 
     property real radius: 28
     property color color: "black"
+    // which corners are rounded (the split view rounds only the ones facing its divider)
+    property bool topLeft: true
+    property bool topRight: true
+    property bool bottomRight: true
+    property bool bottomLeft: true
 
     Repeater {
         model: 4
         Shape {
             required property int index
+            visible: [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft][index]
             // 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left: each the top-left one rotated
             width: corners.radius
             height: corners.radius

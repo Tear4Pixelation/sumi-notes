@@ -12,6 +12,10 @@
 #include <vector>
 #include "qthost_api.h"
 #include "pageprovider.h"
+#include "sumipane.h"
+#include <QMouseEvent>
+#include <QHoverEvent>
+#include <QWheelEvent>
 #include <vector>
 
 static int commandLineArgc = 0;
@@ -40,10 +44,10 @@ static QColor colorFromArgb(unsigned int argb)
 
 SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
 {
-  setAcceptedMouseButtons(Qt::AllButtons);
-  // hover moves tags riding on the pointer (hoverMoveEvent); nothing else is sent
-  setAcceptHoverEvents(true);
-  // the canvas is drawn by the core under the scene graph, not by a scene graph node
+  // the panes (SumiPane, its children in QML) take the input; this item is only their frame and the
+  //  coordinate space of the QML floating over them
+  setAcceptedMouseButtons(Qt::NoButton);
+  // nothing here is drawn by a scene graph node: the core draws each pane under the scene graph
   setFlag(ItemHasContents, false);
   // SDL's queue carries the core's timers (long press, kinetic scroll, hold to snap) and wakeups from
   //  its background threads; nothing here can wait on it, so it is polled
@@ -106,12 +110,27 @@ void SumiCanvas::renderCanvas()
     }
   }
   if(m_ready) {
-    // the item's place in the window, in device pixels
+    // each pane's place in the window, in device pixels; a hidden pane (the second one, unsplit) stays empty
     const qreal ratio = m_window->effectiveDevicePixelRatio();
-    const QRectF rect = mapRectToScene(boundingRect());
-    const int left = int(rect.left()*ratio + 0.5), top = int(rect.top()*ratio + 0.5);
-    SumiHost::render(left, top, int(rect.right()*ratio + 0.5) - left, int(rect.bottom()*ratio + 0.5) - top,
-        int(m_window->height()*ratio + 0.5));
+    int rects[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    for(int pane = 0; pane < 2; ++pane) {
+      SumiPane* item = paneItem(pane);
+      if(!item || !item->isVisible())
+        continue;
+      const QRectF rect = item->mapRectToScene(item->boundingRect());
+      const int left = int(rect.left()*ratio + 0.5), top = int(rect.top()*ratio + 0.5);
+      rects[4*pane] = left;
+      rects[4*pane + 1] = top;
+      rects[4*pane + 2] = int(rect.right()*ratio + 0.5) - left;
+      rects[4*pane + 3] = int(rect.bottom()*ratio + 0.5) - top;
+    }
+    SumiHost::render(rects, 2, int(m_window->height()*ratio + 0.5));
+    // a pane that moved or changed size was resized in the core just now: what QML places by the core's
+    //  positions (the selection popup, the patch panel) is read again, after this frame
+    if(m_panesMoved) {
+      m_panesMoved = false;
+      QMetaObject::invokeMethod(this, [this](){ m_stateHash = 0; syncFromCore(); }, Qt::QueuedConnection);
+    }
   }
   m_rendering = false;
   m_window->endExternalCommands();
@@ -171,13 +190,17 @@ void SumiCanvas::syncFromCore()
     float popupX = 0, popupY = 0;
     bool pasteOnly = false;
     m_selectionPopupOpen = SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly);
-    m_selectionPopupPos = QPointF(popupX, popupY);
+    // the core's positions are the active pane's; QML places things in this item
+    const QPointF paneOffset = activePaneOffset();
+    m_selectionPopupPos = QPointF(popupX, popupY) + paneOffset;
     m_selectionPopupPasteOnly = pasteOnly;
     SumiHost::RegionState region;
     m_regionSelected = SumiHost::selectedRegion(&region);
     if(m_regionSelected) {
-      m_regionRect = QRectF(QPointF(region.rect[0], region.rect[1]), QPointF(region.rect[2], region.rect[3]));
-      m_regionView = QRectF(QPointF(region.view[0], region.view[1]), QPointF(region.view[2], region.view[3]));
+      m_regionRect = QRectF(QPointF(region.rect[0], region.rect[1]), QPointF(region.rect[2], region.rect[3]))
+          .translated(paneOffset);
+      m_regionView = QRectF(QPointF(region.view[0], region.view[1]), QPointF(region.view[2], region.view[3]))
+          .translated(paneOffset);
       m_regionKind = region.kind;
       m_regionSpacing = region.spacing;
       m_regionSliderPos = region.sliderPos;
@@ -683,12 +706,47 @@ static QQuickItem* topmostInputItem(QQuickItem* item, const QPointF& scenePos)
   return nullptr;
 }
 
-bool SumiCanvas::canvasIsTopmostAt(const QPointF& scenePos) const
+SumiPane* SumiCanvas::paneAt(const QPointF& scenePos) const
 {
   if(!m_window)
-    return false;
-  QQuickItem* hit = topmostInputItem(m_window->contentItem(), scenePos);
-  return hit == this;
+    return nullptr;
+  SumiPane* pane = qobject_cast<SumiPane*>(topmostInputItem(m_window->contentItem(), scenePos));
+  return pane && pane->canvas() == this ? pane : nullptr;
+}
+
+SumiPane* SumiCanvas::paneItem(int pane) const
+{
+  for(const QPointer<SumiPane>& item : m_panes) {
+    if(item && item->pane() == pane)
+      return item;
+  }
+  return nullptr;
+}
+
+QPointF SumiCanvas::activePaneOffset() const
+{
+  SumiPane* pane = paneItem(activePane());
+  return pane ? pane->mapToItem(this, QPointF(0, 0)) : QPointF(0, 0);
+}
+
+void SumiCanvas::registerPane(SumiPane* pane)
+{
+  if(!m_panes.contains(pane))
+    m_panes.append(pane);
+  paneGeometryChanged();
+}
+
+void SumiCanvas::unregisterPane(SumiPane* pane)
+{
+  m_panes.removeAll(pane);
+  if(m_penPane == pane)
+    m_penPane = nullptr;
+}
+
+void SumiCanvas::paneGeometryChanged()
+{
+  m_panesMoved = true;
+  requestFrame();
 }
 
 bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
@@ -700,18 +758,20 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
 
   auto* tablet = static_cast<QTabletEvent*>(event);
   const QPointF scenePos = tablet->position();  // window coordinates
-  const QPointF pos = mapFromScene(scenePos);
   if(type == QEvent::TabletPress) {
-    if(!canvasIsTopmostAt(scenePos))
+    m_penPane = paneAt(scenePos);
+    if(!m_penPane)
       return false;  // a pen on the toolbar: Qt synthesizes the mouse press the button wants
-    m_penOnCanvas = true;
   }
-  else if(!m_penOnCanvas) {
+  else if(!m_penPane) {
     // hover, or a stroke that started on a control
-    if(type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton && canvasIsTopmostAt(scenePos)) {
+    SumiPane* hovered = type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton ? paneAt(scenePos) : nullptr;
+    if(hovered) {
       // a hovering pen carries tags being placed, as in the ugui app
       if(SumiHost::pendingTagCount() > 0) {
-        SumiHost::pointer(SumiHost::POINTER_MOVE, SumiHost::SOURCE_PEN, float(pos.x()), float(pos.y()), 0, 0);
+        const QPointF pos = hovered->mapFromScene(scenePos);
+        SumiHost::pointer(hovered->pane(), SumiHost::POINTER_MOVE, SumiHost::SOURCE_PEN, float(pos.x()),
+            float(pos.y()), 0, 0);
         requestFrame();
       }
       tablet->accept();
@@ -719,6 +779,8 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
     }
     return false;
   }
+  SumiPane* pane = m_penPane;
+  const QPointF pos = pane->mapFromScene(scenePos);
   const bool eraser = tablet->pointerType() == QPointingDevice::PointerType::Eraser;
   // the tip is the left button; a barrel button is read by the core as the pen button
   unsigned int buttons = SumiHost::BUTTON_LEFT;
@@ -726,77 +788,101 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
     buttons |= SumiHost::BUTTON_RIGHT;
   const int pointerEvent = type == QEvent::TabletPress ? SumiHost::POINTER_PRESS
       : type == QEvent::TabletRelease ? SumiHost::POINTER_RELEASE : SumiHost::POINTER_MOVE;
-  SumiHost::pointer(pointerEvent, eraser ? SumiHost::SOURCE_ERASER : SumiHost::SOURCE_PEN,
+  SumiHost::pointer(pane->pane(), pointerEvent, eraser ? SumiHost::SOURCE_ERASER : SumiHost::SOURCE_PEN,
       float(pos.x()), float(pos.y()), float(tablet->pressure()), buttons);
   if(type == QEvent::TabletRelease)
-    m_penOnCanvas = false;
+    m_penPane = nullptr;
   syncFromCore();
   requestFrame();
   tablet->accept();
   return true;
 }
 
-void SumiCanvas::mousePressEvent(QMouseEvent* event)
-{
-  if(!coreAvailable()) {
-    event->ignore();
-    return;
-  }
-  const QPointF pos = event->position();
-  SumiHost::pointer(SumiHost::POINTER_PRESS, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
-      buttonMask(event->button()));
-  syncFromCore();
-  requestFrame();
-  event->accept();
-}
-
-void SumiCanvas::mouseMoveEvent(QMouseEvent* event)
+bool SumiCanvas::paneMouse(SumiPane* pane, QMouseEvent* event, int pointerEvent)
 {
   if(!coreAvailable())
-    return;
+    return false;
   const QPointF pos = event->position();
-  SumiHost::pointer(SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
-      buttonMask(event->buttons()));
+  // press and release name the button that changed, a move every button held
+  const unsigned int buttons = buttonMask(pointerEvent == PaneMove ? event->buttons() : Qt::MouseButtons(event->button()));
+  SumiHost::pointer(pane->pane(), pointerEvent, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1, buttons);
+  // a press can make the other half active; it and a release can change what the UI shows
+  if(pointerEvent != PaneMove)
+    syncFromCore();
   requestFrame();
-}
-
-void SumiCanvas::mouseReleaseEvent(QMouseEvent* event)
-{
-  if(!coreAvailable())
-    return;
-  const QPointF pos = event->position();
-  SumiHost::pointer(SumiHost::POINTER_RELEASE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
-      buttonMask(event->button()));
-  syncFromCore();
-  requestFrame();
+  return true;
 }
 
 // Buttonless motion goes to the core only while tags ride on the pointer (ScribbleArea::doMotionEvent moves
 //  them).  The ugui app sends all hover, but here every frame redraws the whole canvas, so other hover is
 //  left out until something needs it.
-void SumiCanvas::hoverMoveEvent(QHoverEvent* event)
+bool SumiCanvas::paneHover(SumiPane* pane, const QPointF& pos)
 {
-  if(!coreAvailable() || SumiHost::pendingTagCount() <= 0) {
-    event->ignore();
-    return;
-  }
-  const QPointF pos = event->position();
-  SumiHost::pointer(SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1, 0);
+  if(!coreAvailable() || SumiHost::pendingTagCount() <= 0)
+    return false;
+  SumiHost::pointer(pane->pane(), SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1, 0);
   requestFrame();
+  return true;
 }
 
-void SumiCanvas::wheelEvent(QWheelEvent* event)
+// the pane under the pointer scrolls or zooms, active or not
+bool SumiCanvas::paneWheel(SumiPane* pane, QWheelEvent* event)
 {
   if(!coreAvailable())
-    return;
+    return false;
   const QPointF pos = event->position();
   const QPoint angle = event->angleDelta();
   const Qt::KeyboardModifiers mods = event->modifiers();
-  SumiHost::wheel(angle.x()/120.0f, angle.y()/120.0f, mods & Qt::ControlModifier, mods & Qt::ShiftModifier,
-      float(pos.x()), float(pos.y()));
+  SumiHost::wheel(pane->pane(), angle.x()/120.0f, angle.y()/120.0f, mods & Qt::ControlModifier,
+      mods & Qt::ShiftModifier, float(pos.x()), float(pos.y()));
   syncFromCore();  // the page number follows a scroll
   requestFrame();
-  event->accept();
+  return true;
+}
+
+// --- split view
+
+int SumiCanvas::splitLayout() const { return m_ready ? SumiHost::splitLayout() : 0; }
+int SumiCanvas::activePane() const { return m_ready ? SumiHost::activePane() : 0; }
+bool SumiCanvas::splitPlaceholder() const { return m_ready && SumiHost::splitPlaceholderShown(); }
+
+QVariantList SumiCanvas::paneTabs() const
+{
+  if(!m_ready)
+    return {-1, -1};
+  return {SumiHost::paneTab(0), SumiHost::paneTab(1)};
+}
+
+bool SumiCanvas::closePane(int pane)
+{
+  return coreAvailable() && afterCore(SumiHost::closePane(pane));
+}
+
+void SumiCanvas::activatePane(int pane)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::activatePane(pane);
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::dismissSplitPlaceholder()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::dismissSplitPlaceholder();
+  syncFromCore();
+}
+
+int SumiCanvas::tabDropEdge(qreal width, qreal height, qreal x, qreal y) const
+{
+  return m_ready ? SumiHost::tabDropEdge(float(width), float(height), float(x), float(y)) : 3;
+}
+
+bool SumiCanvas::dropTab(int tabIdx, int pane, int edge)
+{
+  return coreAvailable() && afterCore(SumiHost::dropTab(tabIdx, pane, edge));
 }
 
 // --- the sidebar ---

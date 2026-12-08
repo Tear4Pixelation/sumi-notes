@@ -14,6 +14,10 @@ Item {
     property bool joinRight: false
     signal clicked()
     signal closeClicked()
+    // dragged past the drag distance: positions in the scene (the split view takes a tab dropped on the
+    //  canvas, SplitPanes.qml); a drag is no click
+    signal dragMoved(point scenePos)
+    signal dragReleased(point scenePos)
 
     implicitHeight: Tokens.tabHeight
     implicitWidth: Tokens.tabPaddingH * 2 + label.implicitWidth
@@ -52,7 +56,23 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: tab.clicked()
+        preventStealing: true
+        property point pressPos
+        property bool dragging: false
+        onPressed: event => { pressPos = Qt.point(event.x, event.y); dragging = false }
+        onPositionChanged: event => {
+            if (!pressed)
+                return
+            if (!dragging && Math.hypot(event.x - pressPos.x, event.y - pressPos.y) >= Qt.styleHints.startDragDistance)
+                dragging = true
+            if (dragging)
+                tab.dragMoved(mapToItem(null, event.x, event.y))
+        }
+        onReleased: event => {
+            if (dragging)
+                tab.dragReleased(mapToItem(null, event.x, event.y))
+        }
+        onClicked: if (!dragging) tab.clicked()
     }
 
     Text {

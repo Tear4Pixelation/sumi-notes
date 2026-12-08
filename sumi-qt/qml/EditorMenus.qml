@@ -6,8 +6,7 @@ import Sumi
 //  mainwindow.cpp createViewPopup, addMenuActions, AddPageMenu).  Entries name the core's actions, so a
 //  title, a shortcut and whether an item is on or available come from the core; an action that opens a
 //  ugui dialog runs, and the Qt UI tells that the dialog is not here yet (Main.qml, notice).
-// Left out on purpose, because the Qt UI shows one canvas and no ugui chrome: Split View, Status Bar,
-//  Whiteboard while syncing, Testing.  Editing a layout (right click on a ugui tile, "New layout") opens the
+// Left out on purpose, because the Qt UI has no ugui chrome: Status Bar, Whiteboard while syncing, Testing.  Editing a layout (right click on a ugui tile, "New layout") opens the
 //  ugui RulingDialog and is not offered.
 Item {
     id: menus
@@ -53,7 +52,14 @@ Item {
             [ { text: qsTr("Fullscreen"), icon: "ic_menu_fullscreen", trailing: "F11",
                 checked: () => menus.hostWindow.visibility === Window.FullScreen,
                 onTriggered: () => menus.toggleFullscreen() },
-              { action: "actionInvertColors", icon: "ic_menu_visible" } ]
+              { action: "actionInvertColors", icon: "ic_menu_visible" } ],
+            // the core's split toggle (Ctrl+T, checked while split) and its four layouts (SplitPanes.qml)
+            [ { action: "actionSplitView", icon: "ic_menu_split_lr" },
+              { text: qsTr("Split Layout"), icon: "ic_menu_split_tb", submenu: [
+                  [ { action: "actionSplitV12", icon: "ic_menu_split_lr" },
+                    { action: "actionSplitV21", icon: "ic_menu_split_rl" },
+                    { action: "actionSplitH12", icon: "ic_menu_split_tb" },
+                    { action: "actionSplitH21", icon: "ic_menu_split_bt" } ] ] } ]
         ]
     }
 

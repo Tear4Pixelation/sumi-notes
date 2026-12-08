@@ -23,13 +23,16 @@ bool init(int argc, char** argv, void* (*glGetProcAddress)(const char*), float d
 bool pumpEvents();
 // milliseconds until the core's next timer is due, or -1 for none
 int msUntilNextTimer();
-// draws the active canvas into the currently bound framebuffer (fbHeight device pixels high), into the
-//  rectangle x, y, width x height device pixels, y down from the top - the canvas item's place in the window
-void render(int x, int y, int width, int height, int fbHeight);
-// x, y in the canvas's logical (device independent) pixels; pressure 0..1 (1 for a mouse)
-void pointer(int event, int source, float x, float y, float pressure, unsigned int buttons);
-// dx, dy in wheel notches (120 angle units = 1)
-void wheel(float dx, float dy, bool ctrl, bool shift, float x, float y);
+// A pane is one ScribbleArea: 0, and 1 while the view is split (see "split view" below).
+// draws every pane into the currently bound framebuffer (fbHeight device pixels high): pane i into
+//  rects[4*i..4*i+3] = x, y, width, height device pixels, y down from the top - its item's place in the
+//  window.  A pane the split does not show, or an empty rect, is skipped.
+void render(const int* rects, int paneCount, int fbHeight);
+// x, y in the pane item's logical (device independent) pixels; pressure 0..1 (1 for a mouse).  A press
+//  makes the pane the active one (the one the toolbar, menus and every other call here act on).
+void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons);
+// dx, dy in wheel notches (120 angle units = 1); the pane under the pointer, active or not
+void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);
 
 void undo();
 void redo();
@@ -120,6 +123,28 @@ int activeTab();  // -1 for an untitled document
 int tabTitle(int idx, char* out, int maxLen);
 bool switchToTab(int idx);
 bool closeTab(int idx);
+
+// --- split view (docs/agent/qt-spike.md "Split view"): scribbleAreas[0] and [1], MainWindow::toggleSplitView.
+//  Opened and toggled by the core's actions (actionSplitView, actionSplitH12/H21/V12/V21) through
+//  triggerAction; these give the host the rest.
+// 0 unsplit, else where the second pane is: 1 below (H12), 2 above (H21), 3 right (V12), 4 left (V21)
+int splitLayout();
+int activePane();
+void activatePane(int pane);  // as a press in it does, without the press
+// the tab a pane shows, -1 for an untitled document or a pane not shown
+int paneTab(int pane);
+// a fresh second pane offers "This Document" / "Open Document" before it shows anything (MainWindow's
+//  split placeholder); dismissing it keeps the document it already shows
+bool splitPlaceholderShown();
+void dismissSplitPlaceholder();
+// closes one half: 1 as the toggle does, 0 moves the second pane's document and view into the first
+bool closePane(int pane);
+// which edge of a width x height pane a tab dropped at x, y opens the second pane on (DropEdge: 0 left,
+//  1 right, 2 top, 3 bottom), as the ugui drop decides it
+int tabDropEdge(float width, float height, float x, float y);
+// a tab dropped on a pane: split, it replaces what the pane shows; unsplit, the second pane opens at
+//  `edge` showing it (ScribbleApp::dropTabOnArea)
+bool dropTab(int tabIdx, int pane, int edge);
 
 // --- page position of the active pane, 1-based page
 int currentPage();

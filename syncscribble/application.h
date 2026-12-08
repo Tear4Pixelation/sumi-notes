@@ -9,6 +9,7 @@ class Painter;
 class SvgGui;
 class Window;
 class Dialog;
+class ScribbleArea;
 struct SDL_Window;
 struct NVGpath;
 
@@ -35,10 +36,13 @@ public:
   // Qt Quick host (sumi-qt/, qthost/qthost.cpp): Qt owns the window, the GL context and the input
   static bool hostInit(int argc, char* argv[], void* (*glGetProcAddress)(const char*), float pxRatio,
       int screenWidth, int screenHeight);
-  // the canvas into x, y, width x height device pixels (y down) of the bound framebuffer, fbHeight high
-  static void hostRender(int x, int y, int width, int height, int fbHeight);
-  static void hostPointer(int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure);
-  static void hostWheel(float dx, float dy, bool ctrl, bool shift, float x, float y);
+  // each pane (scribbleAreas[i]) into rects[4*i..] = x, y, width, height device pixels (y down) of the bound
+  //  framebuffer, fbHeight high; a pane the split does not show (or with an empty rect) is skipped
+  static void hostRender(const int* rects, int paneCount, int fbHeight);
+  // pane: index into scribbleAreas; x, y relative to that pane's item.  A press makes the pane the active one
+  static void hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure);
+  static void hostWheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);
+  static ScribbleArea* hostPaneArea(int pane);  // NULL if the split does not show it
   static void hostShutdown();
   static float hostPxRatio;
   static int hostScreenWidth, hostScreenHeight;  // device pixels
