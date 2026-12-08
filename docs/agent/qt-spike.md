@@ -761,9 +761,11 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
   display has no tablet. Touch and multitouch are not forwarded at all.
-- **Quitting does not save the open document** (window close or SIGTERM): `SumiHost::shutdown` deletes
-  `ScribbleApp`, whose destructor writes the config but never calls `appSuspending()`, so unsaved strokes
-  are lost. Found while testing pen persistence (2026-12-08), not fixed.
+- **Quitting saves without asking** (window close, SIGTERM/SIGINT): `Application::hostShutdown` calls
+  `appSuspending()` before deleting `ScribbleApp`, as the app does going to the background - every
+  modified document saved, an untitled one to a recovery file. It used to delete the app unsaved and lose
+  the strokes (found 2026-12-08, fixed the same day; checked: a stroke, SIGTERM, the file grew). The
+  window is gone by then, so there is no "Save changes?" prompt on quit yet.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.

@@ -1047,6 +1047,11 @@ void Application::hostWheel(float dx, float dy, bool ctrl, bool shift, float x, 
 
 void Application::hostShutdown()
 {
+  // quitting (window closed, SIGTERM/SIGINT) used to delete the app without saving: unsaved strokes were lost.
+  //  Save as on going to the background - every modified document, an untitled one to a recovery file - since
+  //  the window is already gone and nothing can prompt any more.
+  if(ScribbleApp::app)
+    ScribbleApp::app->appSuspending();
   delete ScribbleApp::app;
   ScribbleApp::app = NULL;
   delete gui;
