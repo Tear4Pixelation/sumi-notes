@@ -408,6 +408,18 @@ QtObject {
     readonly property int toolbarTopMargin: 8         // below the top bar (user: 12 was large)
     readonly property int selectionBarOffset: 12      // from the selection's corner
 
+    // --- Paper Patch panel (RegionPanel.qml): toolbars beside the selected patch ---
+    // from the patch's outline: clear of the core-drawn handles past it (size handles ~16 past the corners,
+    //  the rotate grip 24 above, each with a ~13 hit radius), so the panel never covers one
+    readonly property int regionPanelGap: 32
+    // its spacing slider, inside a toolbar: the Settings slider's track, a handle as tall as a button
+    readonly property int toolbarSliderHandleHeight: buttonSize
+    readonly property int toolbarSliderTrackHeight: sliderTrackHeight
+    readonly property int toolbarSliderPaddingH: 8     // between the track's ends and the toolbar's
+    readonly property int regionSpacingLabelWidth: 32  // the spacing's number, at most three digits
+    readonly property color toolbarSliderActive: selectedContainer
+    readonly property color toolbarSliderInactive: MaterialColors.secondaryContainer
+
     // --- snackbar, page indicator ---
     readonly property int snackbarHeight: 48
     readonly property int snackbarCorner: 4

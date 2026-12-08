@@ -5,12 +5,17 @@
 var codepoints = {
     "arrow_down": 0xE5DB,
     "arrow_up": 0xE5D8,
+    "background_dot_small": 0xF514,
+    "border_outer": 0xE22F,
     "check": 0xE5CA,
     "chevron_down": 0xE5CF,
     "chevron_left": 0xE408,
     "chevron_right": 0xE409,
     "chevron_up": 0xE5CE,
+    "density_medium": 0xEB9E,
     "folder_zip": 0xEB2C,
+    "format_color_fill": 0xE23A,
+    "grid_4x4": 0xF016,
     "group_add": 0xE7F0,
     "ic_folder": 0xE2C7,
     "ic_menu_accept": 0xE5CA,
@@ -105,5 +110,8 @@ var codepoints = {
     "ic_menu_view": 0xE417,
     "ic_menu_visible": 0xE417,
     "ic_menu_zoom": 0xE8FF,
-    "ic_tag": 0xE9EF
+    "ic_tag": 0xE9EF,
+    "line_axis": 0xEA9A,
+    "music_note": 0xE3A1,
+    "straighten": 0xE41C
 }

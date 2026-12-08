@@ -104,6 +104,37 @@ void setSelectionColor(unsigned int argb);   // snapped to the theme like a swat
 void setSelectionDashStyle(int style);
 bool moveSelectionToLayer(int layerId);
 
+// --- the Paper Patch (ruling region) panel (docs/agent/ruling-regions.md, MainWindow::buildRegionPanel):
+//  the selected region and what its panel shows.  The frame and handles stay core-drawn in the canvas;
+//  only the panel is the host's.  rectOut (4: left, top, right, bottom) is the region's outline's bounds
+//  and viewOut (4) the canvas view, in canvas logical pixels.  false when no region is selected.
+enum RegionKind { REGION_KIND_LINED = 0, REGION_KIND_SQUARED, REGION_KIND_DOTTED, REGION_KIND_STAFF,
+    REGION_KIND_AXES, REGION_KIND_COUNT };
+struct RegionState {
+  float rect[4];
+  float view[4];
+  int kind;          // RegionKind
+  float spacing;     // yRuling: a line pitch, or a whole staff band for music
+  float sliderPos;   // where the spacing slider stands, 0..1 (logarithmic, its range depends on staff)
+  bool opaque;       // "Background": covers what is behind the patch with plain paper
+  bool outline;
+  bool angled;       // angle != 0, so Level has something to do
+  bool sliding;      // a spacing drag is under way (previewed, not yet recorded)
+};
+bool selectedRegion(RegionState* stateOut);
+// translated title of a kind (the kind menu's items, the panel's kind button)
+int regionKindTitle(int kind, char* out, int maxLen);
+// each does what the ugui panel's control does, through the same MainWindow functions, so undo and live
+//  update behave the same: a kind pick, Background and Outline toggles, Level and Delete are one undo step
+//  each; a spacing drag previews every step and is recorded as one step by endRegionSlide()
+void setRegionKind(int kind);
+float slideRegionSpacing(float sliderPos);  // returns the spacing now shown
+void endRegionSlide();
+void toggleRegionOpaque();
+void toggleRegionOutline();
+void levelRegion();
+void deleteRegion();
+
 // --- notices: things the core would have shown in a ugui window the host has no version of yet (a modal
 //  dialog, a message box).  postNotice is the core's side.
 void postNotice(const char* text);

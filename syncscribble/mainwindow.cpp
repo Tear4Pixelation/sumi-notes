@@ -647,6 +647,85 @@ static real regionSpacingToSlider(Dim spacing, bool staff = false)
   return std::log(spacing/lo)/std::log(hi/lo);
 }
 
+int MainWindow::regionKindOf(const RulingRegionParams& params) { return regionKind(params); }
+const char* MainWindow::regionKindName(int kind) { return regionKindTitle(kind); }
+real MainWindow::regionSliderPos(Dim spacing, bool staff) { return regionSpacingToSlider(spacing, staff); }
+
+void MainWindow::setSelRegionKind(int kind)
+{
+  ScribbleArea* area = app->activeArea();
+  // a pitch the conversion changes is scaled about the red handle, as the spacing slider does
+  Point handle = area ? area->pinSelRegionHandle() : Point(NaN, NaN);
+  editSelRegion([kind, handle](RulingRegionParams& p){
+    // a staff's yRuling is a whole band, a line pitch's multiple, so switching to or from music
+    //  converts rather than keeping the number
+    bool wasStaff = p.staff;
+    Dim pitch = p.yRuling > 0 ? p.yRuling : Page::BLANK_Y_RULING;
+    if(kind == REGION_STAFF && !wasStaff)
+      pitch = std::round(std::min(std::max(pitch*STAFF_BAND_SPACES/2.5, regionMinStaffBand), regionMaxStaffBand));
+    else if(kind != REGION_STAFF && wasStaff)
+      pitch = std::round(std::min(std::max(pitch*2.5/STAFF_BAND_SPACES, regionMinSpacing), regionMaxSpacing));
+    p.staff = kind == REGION_STAFF;
+    Dim newXRuling = kind == REGION_LINED || kind == REGION_STAFF ? 0 : pitch;
+    if(std::isfinite(handle.x))
+      p.setPitchesAbout(handle, newXRuling, pitch);
+    else {
+      p.yRuling = pitch;
+      p.xRuling = newXRuling;
+    }
+    // a coordinate system starts with its (0, 0) in the middle of the patch, so all four quadrants
+    //  show; the red handle then moves it
+    if(kind == REGION_AXES && !p.axes) {
+      RulingFrame frame = p.frame();
+      Rect localBounds;
+      for(const Point& corner : p.corners)
+        localBounds.rectUnion(frame.toLocal(corner));
+      p.origin = frame.toPage(localBounds.center());
+    }
+    p.axes = kind == REGION_AXES;
+    if(kind != REGION_DOTTED)
+      p.dotRadius = 0;
+    else if(p.dotRadius <= 0)
+      p.dotRadius = std::max(Dim(1), pitch/20);
+  });
+}
+
+Dim MainWindow::slideSelRegionSpacing(real pos)
+{
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  if(!region)
+    return NaN;
+  if(!regionSlideStart) {
+    regionSlideStart.reset(new RulingRegionParams(region->regionParams()));
+    regionSlideHandle = area->pinSelRegionHandle();
+  }
+  Dim spacing = regionSliderToSpacing(pos, region->regionParams().staff);
+  // always from the drag's start, so the rounding of each step does not creep into the phase; scaled
+  //  about the red handle, which therefore keeps its place among the lines (setPitchesAbout)
+  RulingRegionParams params = *regionSlideStart;
+  params.setPitchesAbout(regionSlideHandle, params.xRuling > 0 ? spacing : 0, spacing);
+  params.sanitize();
+  area->previewSelRegionParams(params);
+  return spacing;
+}
+
+// a drag previews; releasing it records the whole drag as one undo step
+void MainWindow::endSelRegionSlide()
+{
+  if(!regionSlideStart)
+    return;
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  std::unique_ptr<RulingRegionParams> start = std::move(regionSlideStart);
+  if(region) {
+    RulingRegionParams dragged = region->regionParams();
+    area->previewSelRegionParams(*start);  // the undo item records what is there when it is made
+    if(dragged.yRuling != start->yRuling || dragged.xRuling != start->xRuling)
+      area->setSelRegionParams(dragged);
+  }
+}
+
 // The selection popup's layer list, rebuilt each time the popup opens (never while it is open, since its
 //  items close it).  Top layer first, as the sidebar lists them; the layer already holding the whole
 //  selection is ticked and disabled, and a locked layer shows its lock - moving there is allowed (it is
@@ -754,43 +833,7 @@ void MainWindow::buildRegionPanel()
   regionKindBtn->selectFirst(".title")->node->parent()->asContainerNode()->addChild(chevron);
   ArrowPopup* kindMenu = createArrowPopup(Menu::VERT_LEFT);
   for(int kind : {REGION_LINED, REGION_SQUARED, REGION_DOTTED, REGION_STAFF, REGION_AXES}) {
-    kindMenu->addItem(regionKindTitle(kind), regionKindIcon(kind), [this, kind](){
-      ScribbleArea* area = app->activeArea();
-      // a pitch the conversion changes is scaled about the red handle, as the spacing slider does
-      Point handle = area ? area->pinSelRegionHandle() : Point(NaN, NaN);
-      editSelRegion([kind, handle](RulingRegionParams& p){
-        // a staff's yRuling is a whole band, a line pitch's multiple, so switching to or from music
-        //  converts rather than keeping the number
-        bool wasStaff = p.staff;
-        Dim pitch = p.yRuling > 0 ? p.yRuling : Page::BLANK_Y_RULING;
-        if(kind == REGION_STAFF && !wasStaff)
-          pitch = std::round(std::min(std::max(pitch*STAFF_BAND_SPACES/2.5, regionMinStaffBand), regionMaxStaffBand));
-        else if(kind != REGION_STAFF && wasStaff)
-          pitch = std::round(std::min(std::max(pitch*2.5/STAFF_BAND_SPACES, regionMinSpacing), regionMaxSpacing));
-        p.staff = kind == REGION_STAFF;
-        Dim newXRuling = kind == REGION_LINED || kind == REGION_STAFF ? 0 : pitch;
-        if(std::isfinite(handle.x))
-          p.setPitchesAbout(handle, newXRuling, pitch);
-        else {
-          p.yRuling = pitch;
-          p.xRuling = newXRuling;
-        }
-        // a coordinate system starts with its (0, 0) in the middle of the patch, so all four quadrants
-        //  show; the red handle then moves it
-        if(kind == REGION_AXES && !p.axes) {
-          RulingFrame frame = p.frame();
-          Rect localBounds;
-          for(const Point& corner : p.corners)
-            localBounds.rectUnion(frame.toLocal(corner));
-          p.origin = frame.toPage(localBounds.center());
-        }
-        p.axes = kind == REGION_AXES;
-        if(kind != REGION_DOTTED)
-          p.dotRadius = 0;
-        else if(p.dotRadius <= 0)
-          p.dotRadius = std::max(Dim(1), pitch/20);
-      });
-    });
+    kindMenu->addItem(regionKindTitle(kind), regionKindIcon(kind), [this, kind](){ setSelRegionKind(kind); });
   }
   setupPopupMenu(regionKindBtn, kindMenu);
   setupTooltip(regionKindBtn, _("Lines, squares, dots or music staves inside the patch"));
@@ -801,36 +844,13 @@ void MainWindow::buildRegionPanel()
   regionSpacingText = createTextBox("40");
   regionSpacingText->setMargins(0, 0, 0, floatPad);
   regionSpacingSlider->onValueChanged = [this](real pos){
-    ScribbleArea* area = app->activeArea();
-    Element* region = area ? area->selectedRegion() : NULL;
-    if(!region)
-      return;
-    if(!regionSlideStart) {
-      regionSlideStart.reset(new RulingRegionParams(region->regionParams()));
-      regionSlideHandle = area->pinSelRegionHandle();
-    }
-    Dim spacing = regionSliderToSpacing(pos, region->regionParams().staff);
-    // always from the drag's start, so the rounding of each step does not creep into the phase; scaled
-    //  about the red handle, which therefore keeps its place among the lines (setPitchesAbout)
-    RulingRegionParams params = *regionSlideStart;
-    params.setPitchesAbout(regionSlideHandle, params.xRuling > 0 ? spacing : 0, spacing);
-    params.sanitize();
-    area->previewSelRegionParams(params);
-    regionSpacingText->setText(fstring("%.0f", spacing).c_str());
+    Dim spacing = slideSelRegionSpacing(pos);
+    if(std::isfinite(spacing))
+      regionSpacingText->setText(fstring("%.0f", spacing).c_str());
   };
-  // a drag previews; releasing it records the whole drag as one undo step
   regionSpacingSlider->selectFirst(".slider-handle")->addHandler([this](SvgGui*, SDL_Event* event){
-    if(event->type == SDL_FINGERUP && regionSlideStart) {
-      ScribbleArea* area = app->activeArea();
-      Element* region = area ? area->selectedRegion() : NULL;
-      std::unique_ptr<RulingRegionParams> start = std::move(regionSlideStart);
-      if(region) {
-        RulingRegionParams dragged = region->regionParams();
-        area->previewSelRegionParams(*start);  // the undo item records what is there when it is made
-        if(dragged.yRuling != start->yRuling || dragged.xRuling != start->xRuling)
-          area->setSelRegionParams(dragged);
-      }
-    }
+    if(event->type == SDL_FINGERUP)
+      endSelRegionSlide();
     return false;
   });
   setupTooltip(regionSpacingSlider, _("Spacing of the lines inside the patch"));

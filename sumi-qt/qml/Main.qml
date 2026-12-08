@@ -173,6 +173,10 @@ Window {
             canvas: canvas
         }
 
+        RegionPanel {
+            canvas: canvas
+        }
+
         // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas.  Not on
         //  the sidebar button: that press closing it first made the button's click open it again
         MouseArea {

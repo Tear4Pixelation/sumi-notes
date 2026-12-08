@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QPointF>
+#include <QRectF>
 #include <QQuickItem>
 #include <QStringList>
 #include <QTimer>
@@ -39,6 +40,17 @@ class SumiCanvas : public QQuickItem
   //  or a width change does not change the ui state hash
   Q_PROPERTY(QVariantMap selection READ selection NOTIFY selectionChanged)
   Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY uiChanged)
+  // the selected Paper Patch, for RegionPanel.qml (SumiHost::selectedRegion): its outline's bounds and the
+  //  canvas view in this item's coordinates, and what the panel shows
+  Q_PROPERTY(bool regionSelected READ regionSelected NOTIFY uiChanged)
+  Q_PROPERTY(QRectF regionRect READ regionRect NOTIFY uiChanged)
+  Q_PROPERTY(QRectF regionView READ regionView NOTIFY uiChanged)
+  Q_PROPERTY(int regionKind READ regionKind NOTIFY uiChanged)
+  Q_PROPERTY(qreal regionSpacing READ regionSpacing NOTIFY uiChanged)
+  Q_PROPERTY(qreal regionSliderPos READ regionSliderPos NOTIFY uiChanged)
+  Q_PROPERTY(bool regionOpaque READ regionOpaque NOTIFY uiChanged)
+  Q_PROPERTY(bool regionOutline READ regionOutline NOTIFY uiChanged)
+  Q_PROPERTY(bool regionAngled READ regionAngled NOTIFY uiChanged)
   Q_PROPERTY(bool editorTabBar READ editorTabBar NOTIFY uiChanged)
   // the sidebar's lists, kept only while `listsWanted` (building the outline loads every page, once per
   //  document, so it is not done while no sidebar shows it).  outline: {title, level, page, hasChildren}
@@ -75,6 +87,15 @@ public:
   QVariantMap selection() const { return m_selection; }
   bool lightTheme() const;
   bool editorTabBar() const;
+  bool regionSelected() const { return m_regionSelected; }
+  QRectF regionRect() const { return m_regionRect; }
+  QRectF regionView() const { return m_regionView; }
+  int regionKind() const { return m_regionKind; }
+  qreal regionSpacing() const { return m_regionSpacing; }
+  qreal regionSliderPos() const { return m_regionSliderPos; }
+  bool regionOpaque() const { return m_regionOpaque; }
+  bool regionOutline() const { return m_regionOutline; }
+  bool regionAngled() const { return m_regionAngled; }
   bool listsWanted() const { return m_listsWanted; }
   void setListsWanted(bool wanted);
   QVariantList outline() const { return m_outline; }
@@ -103,6 +124,15 @@ public:
   // the document's layers now, top first ({id, name, locked, hidden, zIndex}), for a menu opened outside
   //  the sidebar (the `layers` property is kept only while listsWanted)
   Q_INVOKABLE QVariantList layerList() const;
+  // the Paper Patch panel's controls (qthost_api.h): each is what the ugui panel's control does
+  Q_INVOKABLE QString regionKindTitle(int kind) const;
+  Q_INVOKABLE void setRegionKind(int kind);
+  Q_INVOKABLE qreal slideRegionSpacing(qreal sliderPos);  // previews; returns the spacing
+  Q_INVOKABLE void endRegionSlide();                      // records the drag as one undo step
+  Q_INVOKABLE void toggleRegionOpaque();
+  Q_INVOKABLE void toggleRegionOutline();
+  Q_INVOKABLE void levelRegion();
+  Q_INVOKABLE void deleteRegion();
   Q_INVOKABLE int configInt(const QString& name, int fallback) const;
   Q_INVOKABLE void setConfigInt(const QString& name, int value);
   // the sidebar's actions, each one undo step in the core where it is an edit (qthost_api.h)
@@ -213,6 +243,15 @@ private:
   QVariantMap m_selection;
   void refreshSelection();
   QPointF m_selectionPopupPos;
+  bool m_regionSelected = false;
+  QRectF m_regionRect;
+  QRectF m_regionView;
+  int m_regionKind = 0;
+  qreal m_regionSpacing = 0;
+  qreal m_regionSliderPos = 0;
+  bool m_regionOpaque = false;
+  bool m_regionOutline = false;
+  bool m_regionAngled = false;
   bool m_listsWanted = false;
   QVariantList m_outline;
   QVariantList m_layers;

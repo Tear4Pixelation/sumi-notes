@@ -345,6 +345,18 @@ unsigned long long uiStateHash()
   mix(hash, std::hash<double>()(app->hostSelPopupPos.x) ^ std::hash<double>()(app->hostSelPopupPos.y));
   ScribbleArea* area = activeArea();
   mix(hash, area && area->hasSelection());
+  // the Paper Patch panel: the region's place (it follows panning, zooming and resizing) and its params
+  RegionState region;
+  if(selectedRegion(&region)) {
+    for(float value : region.rect)
+      mix(hash, std::hash<float>()(value));
+    for(float value : region.view)
+      mix(hash, std::hash<float>()(value));
+    mix(hash, region.kind | (region.opaque << 4) | (region.outline << 5) | (region.angled << 6) | (region.sliding << 7));
+    mix(hash, std::hash<float>()(region.spacing));
+  }
+  else
+    mix(hash, 0x5e1ec7ed);
   mix(hash, notices.size());
   mix(hash, editorTabBar());
   // what the sidebar lists: outline(false) loads nothing (Sidebar::docState), the layer table serialized
@@ -482,6 +494,84 @@ bool moveSelectionToLayer(int layerId)
 {
   ScribbleDoc* doc = activeDoc();
   return doc && doc->moveSelToLayer(layerId) > 0;
+}
+
+// --- Paper Patch panel: the ugui panel's controls, through the same MainWindow functions
+
+bool selectedRegion(RegionState* stateOut)
+{
+  ScribbleArea* area = activeArea();
+  SvgGui* gui = Application::gui;
+  Element* region = area ? area->selectedRegion() : NULL;
+  if(!region || !gui || !ScribbleApp::win)
+    return false;
+  // window (UI unit) coordinates to the canvas's logical pixels, as selectionPopup
+  auto toCanvas = [gui](const Rect& rect, float* out) {
+    out[0] = float(rect.left/gui->inputScale);
+    out[1] = float(rect.top/gui->inputScale);
+    out[2] = float(rect.right/gui->inputScale);
+    out[3] = float(rect.bottom/gui->inputScale);
+  };
+  toCanvas(area->selRegionGlobalRect(), stateOut->rect);
+  toCanvas(area->globalViewRect(), stateOut->view);
+  const RulingRegionParams& params = region->regionParams();
+  stateOut->kind = MainWindow::regionKindOf(params);
+  stateOut->spacing = float(params.yRuling);
+  stateOut->sliderPos = float(MainWindow::regionSliderPos(params.yRuling, params.staff));
+  stateOut->opaque = params.opaque;
+  stateOut->outline = params.outline;
+  stateOut->angled = params.angle != 0;
+  stateOut->sliding = ScribbleApp::win->selRegionSliding();
+  return true;
+}
+
+int regionKindTitle(int kind, char* out, int maxLen)
+{
+  if(kind < 0 || kind >= REGION_KIND_COUNT)
+    return 0;
+  return copyOut(MainWindow::regionKindName(kind), out, maxLen);
+}
+
+void setRegionKind(int kind)
+{
+  if(ScribbleApp::win && kind >= 0 && kind < REGION_KIND_COUNT)
+    ScribbleApp::win->setSelRegionKind(kind);
+}
+
+float slideRegionSpacing(float sliderPos)
+{
+  return ScribbleApp::win ? float(ScribbleApp::win->slideSelRegionSpacing(sliderPos)) : NAN;
+}
+
+void endRegionSlide()
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->endSelRegionSlide();
+}
+
+void toggleRegionOpaque()
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->editSelRegion([](RulingRegionParams& params){ params.opaque = !params.opaque; });
+}
+
+void toggleRegionOutline()
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->editSelRegion([](RulingRegionParams& params){ params.outline = !params.outline; });
+}
+
+void levelRegion()
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->editSelRegion([](RulingRegionParams& params){ params.angle = 0; });
+}
+
+void deleteRegion()
+{
+  ScribbleArea* area = activeArea();
+  if(area && area->selectedRegion() && activeDoc())
+    activeDoc()->doCommand(ID_DELSEL);
 }
 
 bool lightTheme()
