@@ -28,6 +28,10 @@ class SumiCanvas : public QQuickItem
   Q_OBJECT
   QML_ELEMENT
   Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+  // the core's busy box (ProgressDialog.qml): shown while an import runs inside a core call
+  Q_PROPERTY(bool progressShown READ progressShown NOTIFY progressChanged)
+  Q_PROPERTY(QString progressTitle READ progressTitle NOTIFY progressChanged)
+  Q_PROPERTY(QString progressMessage READ progressMessage NOTIFY progressChanged)
   Q_PROPERTY(int revision READ revision NOTIFY uiChanged)
   Q_PROPERTY(int tool READ tool WRITE setTool NOTIFY toolChanged)
   Q_PROPERTY(QColor penColor READ penColor WRITE setPenColor NOTIFY penColorChanged)
@@ -314,6 +318,11 @@ public:
   // the core's message boxes (askMessageBox): the button the user picked in messageBoxRequested's dialog,
   //  by its index in `buttons`, or -1 when it was dismissed
   Q_INVOKABLE void answerMessageBox(int id, int buttonIndex);
+  // the page pageNumberRequested's dialog picked, 1-based, or 0 when it was cancelled
+  Q_INVOKABLE void answerPageNumber(int id, int pageNum);
+  bool progressShown() const { return m_progressShown; }
+  QString progressTitle() const { return m_progressTitle; }
+  QString progressMessage() const { return m_progressMessage; }
 
   // the crop dialog (docs/agent/screenshot.md; qthost_api.h "the crop dialog"): what it starts from,
   //  {kind, width, height, revision, hasBackground, layers, shapeKind (0 rect, 1 polygon), rect (QRectF),
@@ -392,6 +401,10 @@ signals:
   //  pick was made, else Documents, else home - always one that exists (a missing one opens the cwd)
   void filePickerRequested(int id, bool save, const QString& title, const QString& suggestedName,
       const QStringList& nameFilters, const QUrl& folder);
+  // which page of a document of pageCount pages to insert (SumiHost::askPageNumber); the core waits for
+  //  answerPageNumber(id, ...)
+  void pageNumberRequested(int id, const QString& title, const QString& prompt, int pageCount);
+  void progressChanged();
 
 protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
@@ -409,12 +422,19 @@ private:
   int askMessageBox(int type, const QString& title, const QString& message, const QStringList& buttons);
   static int filePickerHandler(void* context, bool save, const char* title, const char* suggestedName,
       const char* exts, char* pathOut, int maxLen);
+  static void progressHandler(void* context, const char* title, const char* message);
+  void reportProgress(const char* title, const char* message);
+  static int pageNumberHandler(void* context, const char* title, const char* prompt, int pageCount);
+  int askPageNumber(const QString& title, const QString& prompt, int pageCount);
   int askFilePath(bool save, const QString& title, const QString& suggestedName, const QString& exts, QString* path);
   void runStartup();
   void onActiveChanged();
-  // false while the core waits for a message box's or file picker's answer: nothing but rendering may call
-  //  into it then
-  bool coreAvailable() const { return m_ready && !m_messageBoxLoop && !m_filePickerLoop; }
+  // false while the core waits for a message box's, file picker's or page prompt's answer, or runs an import
+  //  with its busy box up: nothing but rendering may call into it then
+  bool coreAvailable() const
+  {
+    return m_ready && !m_messageBoxLoop && !m_filePickerLoop && !m_pageNumberLoop && !m_progressShown;
+  }
   SumiPane* paneAt(const QPointF& scenePos) const;  // the pane topmost under the point, if any
   SumiPane* paneItem(int pane) const;
   QPointF activePaneOffset() const;  // the active pane's top left in this item
@@ -474,4 +494,11 @@ private:
   int m_filePickerId = 0;
   QString m_filePickerPath;
   QString m_filePickerFolder;  // where the last file was picked
+  QEventLoop* m_pageNumberLoop = nullptr;  // the nested loop waiting for a page prompt's answer
+  int m_pageNumberId = 0;
+  int m_pageNumberAnswer = 0;
+  bool m_progressShown = false;  // the core's busy box is up: the core is inside an import
+  QString m_progressTitle;
+  QString m_progressMessage;
+  qint64 m_progressFrameTime = 0;  // when reportProgress last let a frame be drawn (ms since epoch)
 };

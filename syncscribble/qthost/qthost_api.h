@@ -612,6 +612,24 @@ void setFilePickerHandler(FilePickerHandler handler, void* context);
 // the core's side (filepicker.cpp): FILE_NOT_SHOWN with no handler set
 int askFilePath(bool save, const char* title, const char* suggestedName, const char* exts, char* pathOut, int maxLen);
 
+// --- the busy box of work done on the UI thread (ScribbleApp's ProgressBox: Import PDF, Insert PDF, Noteful
+//  import).  The core calls showProgress() with the box's title and the current message, again for every
+//  page, and endProgress() when done.  The handler (title NULL = done) shows it and lets the host draw a
+//  frame between pages - the call is inside the core, so while a box is up the host must not call into
+//  the core except to render, as for a message box (SumiCanvas::reportProgress).  No handler: nothing shown.
+typedef void (*ProgressHandler)(void* context, const char* title, const char* message);
+void setProgressHandler(ProgressHandler handler, void* context);
+void showProgress(const char* title, const char* message);
+void endProgress();
+
+// --- which page of a document of several to insert (the ugui TagNameDialog "Insert page (1-N)" of Insert PDF
+//  as an image and Insert Document).  Synchronous like a message box.  Returns the page, 1-based, 0 when
+//  cancelled, PAGE_NOT_SHOWN when it cannot ask now (no handler, a frame being drawn, another dialog waits).
+enum { PAGE_NOT_SHOWN = -1 };
+typedef int (*PageNumberHandler)(void* context, const char* title, const char* prompt, int pageCount);
+void setPageNumberHandler(PageNumberHandler handler, void* context);
+int askPageNumber(const char* title, const char* prompt, int pageCount);
+
 // --- a file dropped on the editor (ScribbleApp::dropFile, what the ugui app does with SDL_DROPFILE): a document
 //  opens (in a tab), an image is inserted, an external SVG pasted at (x, y) in canvas px
 void dropFile(const char* path, float x, float y);

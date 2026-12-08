@@ -77,6 +77,8 @@ queues events, so nothing re-enters while the window keeps answering the composi
 the size of its first layout, hence the fixed-width sizer rect: without it longer messages were
 squashed horizontally. There is no separate "Saving..." step any more: each page is written as it is
 made (below), so the end of an import only writes the closing block and the thumbnail.
+In the Qt host the box is QML (`SumiHost::showProgress`, `ProgressDialog.qml`), and the "Insert page (1-N)"
+prompt of the one-page inserts goes through `askInsertPage()` - see qt-spike.md, "PDF import".
 
 ## Resolution on save and file size
 

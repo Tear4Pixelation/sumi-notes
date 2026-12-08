@@ -3037,6 +3037,14 @@ class ProgressBox
 public:
   ProgressBox(const std::string& title)
   {
+#if SUMI_QT_HOST
+    // the Qt host shows its own box (ProgressDialog.qml) and draws the frames itself; a ugui popup here would
+    //  be an invisible modal over the headless window.  Shown by the first update(), which every caller makes
+    //  at once - shown here, its first frame had no message yet and the next one waited for the throttle
+    hostTitle = title;
+    hostShown = true;
+    return;
+#endif
     SvgGui* gui = Application::gui;
     if(!gui || gui->windows.empty() || !gui->windows.front()->isVisible())
       return;
@@ -3056,6 +3064,11 @@ public:
 
   void close()
   {
+#if SUMI_QT_HOST
+    if(hostShown)
+      SumiHost::endProgress();
+    hostShown = false;
+#endif
     if(!dialog) return;
     Application::gui->closeWindow(dialog);
     delete dialog;
@@ -3064,6 +3077,11 @@ public:
 
   void update(const std::string& msg)
   {
+#if SUMI_QT_HOST
+    // the host throttles its frames (SumiCanvas::reportProgress)
+    if(hostShown)
+      SumiHost::showProgress(hostTitle.c_str(), msg.c_str());
+#endif
     if(!dialog) return;
     msgText->setText(msg.c_str());
     // pages of a small PDF go by faster than they could be drawn
@@ -3078,7 +3096,32 @@ private:
   Dialog* dialog = NULL;
   TextBox* msgText = NULL;
   int64_t lastDraw = 0;
+#if SUMI_QT_HOST
+  std::string hostTitle;
+  bool hostShown = false;
+#endif
 };
+
+// "Insert page (1-N)": which page of a PDF or document of several Insert PDF (as an image) and Insert Document
+//  take, 0-based; -1 when cancelled.  The first page is suggested.  The Qt host asks with its own dialog
+//  (PageNumberDialog.qml); where it cannot ask now, the first page is taken rather than nothing inserted.
+static int askInsertPage(const char* title, int pageCount)
+{
+  if(pageCount <= 1)
+    return 0;
+  std::string prompt = fstring(_("Insert page (1-%d)"), pageCount);
+#if SUMI_QT_HOST
+  int pageNum = SumiHost::askPageNumber(title, prompt.c_str(), pageCount);
+  if(pageNum == SumiHost::PAGE_NOT_SHOWN)
+    return 0;
+  return pageNum > 0 ? pageNum - 1 : -1;
+#else
+  TagNameDialog dialog(prompt.c_str(), "1");
+  if(Application::execDialog(&dialog) != Dialog::ACCEPTED)
+    return -1;
+  return std::min(std::max(atoi(dialog.getName().c_str()), 1), pageCount) - 1;
+#endif
+}
 
 void ScribbleApp::importPDF()
 {
@@ -3180,14 +3223,9 @@ bool ScribbleApp::insertPdfPageAsImage(const std::string& pdfPath)
         fstring(_("Error importing %s: %s"), fileName.c_str(), renderer.error()));
     return false;
   }
-  int pageCount = renderer.numPages();
-  int pageIndex = 0;
-  if(pageCount > 1) {
-    TagNameDialog dialog(fstring(_("Insert page (1-%d)"), pageCount).c_str(), "1");
-    if(Application::execDialog(&dialog) != Dialog::ACCEPTED)
-      return false;
-    pageIndex = std::min(std::max(atoi(dialog.getName().c_str()), 1), pageCount) - 1;
-  }
+  int pageIndex = askInsertPage(_("Insert PDF"), renderer.numPages());
+  if(pageIndex < 0)
+    return false;
   Dim widthPt = 0, heightPt = 0;
   Image pageImage = renderer.render(pageIndex, std::max(72, cfg->Int("pdfImportDPI")),
       cfg->Bool("pdfImportLossy") ? Image::JPEG : Image::PNG, &widthPt, &heightPt);
@@ -3215,14 +3253,9 @@ void ScribbleApp::insertDocumentContent()
       messageBox(Warning, _("Error inserting document"), fstring(_("An error occured opening %s"), docDisplayName(filename).c_str()));
       return;
     }
-    int pageCount = otherDoc.numPages();
-    int pageIndex = 0;
-    if(pageCount > 1) {
-      TagNameDialog dialog(fstring(_("Insert page (1-%d)"), pageCount).c_str(), "1");
-      if(Application::execDialog(&dialog) != Dialog::ACCEPTED)
-        return;
-      pageIndex = std::min(std::max(atoi(dialog.getName().c_str()), 1), pageCount) - 1;
-    }
+    int pageIndex = askInsertPage(_("Insert Document"), otherDoc.numPages());
+    if(pageIndex < 0)
+      return;
     activeArea()->insertPageContent(otherDoc.pages[pageIndex]);
   });
 }

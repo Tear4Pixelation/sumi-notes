@@ -360,6 +360,10 @@ Window {
     LinkDialog { canvas: canvas }
     // every file the core asks for (Save As, exports, Insert Document / Image)
     CoreFilePicker { canvas: canvas }
+    // the core's busy box while it imports a PDF or a Noteful notebook on the UI thread
+    ProgressDialog { canvas: canvas }
+    // which page of a several-page PDF or document Insert PDF / Insert Document takes
+    PageNumberDialog { canvas: canvas }
 
     // files dropped on the window (the ugui app's SDL_DROPFILE).  The editor: ScribbleApp::dropFile, the same
     //  code (a document opens in a tab, an image is inserted, a foreign SVG pasted where it was dropped).  The

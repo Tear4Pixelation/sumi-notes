@@ -75,6 +75,8 @@ qt_add_qml_module(SumiQt
     qml/HomeScreen.qml
     qml/ConfirmDialog.qml
     qml/MessageDialog.qml
+    qml/ProgressDialog.qml
+    qml/PageNumberDialog.qml
     qml/DialogButton.qml
     qml/FabMenu.qml
     qml/FabMenuItems.qml
@@ -146,3 +148,10 @@ target_link_libraries(SumiQt PRIVATE
   ${SDL2_LIBRARIES}
   X11 Xi dl pthread
 )
+# A core built with PDF_IMPORT=1 (the default) has MuPDF in the same archive, and with it static copies of
+#  FreeType, libjpeg and zlib.  Qt loads the shared ones (fonts, the JPEG plugin, compression), and an
+#  executable exports any symbol a shared library on the link line refers to - so FT_*, jpeg_* (libjpeg 9,
+#  not Qt's libjpeg-turbo ABI) and zlib's would interpose Qt's.  --exclude-libs keeps every symbol of the
+#  core archive out of the dynamic table.  --gc-sections drops the parts of MuPDF nothing reaches (the core
+#  is compiled with -ffunction-sections -fdata-sections; docs/agent/pdf-import.md).
+target_link_options(SumiQt PRIVATE "LINKER:--exclude-libs,libsumicore.a" "LINKER:--gc-sections")
