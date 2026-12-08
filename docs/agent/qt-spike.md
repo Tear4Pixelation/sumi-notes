@@ -224,7 +224,8 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
 
 Header: the title and the bare document count on one baseline. The top bar fills the strip after the last
 tab with an empty tab surface joined to it (`TopBar.qml`, `tabFillerMinWidth`), so the row always ends at
-the View button.
+the View button. Room narrower than the smallest tab is no filler: the tabs stretch past their cap to
+take it (a stub after three tabs looked unfinished).
 
 Hiki's main window with the library in it (user decision: "like hiki main screen but the content is the
 grid of documents and the tree is the tags"). The rail on the window surface is the ugui library's sidebar,
@@ -280,18 +281,22 @@ documents.
 
 From androidx Compose `material3/SplitButton.kt` and `tokens/SplitButtonMediumTokens.kt` (Medium is 56
 tall, a FAB's height):
-- Two buttons 2 apart. Outer corners full; inner corners 4, 12 while pressed or hovered, moving on the
-  DefaultEffects spring (stiffness 1600, damping 1).
+- Two buttons 2 apart. Outer corners a FAB's 16, not the spec's full round (user: the pill looked weak at
+  this size); inner corners 4, 12 while pressed or hovered, moving on the DefaultEffects spring
+  (stiffness 1600, damping 1).
 - Leading: icon + label, 24 padding each side. Trailing: a 26 chevron with 15 padding, so 56 wide.
-- The trailing button is a toggle, checked while its menu is open: its shape becomes a circle (inner corner
-  50%) and the chevron turns 180 degrees. Compose's samples open a plain drop-down from it, so this is
-  `MenuPopup`, with `openAbove()` because the button is at the bottom; the chevron points up at rest.
+- The trailing button is a toggle, checked while its menu is open: its shape becomes a circle (every corner
+  half the height) and the chevron turns 180 degrees; it points up at rest. Compose's samples open a
+  drop-down from it, but here it opens a **FAB menu's items** (`FabMenuItems.qml`, user decision), the
+  same pills and stagger as `FabMenu`, stacked above the button. `SplitFab` fills the pane so a press
+  anywhere closes them; Escape too.
 - Colours and elevation are the FAB's (primary container, level 3), not a filled button's, because it
   floats over the grid.
 
-## FAB menu (`FabMenu.qml`, `MotionSpring.qml`) - not used now
+## FAB menu (`FabMenu.qml`, `FabMenuItems.qml`, `MotionSpring.qml`)
 
-Replaced on the home screen by the split FAB; kept for a screen with several equally common actions.
+`FabMenuItems` is the items column and its stagger, shared by the split FAB and `FabMenu` (the toggle FAB
+with items, not used on a screen now).
 
 The FAB menu is new in Material 3 Expressive (2025), and m3.material.io renders its spec pages with
 script. So the reference is the androidx Compose implementation: `material3/FloatingActionButtonMenu.kt`

@@ -53,13 +53,17 @@ Rectangle {
 
         readonly property int count: bar.canvas.tabs.length
         // equal shares of the strip, like the ugui bar's fitTabs()
-        readonly property real tabWidth: count === 0 ? 0 : Math.max(Tokens.tabMinWidth,
-            Math.min(Tokens.tabMaxWidth, (width - (count - 1) * Tokens.tabSpacing) / count))
-        readonly property real tabsWidth: count === 0 ? 0 : count * tabWidth + (count - 1) * Tokens.tabSpacing
+        readonly property real fairShare: count === 0 ? 0 : (width - (count - 1) * Tokens.tabSpacing) / count
+        readonly property real cappedWidth: Math.max(Tokens.tabMinWidth, Math.min(Tokens.tabMaxWidth, fairShare))
         // the rest of the strip after the last tab is an empty tab surface joined to it (user: a last tab
-        //  ending short of the row's end looked unfinished); none when the tabs already fill the strip
-        readonly property real fillerWidth: width - tabsWidth - (count > 0 ? Tokens.tabSpacing : 0)
-        readonly property bool hasFiller: fillerWidth >= Tokens.tabFillerMinWidth
+        //  ending short of the row's end looked unfinished)
+        readonly property real fillerRoom: width - (count === 0 ? 0
+            : count * cappedWidth + (count - 1) * Tokens.tabSpacing + Tokens.tabSpacing)
+        readonly property bool hasFiller: fillerRoom >= Tokens.tabFillerMinWidth
+        // too little left for the filler: the tabs take that sliver too, past their cap, so the row still
+        //  ends at the View button (user: three tabs left a gap)
+        readonly property real tabWidth: count === 0 ? 0 : hasFiller ? cappedWidth : Math.max(Tokens.tabMinWidth, fairShare)
+        readonly property real fillerWidth: fillerRoom
 
         Row {
             anchors.verticalCenter: parent.verticalCenter

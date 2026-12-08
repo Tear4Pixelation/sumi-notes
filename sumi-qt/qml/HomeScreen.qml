@@ -37,6 +37,8 @@ Rectangle {
     onVisibleChanged: {
         if (visible && canvas.ready)
             reload()
+        if (!visible)
+            addButton.menuOpen = false
     }
     Component.onCompleted: if (canvas.ready) reload()
     Connections {
@@ -445,22 +447,17 @@ Rectangle {
     SplitFab {
         id: addButton
         parent: pane
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: Tokens.fabMargin
         visible: home.library !== null
-        canvas: home.canvas
         text: qsTr("New Notebook")
         icon: "ic_menu_file_plus"
         onClicked: home.newNotebook()
-        menuGroups: [[
+        menuItems: [
             { text: qsTr("Import Document"), icon: "ic_menu_import", onTriggered: () => home.pickImport("document") },
             { text: qsTr("Import PDF"), icon: "ic_menu_pdf", enabled: home.canvas.pdfImportAvailable(),
               onTriggered: () => home.pickImport("pdf") },
-            { text: qsTr("Import Noteful"), icon: "folder_zip", onTriggered: () => home.pickImport("noteful") }
-        ], [
+            { text: qsTr("Import Noteful"), icon: "folder_zip", onTriggered: () => home.pickImport("noteful") },
             { text: qsTr("Join Whiteboard"), icon: "group_add", onTriggered: () => home.joinWhiteboard() }
-        ]]
+        ]
     }
 
     FileDialog {

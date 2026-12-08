@@ -172,7 +172,9 @@ QtObject {
     readonly property int tabCorner: 20               // full, where a tab does not meet another (inner: innerCorner)
     readonly property int tabSpacing: segmentGap      // joined, like the toolbars
     readonly property int tabMinWidth: 96             // ugui's floor and cap: the tabs share the strip equally
-    readonly property int tabFillerMinWidth: 24       // narrower, the empty surface after the tabs is left out
+    // narrower than the smallest tab, the empty surface after the tabs is left out and the tabs take the room
+    //  (user: a stub after three tabs looked unfinished)
+    readonly property int tabFillerMinWidth: tabMinWidth
     readonly property int tabMaxWidth: 360            //  (user: the wide tabs were better than title-sized)
     readonly property int tabCloseSize: 24            // close button on the active tab
     readonly property int tabCloseIconSize: 16

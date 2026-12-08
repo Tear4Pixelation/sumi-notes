@@ -5,27 +5,49 @@ import Sumi
 // M3 Expressive split button (May 2025), after androidx compose material3 SplitButton.kt
 //  (SplitButtonLayout, LeadingButton, TrailingButton) and SplitButtonMediumTokens, floating where a FAB
 //  goes (docs/agent/qt-spike.md "Split FAB"):
-//  - Two buttons 2 apart (BetweenSpace), both 56 tall (Medium).  Outer corners full; the inner corners
-//    4, 12 while pressed or hovered (InnerCornerCornerSize / InnerPressed..., InnerHovered...).
+//  - Two buttons 2 apart (BetweenSpace), both 56 tall (Medium).  The outer corners are a FAB's 16, not the
+//    split button's full round (user: a pill looked weak at this size); the inner corners 4, 12 while
+//    pressed or hovered (InnerCornerCornerSize / InnerPressed..., InnerHovered...).
 //  - Leading: the main action, icon + label, 24 padding each side (LeadingButtonLeading/TrailingSpace).
 //  - Trailing: a chevron (26) with 15 padding each side, so 56 wide.  It is a toggle: while its menu is
 //    open it is checked, its shape a full circle (TrailingInnerSelectedCornerCornerSizePercent 50) and
-//    the chevron turned 180 degrees, as in the Compose samples.  Its menu is a regular drop-down.
+//    the chevron turned 180 degrees, as in the Compose samples.  What it opens is not the samples'
+//    drop-down but a FAB menu's items (FabMenuItems, user decision), stacked above the button.
 //  - Shapes move on the DefaultEffects spring (shapeByInteraction).
 //  Colours and elevation are the FAB's (primary container, level 3), since it floats over the content.
+// Fills its parent (a press anywhere in it closes the menu); the button sits in the bottom right corner,
+//  Tokens.fabMargin in.
 Item {
     id: splitFab
 
-    required property SumiCanvas canvas
     property string text: ""
     property string icon: ""
-    property alias menuGroups: menu.groups
+    property var menuItems: []    // FabMenuItems' items
+    property bool menuOpen: false
     signal clicked()
 
-    implicitWidth: leading.width + Tokens.splitFabGap + trailing.width
-    implicitHeight: Tokens.splitFabHeight
-    width: implicitWidth
-    height: implicitHeight
+    anchors.fill: parent
+
+    // a press outside closes; only while open
+    MouseArea {
+        anchors.fill: parent
+        enabled: splitFab.menuOpen
+        onPressed: splitFab.menuOpen = false
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: splitFab.menuOpen
+        onActivated: splitFab.menuOpen = false
+    }
+
+    FabMenuItems {
+        anchors.right: buttons.right
+        anchors.bottom: buttons.top
+        anchors.bottomMargin: Tokens.fabMenuToButton
+        items: splitFab.menuItems
+        open: splitFab.menuOpen
+        onCloseRequested: splitFab.menuOpen = false
+    }
 
     // one half: the FAB colour, its shadow, a state layer, its corners given per side
     component Half: Item {
@@ -71,10 +93,18 @@ Item {
         }
     }
 
+    Item {
+        id: buttons
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Tokens.fabMargin
+        width: leading.width + Tokens.splitFabGap + trailing.width
+        height: Tokens.splitFabHeight
+
     Half {
         id: leading
         width: content.implicitWidth + 2 * Tokens.splitFabLeadingPadding
-        startRadius: height / 2
+        startRadius: Tokens.fabCorner
         endRadius: leadingCorner.value
         onTapped: splitFab.clicked()
 
@@ -110,16 +140,22 @@ Item {
         id: trailing
         x: leading.width + Tokens.splitFabGap
         width: Tokens.splitFabTrailingWidth
-        readonly property bool checked: menu.visible
-        // checked: a circle, so the start corners reach half the height; otherwise the inner corner
+        readonly property bool checked: splitFab.menuOpen
+        // checked: a circle (every corner half the height), as the FAB menu's close button
         startRadius: startCorner.value
-        endRadius: height / 2
-        onTapped: if (!checked) menu.openAbove(trailing, true)
+        endRadius: endCorner.value
+        onTapped: splitFab.menuOpen = !splitFab.menuOpen
 
         MotionSpring {
             id: startCorner
             target: trailing.checked ? Tokens.splitFabHeight / 2
                 : trailing.pressed || trailing.hovered ? Tokens.splitFabInnerCornerActive : Tokens.splitFabInnerCorner
+            stiffness: Tokens.defaultEffectsStiffness
+            dampingRatio: Tokens.defaultEffectsDamping
+        }
+        MotionSpring {
+            id: endCorner
+            target: trailing.checked ? Tokens.splitFabHeight / 2 : Tokens.fabCorner
             stiffness: Tokens.defaultEffectsStiffness
             dampingRatio: Tokens.defaultEffectsDamping
         }
@@ -139,9 +175,5 @@ Item {
         }
     }
 
-    MenuPopup {
-        id: menu
-        canvas: splitFab.canvas
-        minWidth: Tokens.homeMenuMinWidth
     }
 }
