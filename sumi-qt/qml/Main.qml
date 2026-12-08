@@ -348,6 +348,40 @@ Window {
         id: messageDialog
         onAnswered: (id, buttonIndex) => { if (id !== 0) canvas.answerMessageBox(id, buttonIndex) }
     }
+    // the selection bar's Create Link: opens itself when the core asks for it (canvas.linkRevision)
+    LinkDialog { canvas: canvas }
+    // every file the core asks for (Save As, exports, Insert Document / Image)
+    CoreFilePicker { canvas: canvas }
+
+    // files dropped on the window (the ugui app's SDL_DROPFILE).  The editor: ScribbleApp::dropFile, the same
+    //  code (a document opens in a tab, an image is inserted, a foreign SVG pasted where it was dropped).  The
+    //  home screen: the import FAB's path - into the library, then opened
+    function dropUrls(urls, x, y) {
+        for (const url of urls) {
+            if (window.homeShown) {
+                const name = url.toString().toLowerCase()
+                const kind = name.endsWith(".pdf") ? "pdf"
+                    : name.endsWith(".noteful") || name.endsWith(".zip") ? "noteful" : "document"
+                const docPath = canvas.importFile(kind, url)
+                if (docPath !== "" && canvas.openDocument(docPath))
+                    window.homeShown = false
+            }
+            else {
+                const point = canvas.mapFromItem(null, x, y)
+                canvas.dropFile(url, point.x, point.y)
+            }
+        }
+    }
+    DropArea {
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        onDropped: drop => {
+            if (!drop.hasUrls || !canvas.ready)
+                return
+            window.dropUrls(drop.urls, drop.x, drop.y)
+            drop.acceptProposedAction()
+        }
+    }
 
     // the core's Preferences dialog is ugui's; the Qt UI has its own (Ctrl+P, the overflow menu)
     SettingsDialog {

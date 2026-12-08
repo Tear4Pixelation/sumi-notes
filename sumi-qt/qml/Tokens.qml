@@ -574,6 +574,27 @@ QtObject {
     readonly property color cropToggleSelected: settingsChoiceSelected
     readonly property color textOnCropToggleSelected: textOnSettingsChoiceSelected
 
+    // --- Create Link (LinkDialog.qml, the ugui LinkDialog; docs/agent/links.md) ---
+    readonly property int linkDialogWidth: 420
+    readonly property int linkSectionGap: 16           // between the connected groups: type, target, colour
+    readonly property int linkRowHeight: menuItemHeight
+    readonly property int linkListGap: segmentGap      // rows are separate surfaces, joined
+    readonly property int linkListOuterCorner: settingsListOuterCorner
+    readonly property int linkListInnerCorner: settingsListInnerCorner
+    readonly property int linkListMaxRows: 5           // then the outline / document list scrolls
+    readonly property int linkIndent: rowIndent        // per outline level
+    readonly property int linkPageCountWidth: 64       // "of 123" after the page stepper
+    // a row at rest is a surface on the dialog's; the picked target is the active item (primary)
+    readonly property color linkRow: MaterialColors.surfaceContainerHighest
+    readonly property color textOnLinkRow: MaterialColors.onSurface
+    readonly property color linkRowSubtle: MaterialColors.onSurfaceVariant
+    readonly property color linkRowSelected: selectedContainer
+    readonly property color textOnLinkRowSelected: iconOnSelected
+    readonly property color linkChoice: menuChoice
+    readonly property color textOnLinkChoice: textOnMenuChoice
+    readonly property color linkChoiceSelected: menuChoiceSelected
+    readonly property color textOnLinkChoiceSelected: textOnMenuChoiceSelected
+
     // --- pen quick settings (OptionsRow) and their menus (ColorMenu, PenWidthMenu, PenOptionsMenu) ---
     // a preset's bar: the core's preview fraction (widthPreview over its cap) mapped by its square root from
     //  presetLineMin to presetLineMax, so a pen's 1 / 1.6 / 3 stay apart and a marker's bars fit the button;

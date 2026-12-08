@@ -760,6 +760,7 @@ Rectangle {
 
     FileDialog {
         id: importDialog
+        popupType: T.Popup.Item   // Qt's own dialog inside the window: a separate one crashed Xwayland on close
         property string kind: "document"
         title: kind === "pdf" ? qsTr("Import PDF") : kind === "noteful" ? qsTr("Import Noteful") : qsTr("Import Document")
         fileMode: FileDialog.OpenFile

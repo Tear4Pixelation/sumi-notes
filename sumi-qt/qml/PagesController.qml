@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Templates as T
 import QtCore
 import Sumi
 
@@ -111,6 +112,7 @@ Item {
 
     FileDialog {
         id: exportDialog
+        popupType: T.Popup.Item   // Qt's own dialog inside the window: a separate one crashed Xwayland on close
         property int kind: 0
         property var pageNums: []
         property url lastFolder: ""

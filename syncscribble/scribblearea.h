@@ -54,7 +54,7 @@ class ScribbleArea : public ScribbleView
 #ifdef SCRIBBLE_TEST
   friend class ScribbleTest;
 #endif
-  friend class LinkDialog;
+  friend struct LinkModel;  // the Create Link dialogs (ugui LinkDialog, the Qt host)
   // the outline sidebar navigates to a page, exactly as a link does (sidebar.cpp)
   friend class Sidebar;
   friend class ScribbleDoc;
