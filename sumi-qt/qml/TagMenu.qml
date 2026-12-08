@@ -49,12 +49,23 @@ T.Popup {
     property real anchorX: 0
     property real anchorY: 0
     property bool alignRight: false
+    property bool alignBottom: false   // anchorY is the menu's bottom (openAbove)
     // below an item, its left edge on the item's (its right with alignRight)
     function openBelow(item, alignRightEdge, gap) {
         const corner = item.mapToItem(parent, alignRightEdge ? item.width : 0, item.height)
         anchorX = corner.x
         anchorY = corner.y + (gap === undefined ? Tokens.menuOffset : gap)
         alignRight = !!alignRightEdge
+        alignBottom = false
+        open()
+    }
+    // above an item (a button of a bar at the window's bottom), its right edge on the item's with alignRight
+    function openAbove(item, alignRightEdge) {
+        const corner = item.mapToItem(parent, alignRightEdge ? item.width : 0, 0)
+        anchorX = corner.x
+        anchorY = corner.y - Tokens.menuOffset
+        alignRight = !!alignRightEdge
+        alignBottom = true
         open()
     }
     // at a point of an item (a menu item's place, a right click)
@@ -63,6 +74,7 @@ T.Popup {
         anchorX = point.x
         anchorY = point.y
         alignRight = false
+        alignBottom = false
         open()
     }
 
@@ -82,7 +94,8 @@ T.Popup {
     //  would never move it up (it ran off the window's bottom)
     x: Math.max(Tokens.menuOffset, Math.min(alignRight ? anchorX - implicitWidth : anchorX,
         (parent ? parent.width : 0) - implicitWidth - Tokens.menuOffset))
-    y: Math.max(Tokens.menuOffset, Math.min(anchorY, (parent ? parent.height : 0) - implicitHeight - Tokens.menuOffset))
+    y: Math.max(Tokens.menuOffset, Math.min(alignBottom ? anchorY - implicitHeight : anchorY,
+        (parent ? parent.height : 0) - implicitHeight - Tokens.menuOffset))
 
     Shortcut {
         sequence: "Escape"

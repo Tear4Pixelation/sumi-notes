@@ -514,15 +514,60 @@ documents.
   beside the rows use the same rule. The default tag (`defaultTag`) is the filter at start.
   The search field matches every word in the title. Cards are sorted newest first. The Pinned section
   (header without "+", like the Tags one) shows only while a tag is pinned.
+  - **Several tags** (`activeTags`, TagDocList's rules, [pinned-tags.md](pinned-tags.md)): single-select
+    replaces the pick but keeps the default tag (default + one at most); the rail's filter button (bottom
+    row, `ic_menu_filter`, filled while on) is Multi-select Tags, where picks accumulate; turning it off
+    keeps the default plus one other. Setting a default also turns it on. All Documents clears everything.
+  - **Matches all / some**: with two or more tags the grid splits into "Matches all selected tags", a rule,
+    and "Matches some selected tags" (more exact matches first, then newest: `TagStore::matchFilter` /
+    `partialMatchBefore` redone in `shownGroups`). The header title lists the tags. A GridView has no
+    sections, so the grid is two `Grid`s in a `Flickable` now (no delegate recycling; fine at library sizes,
+    the ugui grid builds every cell too). The content is moved in by the ring width so a picked card's ring
+    is not clipped.
 - **Cards.** A 1:√2 preview with 12 corners, outlined only when a page shows (white paper on a light
   pane needs an edge; the glyph placeholder is a tone of its own, user decision): the embedded thumbnail through `image://thumb/<path>?<mtime>`
   (the mtime in the id makes a saved document load a new one), or the cover colour with its band, or a
   document glyph. Then the title and "date · tags". **ulib `Image` decodes lazily**: `extractThumbnail()`
   gives an image whose `data` is null until `bytes()`. Reading `data` directly gave every card an empty
   preview.
-- **Menus.** A card: Open, Rename, Tags… (the tag menu, "Tag menu" below; each tick is saved at once),
-  Delete (asks first, `ConfirmDialog`). A tag: New Subtag, Rename, Pin/Unpin, Active by Default (pinned
-  tags only; unpinning clears it). "+" on the Tags header adds a root tag.
+- **Menus.** A card: Open, Select (select mode with this card picked); Manage Tags… (the ugui name; the
+  tag menu, "Tag menu" below; each tick is saved at once), Change Cover…, Rename; Delete (asks first,
+  `ConfirmDialog`). A tag: New Subtag, Rename; Pin/Unpin, Active by Default (pinned tags only; unpinning
+  clears it); Delete. "+" on the Tags header adds a root tag.
+- **Select mode** (TagDocList's select mode and bar, [ui-floating-bar.md](ui-floating-bar.md)): the header's
+  `ic_menu_multiselect` button (filled while on) or a card's Select. **A mode swaps the controls**: the
+  split FAB goes and the select bar stands in its corner, built like the Pages view's `PageSelectBar`
+  (connected `ToolbarSegment`s): the count at a fixed width (`homeSelectLabelWidth`, "Select documents" /
+  "3 selected"), Select All, Select None, Tag, Delete, then Done last. Buttons that would do nothing are
+  disabled, not hidden. Escape leaves (a `Shortcut` disabled while any of the screen's popups is up, or two
+  Escapes would be ambiguous and neither fire). Cards get the spec's marks (`cardRing*`, `cardBadge*`
+  tokens: ring 3 just outside the preview, badge 24 eight in from the top and end, 16 check; colours as the
+  Pages view's marks), no menu, and a click toggles. Documents the search or filter hides drop out of the
+  selection, as in ugui; the selection is by path, so it survives the rescan after a tag edit.
+  - **Delete** asks once for the lot ("Delete 3 documents?", the title when one) and calls
+    `SumiCanvas::deleteDocuments` (one rescan), which reports the names it could not delete.
+  - **Tag** is not in the ugui bar (asked for here): the tag menu above the button (`TagMenu.openAbove`,
+    new: anchored by its bottom, so it follows the menu's height once the tree is read), ticked = the tags
+    every selected document carries. A tick adds the tag to each, an untick takes it off each
+    (`setDocumentsTags`, one rescan). A tag only some carry shows unticked.
+- **Deleting a tag** asks what the ugui tag menu asks, in a `MessageDialog` instance of the screen's own
+  (`choiceDialog`, three buttons, the core box's look): a tag with subtags, "Keep Subtags" (moved up to its
+  parent) / "Delete All"; then, for a subtag whose documents would drop out of the parent
+  (`libraryDocsWithTagCount` = `docsWithTag`), `Tag "<parent>"` / "Remove Tag". A root tag without subtags
+  goes at once. The delete is `SumiHost::deleteLibraryTag`, the host's copy of `deleteTagWithUndo`
+  (TagDocList is never built in the host): the documents' own lists keep the dead id (inert), the
+  retagged ones get the parent, page tags of the deleted tags come off their pages through a file rewrite
+  (not through an open tab, whose undo history would not know; the tab sees an external change), each
+  file kept. **Undo** is the rail's `ic_menu_undo` button (enabled while a delete can be undone;
+  `undoLibraryTagDelete` = `undoTagDelete`), one step for the session. As in ugui, a restored tag is
+  appended to its siblings (`TagStore::restoreTag`), so it may come back lower in the list; pins of a
+  deleted tag stay in the config, so undo brings them back.
+- **Change Cover** (`TagDocList::changeCover`): the Create Notebook cover picker, now its own
+  `CoverPicker.qml` (on `PickerPopup.qml`, both moved out of `CreateNotebookDialog`), opened at the card,
+  with "No Cover" added (`allowNone`, as the ugui `ChangeCoverDialog` has); the current cover is ringed. A
+  pick is applied at once (no Apply step: it is a menu-like picker) by `setLibraryDocumentCover`, the
+  `coverColor` config written through the same rewrite as tags (`rewriteLibraryDocument`, shared now; an
+  open tab is changed and saved instead). No Cover writes 0, and the card shows the first page again.
 - **Adding: an M3 Expressive split button as the FAB** (`SplitFab.qml`, user decision), standing in for
   the ugui library's separate FABs: New Notebook is one tap, the chevron opens the rest in a menu. It
   replaced a FAB menu, which put a second tap in front of New Notebook, the action needed almost every time.
@@ -545,8 +590,16 @@ documents.
   when the core saves its config at a clean exit. SIGTERM/SIGINT are a clean exit (main.cpp turns them
   into `quit()`, and the core asks SDL for no signal handlers, whose SDL_QUIT the host never read - the
   app used to ignore SIGTERM). A SIGKILL still loses them.
-- Left out: page cards (tagged pages), deleting and moving tags, drag to tag, Change Cover in a card's
-  menu, multi-select, folders other than the library root.
+- Verified in the agent display (scratch library of copies of one Create Notebook notebook - hand-written
+  plain `.svg` files list but do not load, so tagging them silently does nothing): select 3, tag them,
+  deselect one, delete 2 (files gone, the third kept and tagged); delete a tag with subtags with Keep
+  Subtags (moved to the root) and Delete All, each undone; delete a subtag with Tag "parent" (the document
+  took the parent) and undo; Science + Literature in multi-select (all: 1, some: 3), and leaving
+  multi-select keeps one; Change Cover to a preset and to No Cover; Create Notebook's Cover tile after the
+  picker move. Not verified: Remove Tag (same path, retagDocs false), page tags coming off pages on a tag
+  delete and their undo, a delete with a document open in a tab, light theme.
+- Left out: page cards (tagged pages), moving tags (drag), drag to tag, folders other than the library
+  root, the tags' search field and its Manage-Tags-style list in the rail (the tag menu has search).
 
 ## Paper previews (`image://paper/`, `paperprovider.cpp`)
 
@@ -609,7 +662,8 @@ ugui dialog has no page size, so neither has this one.
   once, and `saveNewDocChoices` (the ugui dialog's `saveChoices`, split out) remembers them. A taken or
   impossible name shows an error under the field and keeps the dialog. The ugui flow's theme prompt after
   it (`askThemeForNewDoc`) is not run: the host would only skip it with a snackbar.
-- Cover: a picker built like a menu (`PickerPopup`, one `MenuSurface`) with the 12 preset swatches drawn
+- Cover: a picker built like a menu (`CoverPicker.qml` on `PickerPopup.qml`, one `MenuSurface`; shared with
+  the home screen's Change Cover) with the 12 preset swatches drawn
   as covers, the picked one ringed, and "Custom Color…" (QtQuick.Dialogs `ColorDialog`, made opaque).
   With the cover off the tile shows "No cover" and is disabled, keeping the color. Pages: the same
   `PaperChooser`, grid only, `app` colors, the current layout selected. Tags: the tag menu

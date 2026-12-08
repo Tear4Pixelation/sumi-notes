@@ -1233,6 +1233,78 @@ bool SumiCanvas::renameTag(const QString& id, const QString& name)
   return renamed;
 }
 
+int SumiCanvas::setDocumentsTags(const QVariantList& entries)
+{
+  if(!coreAvailable())
+    return 0;
+  int written = 0;
+  for(const QVariant& entry : entries) {
+    const QVariantMap fields = entry.toMap();
+    const QStringList tagIds = fields.value("tags").toStringList();
+    if(SumiHost::setLibraryDocumentTags(fields.value("path").toString().toUtf8().constData(),
+                                        tagIds.join(',').toUtf8().constData()))
+      ++written;
+  }
+  afterCore(true);
+  emit libraryChanged();
+  return written;
+}
+
+QStringList SumiCanvas::deleteDocuments(const QStringList& paths)
+{
+  QStringList failed;
+  if(!coreAvailable())
+    return paths;
+  for(const QString& path : paths) {
+    if(!SumiHost::deleteLibraryDocument(path.toUtf8().constData()))
+      failed.append(QFileInfo(path).completeBaseName());
+  }
+  afterCore(true);
+  emit libraryChanged();
+  return failed;
+}
+
+bool SumiCanvas::setDocumentCover(const QString& path, const QColor& cover)
+{
+  if(!coreAvailable())
+    return false;
+  const unsigned int argb = cover.isValid() && cover.alpha() > 0 ? cover.rgba() : 0;
+  const bool changed = afterCore(SumiHost::setLibraryDocumentCover(path.toUtf8().constData(), argb));
+  emit libraryChanged();
+  return changed;
+}
+
+int SumiCanvas::docsWithTagCount(const QString& id, bool subtree)
+{
+  return m_ready ? SumiHost::libraryDocsWithTagCount(id.toUtf8().constData(), subtree) : 0;
+}
+
+bool SumiCanvas::deleteTag(const QString& id, bool deleteChildren, bool retagDocs)
+{
+  if(!coreAvailable())
+    return false;
+  const bool deleted = afterCore(SumiHost::deleteLibraryTag(id.toUtf8().constData(), deleteChildren, retagDocs));
+  emit libraryChanged();
+  return deleted;
+}
+
+bool SumiCanvas::undoTagDelete()
+{
+  if(!coreAvailable())
+    return false;
+  const bool undone = afterCore(SumiHost::undoLibraryTagDelete());
+  emit libraryChanged();
+  return undone;
+}
+
+QString SumiCanvas::tagUndoLabel() const
+{
+  if(!m_ready)
+    return QString();
+  char label[1024];
+  return SumiHost::libraryTagUndoLabel(label, sizeof(label)) > 0 ? QString::fromUtf8(label) : QString();
+}
+
 // --- paper layouts
 
 QVariantList SumiCanvas::pageLayouts(int view) const

@@ -945,18 +945,23 @@ static void listTagTree(const TagStore& store, const std::vector<std::string>& i
   }
 }
 
-int libraryScan()
+// one document under the library root with its tags from the cache (reread when its mtime changed):
+//  TagDocList::collectDocuments' walk
+struct LibraryEntry {
+  FSPath path;
+  time_t mtime;
+  std::vector<std::string> tagIds;
+  std::string pageTags;
+};
+static std::vector<LibraryEntry> collectLibraryEntries(TagStore& store, bool* cacheChanged)
 {
-  libraryDocs.clear();
-  libraryTags.clear();
+  std::vector<LibraryEntry> entries;
   FSPath root = libraryRootPath();
   if(root.isEmpty() || !root.isDir())
-    return -1;
-  TagStore store = loadLibraryTags();
+    return entries;
   // what TagDocList lists (its fileExts): the document format plus svg and svgz
   std::string fileExts = std::string(ScribbleApp::cfg->String("docFileExt", "svgz")) + " svgz svg";
   std::vector<FSPath> stack = {root};
-  bool cacheChanged = false;
   while(!stack.empty()) {
     FSPath dir = stack.back();
     stack.pop_back();
@@ -973,16 +978,35 @@ int libraryScan()
         continue;
       if(!containsWord(fileExts.c_str(), info.extension().c_str()))
         continue;
-      time_t mtime = (time_t)getFileMTime(info);
-      std::vector<std::string> tagIds;
-      if(!store.cachedDocTags(info.c_str(), mtime, &tagIds)) {
-        tagIds = ScribbleDoc::extractDocTags(info.c_str());
-        store.setDocTags(info.c_str(), mtime, tagIds, ScribbleDoc::extractDocConfigValue(info.c_str(), "pagetags"));
-        cacheChanged = true;
+      LibraryEntry entry;
+      entry.path = info;
+      entry.mtime = (time_t)getFileMTime(info);
+      if(!store.cachedDocTags(info.c_str(), entry.mtime, &entry.tagIds, &entry.pageTags)) {
+        entry.tagIds = ScribbleDoc::extractDocTags(info.c_str());
+        entry.pageTags = ScribbleDoc::extractDocConfigValue(info.c_str(), "pagetags");
+        store.setDocTags(info.c_str(), entry.mtime, entry.tagIds, entry.pageTags);
+        if(cacheChanged)
+          *cacheChanged = true;
       }
-      std::string cover = ScribbleDoc::extractDocConfigValue(info.c_str(), "coverColor");
-      libraryDocs.push_back({info.path, tagIds, (long long)mtime, (unsigned int)strtoll(cover.c_str(), NULL, 0)});  // saved as a signed int
+      entries.push_back(std::move(entry));
     }
+  }
+  return entries;
+}
+
+int libraryScan()
+{
+  libraryDocs.clear();
+  libraryTags.clear();
+  FSPath root = libraryRootPath();
+  if(root.isEmpty() || !root.isDir())
+    return -1;
+  TagStore store = loadLibraryTags();
+  bool cacheChanged = false;
+  for(const LibraryEntry& entry : collectLibraryEntries(store, &cacheChanged)) {
+    std::string cover = ScribbleDoc::extractDocConfigValue(entry.path.c_str(), "coverColor");
+    libraryDocs.push_back({entry.path.path, entry.tagIds, (long long)entry.mtime,
+        (unsigned int)strtoll(cover.c_str(), NULL, 0)});  // saved as a signed int
   }
   if(cacheChanged)
     store.save();
@@ -1299,18 +1323,21 @@ bool joinWhiteboard(const char* name)
   return app->openSharedDoc(std::string(name));
 }
 
-// TagDocList::setDocumentTags: the tags are the document's own config, so the file is loaded and saved
-//  again, every page loaded first (a lazy .svgz page would read the truncated file) and the thumbnail
-//  carried over (save() writes none of its own).  A document open in a tab is changed there and saved.
-bool setLibraryDocumentTags(const char* path, const char* tagIds)
+// TagDocList::rewriteDocument: a document's own config (tags, cover) and its page tags are in the file, so
+//  it is loaded and saved again, every page loaded first (a lazy .svgz page would read the truncated file)
+//  and the thumbnail carried over (save() writes none of its own).  A document open in a tab is changed
+//  there and saved, so the tab and the file agree.
+//  fileOnly: the file even then, as TagDocList does for everything (an edit of pages behind the open
+//  document's undo history is not safe; the tab sees the file change as an external one).
+static bool rewriteLibraryDocument(const char* path, const std::function<void(Document&, ScribbleConfig&)>& edit,
+    bool fileOnly = false)
 {
   ScribbleApp* app = ScribbleApp::app;
   if(!app)
     return false;
-  const char* tags = tagIds ? tagIds : "";
   for(ScribbleDoc* open : app->scribbleDocs) {
-    if(open->fileName() && FSPath(open->fileName()).path == FSPath(path).path) {
-      open->cfg->set("tags", tags);
+    if(!fileOnly && open->fileName() && FSPath(open->fileName()).path == FSPath(path).path && open->document) {
+      edit(*open->document, *open->cfg);
       return open->saveDocument((IOStream*)NULL, Document::SAVE_FORCE);
     }
   }
@@ -1321,7 +1348,7 @@ bool setLibraryDocumentTags(const char* path, const char* tagIds)
   doc.ensurePagesLoaded();
   ScribbleConfig cfg(ScribbleApp::cfg);
   cfg.loadConfig(doc.getConfigNode());
-  cfg.set("tags", tags);
+  edit(doc, cfg);
   ScribbleDoc::updatePageTagSummary(&doc, &cfg);
   cfg.saveConfig(doc.resetConfigNode());
   std::string thumbBuff;
@@ -1330,9 +1357,26 @@ bool setLibraryDocumentTags(const char* path, const char* tagIds)
   if(!doc.save(new FileStream(path, "wb"), thumbBuff.empty() ? NULL : thumbBuff.c_str(), Document::SAVE_FORCE))
     return false;
   TagStore store = loadLibraryTags();
-  store.setDocTags(path, (time_t)getFileMTime(FSPath(path)), TagStore::parseTagList(tags), cfg.String("pagetags", ""));
+  store.setDocTags(path, (time_t)getFileMTime(FSPath(path)), TagStore::parseTagList(cfg.String("tags", "")),
+      cfg.String("pagetags", ""));
   store.save();
   return true;
+}
+
+// TagDocList::setDocumentTags
+bool setLibraryDocumentTags(const char* path, const char* tagIds)
+{
+  const char* tags = tagIds ? tagIds : "";
+  return rewriteLibraryDocument(path, [&](Document&, ScribbleConfig& cfg){ cfg.set("tags", tags); });
+}
+
+// TagDocList::changeCover's write: the cover is the document's own config, 0 for none
+bool setLibraryDocumentCover(const char* path, unsigned int argb)
+{
+  int coverArgb = int(argb);  // saved as a signed int, as ChangeCoverDialog's choice is
+  if(atoi(ScribbleDoc::extractDocConfigValue(path, "coverColor").c_str()) == coverArgb)
+    return true;
+  return rewriteLibraryDocument(path, [&](Document&, ScribbleConfig& cfg){ cfg.set("coverColor", coverArgb); });
 }
 
 bool renameLibraryDocument(const char* path, const char* newName)
@@ -1393,6 +1437,156 @@ bool renameLibraryTag(const char* id, const char* name)
   bool renamed = store.renameTag(id, trimmed);
   store.save();
   return renamed;
+}
+
+// --- deleting a tag: the ugui tag menu's Delete, TagDocList::deleteTagWithUndo() and undoTagDelete().  The
+//  documents' own tag lists keep the deleted id, inert (so undo is only the tree), except the ones that take
+//  the parent instead; page tags are taken off their pages, each file kept for undo.
+struct TagDeleteSnapshot {
+  bool valid = false;
+  std::string label;
+  std::string parentId;
+  std::vector<std::string> parentAddedTo;
+  std::vector<TagNode> removedInOrder;
+  std::vector<std::string> reparentedBack;
+  struct FileBackup { std::string path; std::string contents; time_t mtime = 0; };
+  std::vector<FileBackup> pageTagFiles;
+};
+static TagDeleteSnapshot lastTagDelete;
+
+// TagDocList::docsWithTag: carrying the tag (with subtree, or one below it) and not its parent already, i.e.
+//  the documents that would drop out of the parent's listing
+static std::vector<std::string> docsWithTag(TagStore& store, const std::string& tagId, bool subtree)
+{
+  std::vector<std::string> tagged;
+  const TagNode* tagNode = store.tag(tagId);
+  if(!tagNode)
+    return tagged;
+  std::string parentId = tagNode->parentId;
+  for(const LibraryEntry& doc : collectLibraryEntries(store, NULL)) {
+    const auto& ids = doc.tagIds;
+    if(std::find(ids.begin(), ids.end(), parentId) != ids.end())
+      continue;
+    if(std::any_of(ids.begin(), ids.end(), [&](const std::string& id){
+        return id == tagId || (subtree && store.isDescendant(id, tagId)); }))
+      tagged.push_back(doc.path.path);
+  }
+  return tagged;
+}
+
+int libraryDocsWithTagCount(const char* id, bool subtree)
+{
+  TagStore store = loadLibraryTags();
+  return int(docsWithTag(store, id, subtree).size());
+}
+
+bool deleteLibraryTag(const char* id, bool deleteChildren, bool retagDocs)
+{
+  if(libraryRootPath().isEmpty())
+    return false;
+  TagStore store = loadLibraryTags();
+  const TagNode* nodePtr = store.tag(id);
+  if(!nodePtr)
+    return false;
+  TagNode tagNode = *nodePtr;  // copy before the store changes
+  // the one case where deleting writes documents' own tags: they take the parent, which undo takes off
+  std::vector<std::string> retagged = retagDocs && store.tag(tagNode.parentId)
+      ? docsWithTag(store, tagNode.id, deleteChildren) : std::vector<std::string>();
+  for(const std::string& path : retagged) {
+    std::vector<std::string> tags = ScribbleDoc::extractDocTags(path.c_str());
+    tags.push_back(tagNode.parentId);
+    setLibraryDocumentTags(path.c_str(), TagStore::formatTagList(tags).c_str());
+  }
+
+  TagDeleteSnapshot snapshot;
+  snapshot.label = tagNode.name;
+  snapshot.parentId = tagNode.parentId;
+  snapshot.parentAddedTo = retagged;
+  if(deleteChildren) {
+    std::deque<std::string> queue = {tagNode.id};
+    while(!queue.empty()) {
+      std::string nextId = queue.front();
+      queue.pop_front();
+      const TagNode* node = store.tag(nextId);
+      if(!node)
+        continue;
+      snapshot.removedInOrder.push_back(*node);
+      for(const std::string& childId : node->childIds)
+        queue.push_back(childId);
+    }
+  }
+  else {
+    snapshot.removedInOrder.push_back(tagNode);
+    snapshot.reparentedBack = tagNode.childIds;
+  }
+
+  // page tags come off their pages (visible content naming a tag that is gone), each file kept for undo
+  std::vector<std::string> removedIds;
+  for(const TagNode& removed : snapshot.removedInOrder)
+    removedIds.push_back(removed.id);
+  for(const LibraryEntry& doc : collectLibraryEntries(store, NULL)) {
+    bool found = false;
+    for(const TagStore::PageTags& page : TagStore::parsePageTags(doc.pageTags.c_str())) {
+      for(const std::string& pageTagId : page.tagIds)
+        found = found || std::find(removedIds.begin(), removedIds.end(), pageTagId) != removedIds.end();
+    }
+    if(!found)
+      continue;
+    TagDeleteSnapshot::FileBackup backup;
+    backup.path = doc.path.path;
+    if(!readFile(&backup.contents, doc.path.c_str()))
+      continue;
+    if(rewriteLibraryDocument(doc.path.c_str(), [&](Document& document, ScribbleConfig&){
+        ScribbleDoc::removePageTagElements(&document, removedIds); }, true)) {
+      backup.mtime = (time_t)getFileMTime(doc.path);
+      snapshot.pageTagFiles.push_back(std::move(backup));
+    }
+  }
+
+  // each rewrite above saved the index itself: start from the file again
+  store = loadLibraryTags();
+  store.deleteTag(tagNode.id, deleteChildren);
+  store.save();
+  lastTagDelete = std::move(snapshot);
+  lastTagDelete.valid = true;
+  return true;
+}
+
+bool undoLibraryTagDelete()
+{
+  if(!lastTagDelete.valid || libraryRootPath().isEmpty())
+    return false;
+  for(const std::string& path : lastTagDelete.parentAddedTo) {
+    std::vector<std::string> tags = ScribbleDoc::extractDocTags(path.c_str());
+    tags.erase(std::remove(tags.begin(), tags.end(), lastTagDelete.parentId), tags.end());
+    setLibraryDocumentTags(path.c_str(), TagStore::formatTagList(tags).c_str());
+  }
+  TagStore store = loadLibraryTags();
+  // a file edited since the delete keeps its edits, and so stays without the page tags
+  for(const TagDeleteSnapshot::FileBackup& backup : lastTagDelete.pageTagFiles) {
+    if((time_t)getFileMTime(FSPath(backup.path)) != backup.mtime)
+      continue;
+    FileStream file(backup.path.c_str(), "wb");
+    if(file.is_open())
+      file.write(backup.contents.data(), backup.contents.size());
+    file.close();
+    store.removeDoc(backup.path.c_str());  // reread on the next scan
+  }
+  for(const TagNode& tagNode : lastTagDelete.removedInOrder)
+    store.restoreTag(tagNode);
+  if(!lastTagDelete.removedInOrder.empty()) {
+    const std::string& restoredId = lastTagDelete.removedInOrder[0].id;
+    for(const std::string& childId : lastTagDelete.reparentedBack)
+      store.reparentTag(childId, restoredId);
+  }
+  store.save();
+  lastTagDelete = TagDeleteSnapshot();
+  return true;
+}
+
+int libraryTagUndoLabel(char* out, int maxLen)
+{
+  return copyOut(lastTagDelete.valid ? lastTagDelete.label : std::string(), out, maxLen);
 }
 
 // the outline as last listed by outlineCount(); entries are read by index from it

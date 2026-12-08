@@ -28,6 +28,7 @@ Rectangle {
         library = canvas.library()
         pinnedIds = parseIds(canvas.configValueText("pinnedTags"))
         defaultTagId = String(canvas.configValueText("defaultTag") || "")
+        tagUndoLabel = canvas.tagUndoLabel()
     }
     Connections {
         target: home.canvas
@@ -49,7 +50,7 @@ Rectangle {
             home.reload()
             // the default tag is the filter a start begins with (TagDocList)
             if (home.defaultTagId !== "" && home.tagIndex[home.defaultTagId] !== undefined)
-                home.activeTag = home.defaultTagId
+                home.activeTags = [home.defaultTagId]
         }
     }
 
@@ -58,7 +59,40 @@ Rectangle {
     }
     property var pinnedIds: []
     property string defaultTagId: ""
-    property string activeTag: ""          // "": All Documents
+    // the tag filter (TagDocList::activeTags), [] for All Documents.  Single-select replaces the pick but keeps
+    //  the default tag (at most default + one); multi-select (the rail's filter toggle) accumulates, and two
+    //  or more tags split the grid into "matches all" over "matches some" (docs/agent/pinned-tags.md)
+    property var activeTags: []
+    property bool multiTagMode: false
+    // a deleted tag drops out of the filter
+    readonly property var liveActiveTags: activeTags.filter(id => tagIndex[id] !== undefined)
+    readonly property string activeTag: liveActiveTags.length === 1 ? liveActiveTags[0] : ""
+    function isTagActive(id) { return liveActiveTags.includes(id) }
+    // TagDocList::toggleTagFilter
+    function toggleTagFilter(id) {
+        const wasActive = activeTags.includes(id)
+        if (multiTagMode) {
+            activeTags = wasActive ? activeTags.filter(other => other !== id) : activeTags.concat([id])
+            return
+        }
+        const defaultId = defaultTagId !== "" && pinnedIds.includes(defaultTagId) ? defaultTagId : ""
+        if (id === defaultId) {
+            activeTags = wasActive ? activeTags.filter(other => other !== id) : activeTags.concat([id])
+            return
+        }
+        const kept = defaultId !== "" && activeTags.includes(defaultId) ? [defaultId] : []
+        activeTags = wasActive ? kept : kept.concat([id])
+    }
+    // TagDocList::toggleMultiSelect: back in single-select, the default tag stays plus one other
+    function toggleMultiTagMode() {
+        multiTagMode = !multiTagMode
+        if (multiTagMode || activeTags.length <= 1)
+            return
+        const defaultId = defaultTagId
+        const other = activeTags.find(id => id !== defaultId)
+        const kept = defaultId !== "" && activeTags.includes(defaultId) ? [defaultId] : []
+        activeTags = other !== undefined ? kept.concat([other]) : kept
+    }
 
     readonly property var tags: library ? library.tags : []
     readonly property var docs: library ? library.docs : []
@@ -119,13 +153,103 @@ Rectangle {
         collapsedTags = folds
     }
 
-    readonly property var shownDocs: {
+    // the documents of the search and the filter, newest first, as two groups (TagDocList::rebuildDocGrid):
+    //  those matching every active tag (a tag matched by itself or a subtag), then those matching only some,
+    //  more exact matches first (TagStore::matchFilter, partialMatchBefore).  One tag: all match it or none.
+    readonly property var shownGroups: {
         const words = searchField.text.toLowerCase().split(/\s+/).filter(word => word !== "")
-        const pool = activeTag === "" ? docs : docsUnder(activeTag)
-        return pool.filter(doc => {
+        const filterTags = liveActiveTags
+        const subtrees = filterTags.map(id => subtree(id))
+        const allGroup = []
+        const someGroup = []
+        for (const doc of docs) {
             const title = doc.title.toLowerCase()
-            return words.every(word => title.includes(word))
-        }).sort((first, second) => second.modified - first.modified)
+            if (!words.every(word => title.includes(word)))
+                continue
+            let matched = 0
+            let exact = 0
+            for (let i = 0; i < filterTags.length; ++i) {
+                if (doc.tags.some(tagId => subtrees[i][tagId]))
+                    ++matched
+                if (doc.tags.includes(filterTags[i]))
+                    ++exact
+            }
+            if (matched === filterTags.length)
+                allGroup.push(doc)
+            else if (matched > 0)
+                someGroup.push({ doc: doc, exact: exact })
+        }
+        allGroup.sort((first, second) => second.modified - first.modified)
+        someGroup.sort((first, second) => second.exact - first.exact || second.doc.modified - first.doc.modified)
+        return { all: allGroup, some: someGroup.map(entry => entry.doc) }
+    }
+    readonly property bool splitGrid: shownGroups.some.length > 0
+    readonly property var shownDocs: shownGroups.all.concat(shownGroups.some)
+    readonly property string filterTitle: liveActiveTags.length === 0 ? qsTr("All Documents")
+        : liveActiveTags.map(id => tagName(id)).join(", ")
+
+    // --- select mode (TagDocList::setSelectMode and the select bar; docs/agent/ui-floating-bar.md): the bar
+    //  takes the FAB's place, a click picks a card, documents the filter or search hides drop out
+    property bool selectMode: false
+    property var selectedPaths: ({})
+    readonly property int selectedCount: Object.keys(selectedPaths).length
+    function setSelectMode(on) {
+        selectMode = on
+        selectedPaths = ({})
+        addButton.menuOpen = false
+    }
+    function toggleSelected(path) {
+        const picked = Object.assign({}, selectedPaths)
+        if (picked[path])
+            delete picked[path]
+        else
+            picked[path] = true
+        selectedPaths = picked
+    }
+    function setAllSelected(selected) {
+        const picked = {}
+        if (selected)
+            shownDocs.forEach(doc => picked[doc.path] = true)
+        selectedPaths = picked
+    }
+    function selectedDocs() { return shownDocs.filter(doc => selectedPaths[doc.path]) }
+    onShownDocsChanged: {
+        if (selectedCount === 0)
+            return
+        const picked = {}
+        shownDocs.forEach(doc => { if (selectedPaths[doc.path]) picked[doc.path] = true })
+        selectedPaths = picked
+    }
+    // one confirmation for the lot, naming the document when there is just one (deleteSelectedDocs)
+    function deleteSelected() {
+        const picked = selectedDocs()
+        if (picked.length === 0)
+            return
+        const title = picked.length === 1 ? qsTr("Delete “%1”?").arg(picked[0].title)
+            : qsTr("Delete %1 documents?").arg(picked.length)
+        confirmDialog.ask(title, qsTr("This cannot be undone."), qsTr("Delete"), true, () => {
+            const failed = canvas.deleteDocuments(picked.map(doc => doc.path))
+            selectedPaths = ({})
+            if (failed.length > 0)
+                confirmDialog.ask(qsTr("Delete Documents"), qsTr("Unable to delete: %1").arg(failed.join(", ")),
+                                  qsTr("OK"), false, null)
+        })
+    }
+    // the tag menu for every selected document: ticked are the tags they all carry; a tick adds the tag to
+    //  each, an untick takes it off each
+    function selectedCommonTags() {
+        const picked = selectedDocs()
+        if (picked.length === 0)
+            return []
+        return picked[0].tags.filter(id => picked.every(doc => doc.tags.includes(id)))
+    }
+    function tagSelected(tagId, checked) {
+        const entries = selectedDocs().map(doc => ({
+            path: doc.path,
+            tags: checked ? (doc.tags.includes(tagId) ? doc.tags : doc.tags.concat([tagId]))
+                          : doc.tags.filter(id => id !== tagId)
+        }))
+        canvas.setDocumentsTags(entries)
     }
     function docMeta(doc) {
         const date = Qt.formatDate(new Date(doc.modified), Locale.ShortFormat)
@@ -140,7 +264,7 @@ Rectangle {
     }
     // Create Notebook, the ugui dialog's port; the tag being browsed is the notebook's to start with
     function newNotebook() {
-        createNotebookDialog.ask(activeTag !== "" ? [activeTag] : [])
+        createNotebookDialog.ask(liveActiveTags.slice())
     }
     CreateNotebookDialog {
         id: createNotebookDialog
@@ -179,6 +303,73 @@ Rectangle {
     function setDefault(id, isDefault) {
         canvas.setConfigValue("defaultTag", isDefault ? id : "")
         reload()
+        // setting a default also turns it on (TagDocList::setTagDefault)
+        if (isDefault && !activeTags.includes(id))
+            activeTags = activeTags.concat([id])
+    }
+
+    // the tag menu's Delete, asked as the ugui menu asks: a tag with subtags keeps them (moved up) or takes
+    //  them along; a subtag's documents that would drop out of its parent take the parent or lose the tag.
+    //  A root tag without subtags goes at once.  Undo (the rail's button) brings back the last delete.
+    property string tagUndoLabel: ""
+    function deleteTag(id) {
+        const i = tagIndex[id]
+        if (i === undefined)
+            return
+        const tag = tags[i]
+        const parentId = parentTagId(id)
+        const finish = deleteChildren => {
+            const tagged = parentId !== "" ? canvas.docsWithTagCount(id, deleteChildren) : 0
+            if (tagged === 0) {
+                doDeleteTag(id, deleteChildren, false)
+                return
+            }
+            const parentName = tagName(parentId)
+            choiceDialog.ask(qsTr("Delete Tag"),
+                             qsTr("%1 document(s) are tagged “%2”. Tag them with “%3” instead, or remove the tag from them?")
+                                 .arg(tagged).arg(tag.name).arg(parentName),
+                             [qsTr("Tag “%1”").arg(parentName), qsTr("Remove Tag"), qsTr("Cancel")],
+                             answer => { if (answer === 0 || answer === 1) doDeleteTag(id, deleteChildren, answer === 0) })
+        }
+        if (tag.childCount === 0) {
+            finish(false)
+            return
+        }
+        choiceDialog.ask(qsTr("Delete Tag"),
+                         qsTr("“%1” has subtags. Delete just this tag and keep its subtags, or delete it along with all its subtags?")
+                             .arg(tag.name),
+                         [qsTr("Keep Subtags"), qsTr("Delete All"), qsTr("Cancel")],
+                         answer => { if (answer === 0 || answer === 1) finish(answer === 1) })
+    }
+    function doDeleteTag(id, deleteChildren, retagDocs) {
+        canvas.deleteTag(id, deleteChildren, retagDocs)
+        tagUndoLabel = canvas.tagUndoLabel()
+    }
+    function undoTagDelete() {
+        canvas.undoTagDelete()
+        tagUndoLabel = canvas.tagUndoLabel()
+    }
+    // the tag above in the depth-first list, one level up
+    function parentTagId(id) {
+        const start = tagIndex[id]
+        if (start === undefined || tags[start].depth === 0)
+            return ""
+        for (let i = start - 1; i >= 0; --i) {
+            if (tags[i].depth < tags[start].depth)
+                return tags[i].id
+        }
+        return ""
+    }
+
+    // Change Cover (TagDocList::changeCover): the cover picker at the card, a pick written into the document
+    property var coverDoc: null
+    property var coverPresets: []
+    function changeCover(doc, anchorItem, pointX, pointY) {
+        if (coverPresets.length === 0)
+            coverPresets = canvas.newNotebookDefaults().covers || []
+        coverDoc = doc
+        coverPicker.seed = doc.cover !== undefined ? doc.cover : "transparent"
+        coverPicker.openAt(anchorItem, pointX, pointY)
     }
 
     // --- the rail ---
@@ -206,8 +397,8 @@ Rectangle {
                     label: qsTr("All Documents")
                     icon: "ic_menu_folder"
                     subtleText: home.docs.length
-                    selected: home.activeTag === ""
-                    onClicked: home.activeTag = ""
+                    selected: home.liveActiveTags.length === 0
+                    onClicked: home.activeTags = []
                 }
                 SectionHeader {
                     width: parent.width
@@ -277,6 +468,24 @@ Rectangle {
                     icon: "ic_menu_settings"
                     onClicked: home.settingsClicked()
                 }
+                // the ugui sidebar's bottom row: undo the last tag delete (disabled while there is none), and
+                //  multi-select of tags, on while selected
+                Row {
+                    anchors.right: parent.right
+                    spacing: Tokens.buttonSpacing
+                    IconButton {
+                        icon: "ic_menu_undo"
+                        tooltip: home.tagUndoLabel !== "" ? qsTr("Undo delete “%1”").arg(home.tagUndoLabel) : ""
+                        enabled: home.tagUndoLabel !== ""
+                        onClicked: home.undoTagDelete()
+                    }
+                    IconButton {
+                        icon: "ic_menu_filter"
+                        tooltip: qsTr("Multi-select Tags")
+                        selected: home.multiTagMode
+                        onClicked: home.toggleMultiTagMode()
+                    }
+                }
             }
         }
     }
@@ -304,14 +513,14 @@ Rectangle {
             // the title and the number of documents shown, on one baseline
             Item {
                 anchors.left: parent.left
-                anchors.right: searchField.left
+                anchors.right: selectButton.left
                 anchors.rightMargin: Tokens.homePanePadding
                 anchors.verticalCenter: parent.verticalCenter
                 height: headerTitle.height
                 Text {
                     id: headerTitle
                     width: Math.min(implicitWidth, parent.width - headerCount.width - Tokens.homeCountGap)
-                    text: home.activeTag === "" ? qsTr("All Documents") : home.tagName(home.activeTag)
+                    text: home.filterTitle
                     elide: Text.ElideRight
                     color: Tokens.homeTitle
                     font.family: Tokens.titleFontFamily
@@ -328,6 +537,20 @@ Rectangle {
                     font.family: Tokens.fontFamily
                     font.pixelSize: Tokens.homeCountSize
                 }
+            }
+
+            // select mode (the ugui library's Select FAB): on while selected; the bar's Done leaves it too
+            IconButton {
+                id: selectButton
+                anchors.right: searchField.left
+                anchors.rightMargin: Tokens.buttonSpacing
+                anchors.verticalCenter: parent.verticalCenter
+                visible: home.library !== null
+                icon: "ic_menu_multiselect"
+                tooltip: qsTr("Select")
+                selected: home.selectMode
+                contentColor: selected ? Tokens.textOnCurrent : Tokens.homeSubtle
+                onClicked: home.setSelectMode(!home.selectMode)
             }
 
             T.TextField {
@@ -383,47 +606,53 @@ Rectangle {
 
         }
 
-        GridView {
+        // The cards, in one group or, with two or more tags matched only in part, two: "Matches all selected
+        //  tags" over a rule and "Matches some selected tags" (TagDocList::rebuildDocGrid).  A GridView has no
+        //  sections, so the groups are Grids in a Flickable; the ring outside a picked card needs the margin
+        //  the content is moved in by.
+        Flickable {
             id: grid
             anchors.top: header.bottom
-            anchors.topMargin: Tokens.cardTextGap
+            anchors.topMargin: Tokens.cardTextGap - Tokens.cardRingWidth
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             // the gap after each card is in its cell: the padding at the end is short by one gap
-            anchors.leftMargin: Tokens.homePanePadding
+            anchors.leftMargin: Tokens.homePanePadding - Tokens.cardRingWidth
             anchors.rightMargin: Tokens.homePanePadding - Tokens.cardGap
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            // the last row can scroll clear of the FAB
-            bottomMargin: Tokens.fabSize + 2 * Tokens.fabMargin
-            readonly property int columns: Math.max(1, Math.floor(width / (Tokens.cardMinWidth + Tokens.cardGap)))
-            cellWidth: Math.floor(width / columns)
-            cellHeight: Math.round((cellWidth - Tokens.cardGap) * Tokens.cardAspect) + Tokens.cardTextGap
-                        + Tokens.cardTextHeight + Tokens.cardGap
-            model: home.shownDocs
-            delegate: Item {
-                id: cell
-                required property var modelData
-                width: grid.cellWidth
-                height: grid.cellHeight
-                DocumentCard {
-                    id: docCard
-                    width: cell.width - Tokens.cardGap
-                    title: cell.modelData.title
-                    meta: home.docMeta(cell.modelData)
-                    path: cell.modelData.path
-                    modified: cell.modelData.modified
-                    cover: cell.modelData.cover
-                    coverBand: cell.modelData.coverBand
-                    onClicked: home.openDoc(cell.modelData)
-                    onMenuRequested: (pointX, pointY) => {
-                        docMenu.doc = cell.modelData
-                        docMenu.anchorItem = docCard
-                        docMenu.anchorPoint = Qt.point(pointX, pointY)
-                        docMenu.openAt(docCard, pointX, pointY)
-                    }
+            contentWidth: width
+            // the last row can scroll clear of the FAB or the select bar
+            contentHeight: groups.height + Tokens.fabSize + 2 * Tokens.fabMargin
+            readonly property int count: home.shownDocs.length
+            readonly property real cellsWidth: width - Tokens.cardRingWidth
+            readonly property int columns: Math.max(1, Math.floor(cellsWidth / (Tokens.cardMinWidth + Tokens.cardGap)))
+            readonly property real cellWidth: Math.floor(cellsWidth / columns)
+            readonly property real cellHeight: Math.round((cellWidth - Tokens.cardGap) * Tokens.cardAspect)
+                + Tokens.cardTextGap + Tokens.cardTextHeight + Tokens.cardGap
+
+            Column {
+                id: groups
+                x: Tokens.cardRingWidth
+                y: Tokens.cardRingWidth
+                width: grid.cellsWidth
+                GroupLabel {
+                    visible: home.splitGrid && home.shownGroups.all.length > 0
+                    text: qsTr("Matches all selected tags")
                 }
+                CardGrid { docs: home.shownGroups.all }
+                Rectangle {
+                    visible: home.splitGrid
+                    width: parent.width - Tokens.cardGap
+                    height: 1
+                    color: Tokens.cardOutline
+                }
+                GroupLabel {
+                    visible: home.splitGrid
+                    text: qsTr("Matches some selected tags")
+                }
+                CardGrid { docs: home.shownGroups.some }
             }
         }
 
@@ -435,7 +664,7 @@ Rectangle {
             wrapMode: Text.Wrap
             text: home.library === null ? qsTr("No library folder. Choose one in Settings, under Library.")
                 : searchField.text !== "" ? qsTr("No documents match “%1”.").arg(searchField.text)
-                : home.activeTag !== "" ? qsTr("No documents with this tag.")
+                : home.liveActiveTags.length > 0 ? qsTr("No documents with this tag.")
                 : qsTr("No documents yet. New Notebook creates one.")
             color: Tokens.homeSubtle
             font.family: Tokens.fontFamily
@@ -449,7 +678,8 @@ Rectangle {
     SplitFab {
         id: addButton
         parent: pane
-        visible: home.library !== null
+        // a mode swaps the controls: the select bar stands here while selecting
+        visible: home.library !== null && !home.selectMode
         text: qsTr("New Notebook")
         icon: "ic_menu_file_plus"
         onClicked: home.newNotebook()
@@ -460,6 +690,72 @@ Rectangle {
             { text: qsTr("Import Noteful"), icon: "folder_zip", onTriggered: () => home.pickImport("noteful") },
             { text: qsTr("Join Whiteboard"), icon: "group_add", onTriggered: () => home.joinWhiteboard() }
         ]
+    }
+
+    // The select bar (TagDocList's, docs/agent/ui-floating-bar.md, drawn as connected toolbars like the Pages
+    //  view's PageSelectBar): the count at a fixed width, Select All, Select None, Tag, Delete, then Done -
+    //  last, always enabled.  Buttons that would do nothing are disabled, not hidden.
+    Row {
+        id: selectBar
+        parent: pane
+        visible: home.selectMode
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: Tokens.fabMargin
+        anchors.bottomMargin: Tokens.fabMargin
+        spacing: Tokens.segmentGap
+
+        ToolbarSegment {
+            joinRight: true
+            Item {
+                width: Tokens.homeSelectLabelWidth
+                height: Tokens.buttonSize
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: Tokens.rowPaddingH
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    text: home.selectedCount > 0 ? qsTr("%1 selected").arg(home.selectedCount) : qsTr("Select documents")
+                    color: Tokens.selectBarText
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: Tokens.labelLargeSize
+                    font.weight: Tokens.labelLargeWeight
+                }
+            }
+        }
+        ToolbarSegment {
+            joinLeft: true
+            joinRight: true
+            BarButton {
+                icon: "ic_menu_select_all"
+                enabled: home.selectedCount < home.shownDocs.length
+                onClicked: home.setAllSelected(true)
+            }
+            BarButton {
+                icon: "ic_menu_select_none"
+                enabled: home.selectedCount > 0
+                onClicked: home.setAllSelected(false)
+            }
+            BarButton {
+                id: tagSelectedButton
+                icon: "ic_tag"
+                enabled: home.selectedCount > 0
+                onClicked: selectedTagsMenu.openAbove(tagSelectedButton, true)
+            }
+            BarButton {
+                icon: "ic_menu_discard"
+                danger: true
+                enabled: home.selectedCount > 0
+                onClicked: home.deleteSelected()
+            }
+        }
+        ToolbarSegment {
+            joinLeft: true
+            BarButton {
+                icon: "ic_menu_cancel"
+                onClicked: home.setSelectMode(false)
+            }
+        }
     }
 
     FileDialog {
@@ -495,20 +791,29 @@ Rectangle {
         property var doc: null
         property Item anchorItem: null
         property point anchorPoint
+        // the ugui card menu: Manage Tags, Change Cover, Rename, Delete; Open first, Select starts select mode
+        //  with this card picked
         groups: doc ? [[
             { text: qsTr("Open"), icon: "ic_menu_document", onTriggered: () => home.openDoc(docMenu.doc) },
-            { text: qsTr("Rename"), icon: "ic_menu_editbox", onTriggered: () => home.renameDoc(docMenu.doc) },
-            { text: qsTr("Tags…"), icon: "ic_tag", onTriggered: () => {
+            { text: qsTr("Select"), icon: "ic_menu_multiselect", onTriggered: () => {
+                home.setSelectMode(true)
+                home.toggleSelected(docMenu.doc.path)
+            } }
+        ], [
+            { text: qsTr("Manage Tags…"), icon: "ic_tag", onTriggered: () => {
                 docTagsMenu.doc = docMenu.doc
                 docTagsMenu.openAt(docMenu.anchorItem, docMenu.anchorPoint.x, docMenu.anchorPoint.y)
-            } }
+            } },
+            { text: qsTr("Change Cover…"), icon: "ic_menu_add_color", onTriggered: () =>
+                home.changeCover(docMenu.doc, docMenu.anchorItem, docMenu.anchorPoint.x, docMenu.anchorPoint.y) },
+            { text: qsTr("Rename"), icon: "ic_menu_editbox", onTriggered: () => home.renameDoc(docMenu.doc) }
         ], [
             { text: qsTr("Delete"), icon: "ic_menu_discard", danger: true, onTriggered: () => home.deleteDoc(docMenu.doc) }
         ]] : []
     }
 
-    // the document's tags in the tag menu (search, a short scrolling tree, create by typing); each tick is
-    //  saved into the document at once, as in the ugui library's tag popup, and the menu stays open
+    // the document's tags in the tag menu (search, a short scrolling tree, create by typing): the ugui card
+    //  menu's Manage Tags popup.  Each tick is saved into the document at once and the menu stays open
     TagMenu {
         id: docTagsMenu
         canvas: home.canvas
@@ -516,6 +821,52 @@ Rectangle {
         label: doc ? doc.title : ""
         onAboutToShow: checkedIds = doc ? doc.tags.slice() : []
         onToggled: if (doc) canvas.setDocumentTags(doc.path, checkedIds)
+    }
+
+    // the select bar's Tag: the same menu for every selected document (tagSelected)
+    TagMenu {
+        id: selectedTagsMenu
+        canvas: home.canvas
+        label: home.selectedCount === 1 ? qsTr("Tags of 1 document") : qsTr("Tags of %1 documents").arg(home.selectedCount)
+        onAboutToShow: checkedIds = home.selectedCommonTags()
+        onToggled: (tagId, checked) => home.tagSelected(tagId, checked)
+    }
+
+    // Change Cover: the Create Notebook picker plus No Cover, at the card
+    CoverPicker {
+        id: coverPicker
+        canvas: home.canvas
+        covers: home.coverPresets
+        allowNone: true
+        onPicked: pickedSeed => {
+            if (home.coverDoc)
+                home.canvas.setDocumentCover(home.coverDoc.path, pickedSeed)
+        }
+    }
+
+    // the tag delete's questions (three buttons each), as the core's message boxes look
+    MessageDialog {
+        id: choiceDialog
+        property var callback: null
+        function ask(titleText, messageText, labels, onAnswer) {
+            callback = onAnswer
+            show(1, 0, titleText, messageText, labels)
+        }
+        onAnswered: (id, buttonIndex) => {
+            const answerCallback = callback
+            callback = null
+            if (answerCallback)
+                answerCallback(buttonIndex)
+        }
+    }
+
+    // Escape leaves select mode, unless a popup of this screen is up (its own Escape closes it)
+    Shortcut {
+        sequence: "Escape"
+        enabled: home.visible && home.selectMode && !docMenu.visible && !docTagsMenu.visible
+                 && !selectedTagsMenu.visible && !coverPicker.visible && !choiceDialog.visible
+                 && !home.confirmDialog.visible && !home.textDialog.visible && !tagMenu.visible
+        onActivated: home.setSelectMode(false)
     }
 
     MenuPopup {
@@ -532,7 +883,62 @@ Rectangle {
               onTriggered: () => home.setPinned(tagMenu.tagId, !tagMenu.pinned) },
             { text: qsTr("Active by Default"), checked: home.defaultTagId === tagMenu.tagId, enabled: tagMenu.pinned,
               onTriggered: () => home.setDefault(tagMenu.tagId, home.defaultTagId !== tagMenu.tagId) }
+        ], [
+            // after the menu has closed: the questions are dialogs of their own
+            { text: qsTr("Delete"), icon: "ic_menu_discard", danger: true,
+              onTriggered: () => { const id = tagMenu.tagId; Qt.callLater(() => home.deleteTag(id)) } }
         ]] : []
+    }
+
+    // one group of cards: a click opens the document, or picks it in select mode
+    component CardGrid: Grid {
+        id: cardGrid
+        property var docs: []
+        visible: docs.length > 0
+        columns: grid.columns
+        Repeater {
+            model: cardGrid.docs
+            Item {
+                id: cell
+                required property var modelData
+                width: grid.cellWidth
+                height: grid.cellHeight
+                DocumentCard {
+                    id: docCard
+                    width: cell.width - Tokens.cardGap
+                    title: cell.modelData.title
+                    meta: home.docMeta(cell.modelData)
+                    path: cell.modelData.path
+                    modified: cell.modelData.modified
+                    cover: cell.modelData.cover
+                    coverBand: cell.modelData.coverBand
+                    selectMode: home.selectMode
+                    checked: !!home.selectedPaths[cell.modelData.path]
+                    onClicked: {
+                        if (home.selectMode)
+                            home.toggleSelected(cell.modelData.path)
+                        else
+                            home.openDoc(cell.modelData)
+                    }
+                    onMenuRequested: (pointX, pointY) => {
+                        docMenu.doc = cell.modelData
+                        docMenu.anchorItem = docCard
+                        docMenu.anchorPoint = Qt.point(pointX, pointY)
+                        docMenu.openAt(docCard, pointX, pointY)
+                    }
+                }
+            }
+        }
+    }
+
+    // the caption over a group when the grid is split
+    component GroupLabel: Text {
+        height: Tokens.homeGroupLabelHeight
+        verticalAlignment: Text.AlignVCenter
+        color: Tokens.homeSubtle
+        font.family: Tokens.fontFamily
+        font.pixelSize: Tokens.labelLargeSize
+        font.weight: Tokens.labelLargeWeight
     }
 
     // a tag in the rail: selects the filter, its menu edits the tag
@@ -541,13 +947,13 @@ Rectangle {
         property string tagId: ""
         icon: "ic_tag"
         subtleText: home.tagCounts[tagId] || ""
-        selected: home.activeTag === tagId
+        selected: home.isTagActive(tagId)
         extras: [{ icon: "ic_menu_overflow", onClicked: () => openMenu(width - Tokens.rowHeight, height) }]
         function openMenu(pointX, pointY) {
             tagMenu.tagId = tagId
             tagMenu.openAt(tagRow, pointX, pointY)
         }
-        onClicked: home.activeTag = tagId
+        onClicked: home.toggleTagFilter(tagId)
         onMenuRequested: (pointX, pointY) => openMenu(pointX, pointY)
     }
 

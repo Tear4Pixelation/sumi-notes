@@ -259,68 +259,13 @@ T.Popup {
         }
     }
 
-    // --- the cover's swatches, as the ugui popup: each preset drawn as the cover it makes, then any color
-    PickerPopup {
+    // --- the cover's swatches (CoverPicker, also the home screen's Change Cover)
+    CoverPicker {
         id: coverPopup
-        Column {
-            spacing: Tokens.coverSwatchSpacing
-            Grid {
-                columns: Tokens.coverSwatchColumns
-                spacing: Tokens.coverSwatchSpacing
-                Repeater {
-                    model: dialog.covers
-                    Item {
-                        id: swatch
-                        required property var modelData
-                        readonly property bool picked: Qt.colorEqual(modelData.seed, dialog.coverSeed)
-                        width: Tokens.coverSwatchWidth + 2 * Tokens.swatchRingWidth
-                        height: Tokens.coverSwatchHeight + 2 * Tokens.swatchRingWidth
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Tokens.coverSwatchCorner + Tokens.swatchRingWidth
-                            color: "transparent"
-                            border.width: Tokens.swatchRingWidth
-                            border.color: swatch.picked ? Tokens.swatchSelectedRing : "transparent"
-                        }
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: Tokens.coverSwatchWidth
-                            height: Tokens.coverSwatchHeight
-                            radius: Tokens.coverSwatchCorner
-                            color: swatch.modelData.seed
-                            clip: true
-                            Rectangle {
-                                width: Tokens.coverSwatchBandWidth
-                                height: parent.height
-                                color: swatch.modelData.band
-                            }
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: {
-                                dialog.coverSeed = swatch.modelData.seed
-                                coverPopup.close()
-                            }
-                        }
-                    }
-                }
-            }
-            DialogButton {
-                text: qsTr("Custom Color…")
-                tint: Tokens.menuText
-                onClicked: {
-                    coverPopup.close()
-                    customColorDialog.selectedColor = dialog.coverSeed
-                    customColorDialog.open()
-                }
-            }
-        }
-    }
-    ColorDialog {
-        id: customColorDialog
-        title: qsTr("Cover Color")
-        // a cover is one opaque color; the band is generated from it (cover.h)
-        onAccepted: dialog.coverSeed = Qt.rgba(selectedColor.r, selectedColor.g, selectedColor.b, 1)
+        canvas: dialog.canvas
+        covers: dialog.covers
+        seed: dialog.coverSeed
+        onPicked: pickedSeed => dialog.coverSeed = pickedSeed
     }
 
     // --- the pages: the Add Page grid, a tap choosing the layout (document default and first page)
@@ -466,36 +411,5 @@ T.Popup {
             hoverEnabled: true
             onClicked: chip.clicked()
         }
-    }
-
-    // a picker opened from a tile, built like a menu (one group surface): below the tile, moved up and left
-    //  to stay inside the window
-    component PickerPopup: T.Popup {
-        id: picker
-        default property alias pickerContent: pickerBody.data
-        readonly property real maxContentHeight: parent ? parent.height - 2 * Tokens.menuOffset
-            - 2 * Tokens.menuGroupPadding : 0
-        function openBelow(item) {
-            const corner = item.mapToItem(parent, 0, item.height + Tokens.menuOffset)
-            anchorPoint = corner
-            open()
-        }
-        property point anchorPoint
-        parent: T.Overlay.overlay
-        modal: true
-        dim: false
-        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
-        padding: Tokens.menuGroupPadding
-        x: Math.max(Tokens.menuOffset, Math.min(anchorPoint.x, parent.width - width - Tokens.menuOffset))
-        y: Math.max(Tokens.menuOffset, Math.min(anchorPoint.y, parent.height - height - Tokens.menuOffset))
-        implicitWidth: pickerBody.childrenRect.width + leftPadding + rightPadding
-        implicitHeight: pickerBody.childrenRect.height + topPadding + bottomPadding
-        Shortcut {
-            sequence: "Escape"
-            enabled: picker.visible
-            onActivated: picker.close()
-        }
-        background: MenuSurface {}
-        contentItem: Item { id: pickerBody }
     }
 }

@@ -299,6 +299,19 @@ bool deleteLibraryDocument(const char* path);                       // permanent
 // tags: a new one (its id into out), a new name
 int addLibraryTag(const char* name, const char* parentId, char* out, int maxLen);
 bool renameLibraryTag(const char* id, const char* name);
+// a card's Change Cover (TagDocList::changeCover's write): ARGB seed, 0 for no cover
+bool setLibraryDocumentCover(const char* path, unsigned int argb);
+// the tag menu's Delete (TagDocList::deleteTagWithUndo; the questions are the UI's, as in the ugui menu):
+//  how many documents would drop out of the parent's listing (docsWithTag: carrying the tag, or with subtree
+//  a tag below it, and not the parent) - the "Tag <parent> / Remove Tag" question is asked only for those;
+//  the delete itself, keeping the subtags (moved up to the parent) unless deleteChildren, and with retagDocs
+//  those documents tagged with the parent instead.  Page tags of the deleted tags come off their pages.
+int libraryDocsWithTagCount(const char* id, bool subtree);
+bool deleteLibraryTag(const char* id, bool deleteChildren, bool retagDocs);
+// the last tag delete undone (TagDocList::undoTagDelete), and the name of the tag it would bring back, ""
+//  when there is nothing to undo.  One step, kept for the session as the ugui undo button keeps it.
+bool undoLibraryTagDelete();
+int libraryTagUndoLabel(char* out, int maxLen);
 
 // --- paper layouts (docs/agent/qt-spike.md "Paper previews"; docs/agent/paper.md "Page layouts") ---
 // A layout crosses as its config string, "xruling,yruling,margin,dotradius,width,height[,staff]"
