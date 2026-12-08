@@ -94,6 +94,14 @@ qt_add_qml_module(SumiQt
     qml/MenuCheckRow.qml
     qml/TagMenu.qml
     qml/PageTagMenu.qml
+    qml/MenuPanel.qml
+    qml/MenuSegment.qml
+    qml/MenuFieldSegment.qml
+    qml/StepperField.qml
+    qml/ColorSlider.qml
+    qml/ColorMenu.qml
+    qml/PenWidthMenu.qml
+    qml/PenOptionsMenu.qml
     qml/Symbols.js
 )
 

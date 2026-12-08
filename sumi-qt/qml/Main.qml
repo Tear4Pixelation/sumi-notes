@@ -138,6 +138,7 @@ Window {
             canvas: canvas
             anchors.horizontalCenter: parent.horizontalCenter
             y: Tokens.toolbarTopMargin
+            onSettingsRequested: pageId => window.openSettings(pageId)
         }
 
         // adding and keeping: tags, Add Page, the "+" menu, Save
@@ -282,7 +283,7 @@ Window {
         canvas: canvas
         textDialog: textDialog
     }
-    function openSettings() { settingsDialog.openSettings() }
+    function openSettings(pageId) { settingsDialog.openSettings(pageId) }
 
     EditorMenus {
         id: menus

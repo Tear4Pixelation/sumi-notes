@@ -61,6 +61,42 @@ public:
   //  the ugui picker, so it is snapped to the theme and, on a selection, recolors it as one undo step.
   //  ColorEditBox::setColor alone only shows the color, it does not report it
   void hostSetColor(Color color);
+  // The Qt quick settings' pen controls (docs/agent/qt-spike.md, "Pen quick settings").  Each goes through
+  //  the same code as the ugui control it stands for, so storage is the same (pen-storage.md).
+  // a tap on a swatch that is not the pen's colour (selectColor without the grid it opens on the selected one)
+  void hostPickSwatch(int idx);
+  // the "+" and the edit route: a theme colour or a custom one (snapped like the custom editor's)
+  int hostAddSwatch(Color color) { return addSwatchColor(themeSnapped(color)); }
+  void hostSetSwatch(int idx, Color color) { setSwatchColor(idx, themeSnapped(color)); }
+  // Delete Swatch (keeps one; the pen moves to the next swatch when it was on the deleted one) and Insert
+  //  Current (the context menu's: the pen's colour after idx, any copy of it elsewhere removed)
+  void hostDeleteSwatch(int idx);
+  void hostInsertCurrent(int idx);
+  // the colours the theme grid offers (fillColorGrid): the neutral then each family's base; empty unthemed
+  std::vector<Color> hostThemeColors() const;
+  Color hostToolColor(Color c) const { return toolColor(c); }
+  // the width, as the spin box sets it (updateWidth()); presetIdx >= 0 also redefines that preset, as an
+  //  edit with ugui's preset editor open does (the pen must be on it).  The text is parsed as the box does
+  //  (percent for a relative width) and an unedited value changes nothing (showsPenWidth).
+  void hostSetWidth(Dim width, int presetIdx);
+  void hostSetWidthText(const char* text, int presetIdx);
+  void hostStepWidth(int steps, int presetIdx);
+  std::string hostWidthText(Dim width) const;   // as the spin box shows it
+  const char* hostWidthLabel() const;           // "Width" or "% of line"
+  Dim hostPresetWidth(int idx) const { return idx >= 0 && idx < int(activeWidths().size()) ? presetWidth(idx) : 0; }
+  // a preset's preview thickness as a fraction of the largest the row draws (widthPreview)
+  Dim hostPresetPreview(int idx) const;
+  Dim hostPenPreview() const;
+  void hostSetRelative(bool relative) { setRelativeWidth(relative); }
+  int hostPenTip() const;   // 0 flat, 1 round, 2 chisel, as comboPenTip
+  void hostSetPenTip(int index);
+  void hostSetPressure(int percent) { setPressurePercent(percent); }
+  // the marker's and the tape's Center on Line, and its offset in percent
+  bool hostCenterOffered() const;
+  void hostSetCenterOnLine(bool on) { setCenterOnLine(on); }
+  void hostSetCenterOffset(int percent) { setCenterOffset(percent/Dim(100)); }
+  void hostSetSnapToGrid(bool on);
+  void hostSetDrawLines(bool on);
 #endif
   // Repopulates the swatches from the active document's theme (COLORS_SPEC.md §6). Called when the
   //  theme changes and when the document changes; harmless when theming is off.
@@ -199,6 +235,16 @@ private:
   Slider* centerOffsetSlider;
   SpinBox* spinCenterOffset;
   void setCenterOffset(Dim offset, bool fromSlider = false);
+  void setCenterOnLine(bool on);
+  // the Pen Tip combo's and the Pressure box's edits (the host's controls call them too)
+  void setPenTip(int index);
+  void setPressurePercent(Dim percent);
+  // a custom colour as the custom editor takes it: the theme's nearest unless off-palette colours are
+  //  allowed (alpha kept)
+  Color themeSnapped(Color c) const;
+#if SUMI_QT_HOST
+  bool hostEditingPreset = false;  // hostSetWidth redefining a preset: updateWidth() as with the editor open
+#endif
   void showCenterOffset(Dim offset, bool keepSlider = false);
   // the pen tip picks the stroke builder: flat extrudes a quad per input segment, round sweeps a disc,
   //  chisel a fixed-aspect nib.  A flag on the pen rather than a pref, so it lives in Pen Settings as

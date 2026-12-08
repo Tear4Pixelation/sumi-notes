@@ -420,14 +420,7 @@ PenToolbar::PenToolbar(bool _compact)
       return;
     // This edits a swatch directly, bypassing updateColor(), so it needs its own snap - otherwise the
     //  custom-color route is a hole straight through the palette.
-    if (themed && !offPaletteAllowed()) {
-      const Palette *pal = docPalette();
-      if (pal) {
-        int alpha = c.alpha();
-        c = pal->nearest(c);
-        c.setAlpha(alpha);
-      }
-    }
+    c = themeSnapped(c);
     swatches[colorPopupIdx] = ColorRef::inPalette(docPalette(), c);
     colorPalette->items[colorPopupIdx]
         ->selectFirst(".btn-color")
@@ -534,25 +527,14 @@ PenToolbar::PenToolbar(bool _compact)
   // It picks the stroke builder: flat extrudes a quad per input segment and so has no defined direction
   //  when the pen is not moving, round sweeps a disc and does not care, chisel is a fixed-aspect nib.
   comboPenTip = createComboBox({_("Flat"), _("Round"), _("Chisel")});
-  comboPenTip->onChanged = [this](const char *) {
-    pen.setFlag(ScribblePen::TIP_MASK, false);
-    pen.setFlag(comboPenTip->index() == 0 ? ScribblePen::TIP_FLAT
-        : (comboPenTip->index() == 2 ? ScribblePen::TIP_CHISEL : ScribblePen::TIP_ROUND), true);
-    updatePen();
-  };
+  comboPenTip->onChanged = [this](const char *) { setPenTip(comboPenTip->index()); };
   penTipRow = createTitledRow(_("Pen Tip"), comboPenTip);
 
   // Like the tip, a value on the pen rather than a pref.  0% is a pen whose width never follows pressure
   //  (the marker's default); the default pens are 90%.  Shown in percent because the stored fraction,
   //  wRatio, means nothing to anyone who has not read strokebuilder.cpp.
   spinPressure = createTextSpinBox(0, 10, 0, 100, "%.0f%%");
-  spinPressure->onValueChanged = [this](Dim percent) {
-    // setPen() pushing the pen's own (rounded) value into the box, which must not rewrite the pen
-    if (percent == std::round(100*pen.pressureSensitivity()))
-      return;
-    pen.setPressureSensitivity(percent/100);
-    updatePen();
-  };
+  spinPressure->onValueChanged = [this](Dim percent) { setPressurePercent(percent); };
   trackEditFocus(spinPressure);
   pressureRow = createTitledRow(_("Pressure"), spinPressure);
   setupTooltip(pressureRow, _("How much thinner a light touch draws than a full press"));
@@ -579,12 +561,7 @@ PenToolbar::PenToolbar(bool _compact)
   //  the stroke is started within it; a toggle on the row itself, like the ruled eraser's
   centerLineToggle = createToolbutton(SvgGui::useFile(":/icons/ic_menu_toggle_ruled.svg"),
                                       _("Center on Line"));
-  centerLineToggle->onClicked = [this]() {
-    centerLineToggle->setChecked(!centerLineToggle->isChecked());
-    pen.setFlag(ScribblePen::CENTER_ON_LINE, centerLineToggle->isChecked());
-    if (onChanged)
-      onChanged(PEN_CHANGED);
-  };
+  centerLineToggle->onClicked = [this]() { setCenterOnLine(!centerLineToggle->isChecked()); };
   setupTooltip(centerLineToggle,
       altTooltip(_("Draw along the middle of the ruled line"), _("Long press to offset")));
   centerLineToggle->setVisible(false);
@@ -1247,6 +1224,42 @@ void PenToolbar::rebuildGrids() {
   updateSelected();
 }
 
+void PenToolbar::setCenterOnLine(bool on) {
+  centerLineToggle->setChecked(on);
+  pen.setFlag(ScribblePen::CENTER_ON_LINE, on);
+  if (onChanged)
+    onChanged(PEN_CHANGED);
+}
+
+// flat extrudes a quad per input segment and so has no defined direction when the pen is not moving,
+//  round sweeps a disc and does not care, chisel is a fixed-aspect nib
+void PenToolbar::setPenTip(int index) {
+  pen.setFlag(ScribblePen::TIP_MASK, false);
+  pen.setFlag(index == 0 ? ScribblePen::TIP_FLAT
+      : (index == 2 ? ScribblePen::TIP_CHISEL : ScribblePen::TIP_ROUND), true);
+  updatePen();
+}
+
+void PenToolbar::setPressurePercent(Dim percent) {
+  // setPen() pushing the pen's own (rounded) value into the box, which must not rewrite the pen
+  if (percent == std::round(100*pen.pressureSensitivity()))
+    return;
+  pen.setPressureSensitivity(percent/100);
+  updatePen();
+}
+
+Color PenToolbar::themeSnapped(Color c) const {
+  if (themed && !offPaletteAllowed()) {
+    const Palette *pal = docPalette();
+    if (pal) {
+      int alpha = c.alpha();
+      c = pal->nearest(c);
+      c.setAlpha(alpha);
+    }
+  }
+  return c;
+}
+
 // the offset from the slider or the box; the other control follows
 void PenToolbar::setCenterOffset(Dim offset, bool fromSlider) {
   pen.setCenterOffset(offset);
@@ -1425,6 +1438,129 @@ void PenToolbar::hostSetColor(Color color) {
   colorPicker->setColor(color);
   updateColor();
 }
+
+void PenToolbar::hostPickSwatch(int idx) {
+  if (idx < 0 || idx >= int(swatches.size()))
+    return;
+  colorPicker->setColor(toolColor(swatchColor(idx)));
+  updateColor();
+}
+
+// as paletteDeleteBtn, which only the selected swatch reaches; from the Qt swatch menu any swatch can go,
+//  and the pen moves only when it was on the one deleted
+void PenToolbar::hostDeleteSwatch(int idx) {
+  if (idx < 0 || idx >= int(swatches.size()) || swatches.size() <= 1)
+    return;
+  bool wasPen = toolColor(swatchColor(idx)) == pen.color;
+  swatches.erase(swatches.begin() + idx);
+  rebuildGrids();
+  int next = std::min(idx, int(swatches.size()) - 1);
+  if (wasPen && next >= 0) {
+    colorPicker->setColor(toolColor(swatchColor(next)));
+    updateColor();
+  }
+}
+
+// colorCtxMenu's Insert Current
+void PenToolbar::hostInsertCurrent(int idx) {
+  for (size_t ii = 0; ii < swatches.size();) {
+    if (toolColor(swatchColor(ii)) == pen.color) {
+      swatches.erase(swatches.begin() + ii);
+      if (int(ii) <= idx)
+        --idx;
+    }
+    else
+      ++ii;
+  }
+  int pos = std::max(0, std::min(idx + 1, int(swatches.size())));
+  swatches.insert(swatches.begin() + pos, ColorRef::inPalette(themed ? docPalette() : NULL, pen.color));
+  rebuildGrids();
+}
+
+std::vector<Color> PenToolbar::hostThemeColors() const {
+  std::vector<Color> offer;
+  const Palette *pal = docPalette();
+  if (!pal || pal->families.empty())
+    return offer;
+  offer.push_back(pal->neutral);
+  for (const PaletteFamily &fam : pal->families)
+    offer.push_back(fam.base);
+  return offer;
+}
+
+void PenToolbar::hostSetWidth(Dim width, int presetIdx) {
+  if (settingPen)
+    return;
+  if (mode == PEN_MODE && presetIdx >= 0 && presetIdx < int(activeWidths().size())) {
+    widthPopupIdx = presetIdx;
+    hostEditingPreset = true;
+  }
+  spinWidth->setValue(width);
+  updateWidth();
+  hostEditingPreset = false;
+}
+
+void PenToolbar::hostSetWidthText(const char* text, int presetIdx) {
+  char* end = NULL;
+  Dim shown = strtod(text, &end);
+  if (end == text)
+    return;
+  bool rel = relativeWidths();
+  Dim width = shown/(rel ? RELATIVE_WIDTH_PERCENT : 1);
+  width = std::max(WidthPresets::minWidth(rel), std::min(WidthPresets::maxWidth(rel), width));
+  // Return on an unedited width re-parses the rounded text: no edit, the pen keeps its exact width
+  if (showsPenWidth(width))
+    return;
+  hostSetWidth(width, presetIdx);
+}
+
+void PenToolbar::hostStepWidth(int steps, int presetIdx) {
+  if (spinWidth->onStep)
+    hostSetWidth(spinWidth->onStep(steps), presetIdx);
+}
+
+std::string PenToolbar::hostWidthText(Dim width) const {
+  bool rel = relativeWidths();
+  return fstring(rel ? RELATIVE_WIDTH_FORMAT : ABSOLUTE_WIDTH_FORMAT, width*(rel ? RELATIVE_WIDTH_PERCENT : 1));
+}
+
+const char* PenToolbar::hostWidthLabel() const {
+  return relativeWidths() ? _("% of line") : _("Width");
+}
+
+Dim PenToolbar::hostPresetPreview(int idx) const {
+  Dim cap = compact ? penWidthPreviewMax*floatUIScale : penWidthPreviewMax;
+  return idx >= 0 && idx < int(activeWidths().size()) ? widthPreview(presetWidth(idx))/cap : 0;
+}
+
+Dim PenToolbar::hostPenPreview() const {
+  Dim cap = compact ? penWidthPreviewMax*floatUIScale : penWidthPreviewMax;
+  return pen.width > 0 ? widthPreview(pen.width)/cap : 0;
+}
+
+int PenToolbar::hostPenTip() const {
+  return pen.hasFlag(ScribblePen::TIP_FLAT) ? 0 : (pen.hasFlag(ScribblePen::TIP_CHISEL) ? 2 : 1);
+}
+
+void PenToolbar::hostSetPenTip(int index) {
+  comboPenTip->setIndex(index);
+  setPenTip(index);
+}
+
+bool PenToolbar::hostCenterOffered() const {
+  return mode == PEN_MODE
+      && (widthsTool == ScribbleMode::DRAWTOOL_HIGHLIGHT || widthsTool == ScribbleMode::DRAWTOOL_TAPE);
+}
+
+void PenToolbar::hostSetSnapToGrid(bool on) {
+  cbSnaptoGrid->setChecked(on);
+  updatePen();
+}
+
+void PenToolbar::hostSetDrawLines(bool on) {
+  cbLineDrawing->setChecked(on);
+  updatePen();
+}
 #endif
 
 void PenToolbar::updateColor() {
@@ -1475,7 +1611,11 @@ void PenToolbar::updateWidth() {
   //  the stroke's absolute width divided by the selection's line height, so the next tap on that preset
   //  gave the pen a width nobody set for it - a relative pen 5% wide came back 4.5% after a step on a
   //  selection, with Relative size on the whole time (docs/agent/pen-storage.md)
-  if (mode == PEN_MODE && widthPopup->isVisible() && widthPopupIdx >= 0 &&
+  bool presetEditorOpen = widthPopup->isVisible();
+#if SUMI_QT_HOST
+  presetEditorOpen = presetEditorOpen || hostEditingPreset;
+#endif
+  if (mode == PEN_MODE && presetEditorOpen && widthPopupIdx >= 0 &&
       widthPopupIdx < int(activeWidths().size())) {
     // in the list's own unit (a legacy unit-less list takes the pen's)
     activePresets().setFrom(widthPopupIdx, pen.width, relativeWidths(), lineHeight());

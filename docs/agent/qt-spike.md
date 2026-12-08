@@ -544,6 +544,46 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - To compare weights, render offscreen with `/usr/lib/qt6/bin/qml` and measure the grab's **alpha**
   channel (the grab has a transparent background).
 
+## Pen quick settings (`OptionsRow.qml`, `ColorMenu.qml`, `PenWidthMenu.qml`, `PenOptionsMenu.qml`)
+
+The options row under the toolbar has what the ugui pen toolbar has (read
+[pen-storage.md](pen-storage.md) first). Every change goes through `PenToolbar` itself, through
+`SUMI_QT_HOST` methods named `host*` in `pentoolbar.h`, so the one-writer rules hold: `updateWidth()` is
+still the only writer of a width, Relative restores rather than converts, swatches stay `ColorRef` slots.
+The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap became the methods both use
+(`setPenTip`, `setPressurePercent`, `setCenterOnLine`, `themeSnapped`).
+
+- **API**: `SumiHost::penState()` fills a plain `PenState` (width and its text/label, 8 presets with
+  text and preview width, tip, pressure, Center on Line offered/on/offset, snap, draw lines, dash
+  style); its bytes are mixed into `uiStateHash()`, so any pen change refreshes QML. `SumiCanvas.pen` is
+  that as a map; each setter (`pickSwatch`, `addSwatch`, `setSwatch`, `deleteSwatch`,
+  `insertCurrentSwatch`, `pickPenColor`, `setPenWidth(Text)`, `stepPenWidth`, `setPenWidthRelative`,
+  `setPenTip`, `setPenPressure`, `setPenCenterOnLine/Offset`, `setPenSnapToGrid`, `setPenDrawLines`,
+  `setPenDashStyle`) ends with `syncFromCore` + a frame.
+- **Row**: a tap picks a swatch; a tap on the selected one, or right click / long press on any
+  (`BarButton.secondaryClicked`), opens the colour menu on it. `+` adds a colour. Presets draw their own
+  width (square root from `presetLineMin` to `presetLineMax`: linear made 1.4 and 3 look the same); a tap on
+  the selected preset opens the width menu on that preset. The marker and tape get Center on Line; `⋮`
+  is More. The shapes row gained a colour swatch and a width button with the same menus.
+- **Menus** are `MenuPanel` (a popup under the toolbar, Escape closes) holding `MenuSegment`s, Hiki's
+  connected surfaces; a number or text field is a stadium segment of its own (`MenuFieldSegment`,
+  `StepperField`: − field +, typed values apply on Enter or focus loss).
+  Colour menu (modelled on Hiki's ChoicePalette): theme grid, "Custom colour…" opening H/S/L sliders
+  and a hex field, Cancel/Apply; editing a swatch adds Insert Current and Delete Swatch (the last
+  swatch cannot go; the pen moves on only if it was on the deleted one). Width menu: presets, Width
+  stepper (edits the opened preset: `hostEditingPreset` counts as the ugui preset editor being open),
+  Relative size (pens) or line style (shapes). More: pen tip choice, Pressure, Line offset (when Center on
+  Line applies), Snap to Grid, Draw Lines, "Pen settings…" (Settings on the input page).
+- **Traps**: the hex field must react to `onTextChanged` only while focused and the text is a full hex
+  (`Qt.color("#")` errors, and `textEdited` missed paste). The toolbar's `implicitWidth` is the bar's own,
+  or a wider options row pushed the bar off centre. A custom-width button at the end of the row was
+  dropped: it appeared and vanished with the width, moving the row under the pointer.
+- **Persistence** is the core's config, written at a clean exit. **`--library` turns config saving off**
+  (`scribbleapp.cpp`), so a run with it never persists pen changes; checking persistence needs a launcher
+  without `--library` (a scratch `HOME` still keeps the library away from the real one; the debug core
+  writes `write.xml` beside the binary in `sumi-qt/build/`). Verified across a SIGTERM restart: deleted
+  swatch, typed preset width, Chisel, pressure, the marker's Center on Line.
+
 ## Traps found
 
 - **Uninitialized `SDL_Rect` in `getScreenPageDims()`** with no video subsystem gave a garbage page
@@ -559,6 +599,9 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
   display has no tablet. Touch and multitouch are not forwarded at all.
+- **Quitting does not save the open document** (window close or SIGTERM): `SumiHost::shutdown` deletes
+  `ScribbleApp`, whose destructor writes the config but never calls `appSuspending()`, so unsaved strokes
+  are lost. Found while testing pen persistence (2026-12-08), not fixed.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.

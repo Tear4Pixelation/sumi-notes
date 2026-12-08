@@ -47,6 +47,51 @@ int penWidthCount();
 int penWidthSelected();
 void selectPenWidth(int idx);
 
+// --- the pen's quick settings (the ugui pen toolbar, pentoolbar.cpp): every setter goes through the
+//  PenToolbar control it stands for, so storage is the ugui app's (docs/agent/pen-storage.md).  While the
+//  pen toolbar is on a selection (penMode false) the width and colour setters edit the selection.
+struct PenState {
+  bool penMode;            // the toolbar is on a pen (PEN_MODE), not on a selection
+  bool relative;           // the width is in line heights (Relative size)
+  float width;             // in the pen's unit
+  char widthText[32];      // the width as the ugui spin box shows it ("1.5", "4%")
+  char widthLabel[32];     // "Width" or "% of line"
+  float presetWidths[8];   // the presets in the pen's unit, penWidthCount() of them
+  char presetTexts[8][32]; // ... as the spin box would show each
+  float presetPreviews[8]; // ... each one's preview thickness, 0..1 of the largest the row draws
+  float widthPreview;      // the pen's own, the same way
+  int tip;                 // 0 flat, 1 round, 2 chisel
+  int pressure;            // percent: how much thinner a light touch draws
+  bool centerOffered;      // the marker or the tape: Center on Line applies
+  bool centerOnLine;
+  int centerOffset;        // percent, -100..100
+  bool snapToGrid;
+  bool drawLines;
+  int dashStyle;           // ScribblePen::DASH_*
+};
+bool penState(PenState* out);
+void pickPenSwatch(int idx);                  // a tap on a swatch
+int addPenSwatch(unsigned int argb);          // appended (or the existing one picked); the pen takes it
+void setPenSwatch(int idx, unsigned int argb);// replaced in place; the pen takes it
+void deletePenSwatch(int idx);                // never the last one
+void insertCurrentPenSwatch(int idx);         // the pen's colour after idx
+void setPenColorPicked(unsigned int argb);    // the pen's colour as a picker sets it (snapped to the theme)
+// the theme's colours on offer (the neutral, then each family's base): raw for a pick, and as the tool in
+//  hand would draw each (the marker's highlighter variant) for showing; 0 without a theme
+int penThemeColors(unsigned int* rawOut, unsigned int* shownOut, int maxCount);
+// width setters: presetIdx >= 0 also redefines that preset (the pen is on it), as ugui's preset editor
+void setPenWidth(float width, int presetIdx);
+void setPenWidthText(const char* text, int presetIdx);
+void stepPenWidth(int steps, int presetIdx);
+void setPenWidthRelative(bool relative);
+void setPenTip(int tip);
+void setPenPressure(int percent);
+void setPenCenterOnLine(bool on);
+void setPenCenterOffset(int percent);
+void setPenSnapToGrid(bool on);
+void setPenDrawLines(bool on);
+void setPenDashStyle(int style);
+
 // --- commands: every MainWindow Action by its name (createAction in mainwindow.cpp, e.g. "actionUndo",
 //  "actionShape_box"), and the options rows' toggles, which are plain buttons there, as "toggle:<name>"
 //  (eraseStroke, eraseRuled, eraseSwitchBack, selectTouching, selectSwitchBack, insSpaceSkipLines,

@@ -17,6 +17,10 @@ Item {
     readonly property bool isSwatch: icon === "" && lineWidth <= 0
     property bool selected: false
     signal clicked()
+    // a right click or a long press (a swatch's edit menu), only where something listens: a long press
+    //  then takes the place of the click
+    signal secondaryClicked()
+    property bool hasSecondary: false
 
     property bool springing: false
     property real widening: springing ? Tokens.pressWidening : 0
@@ -109,9 +113,22 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         enabled: button.enabled
-        onPressed: { button.springing = true; springHold.stop() }
+        acceptedButtons: button.hasSecondary ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+        property bool longPressed: false
+        onPressed: { longPressed = false; button.springing = true; springHold.stop() }
         onReleased: springHold.restart()
         onCanceled: springHold.restart()
-        onClicked: button.clicked()
+        onPressAndHold: mouseEvent => {
+            if (button.hasSecondary) {
+                longPressed = true
+                button.secondaryClicked()
+            }
+        }
+        onClicked: mouseEvent => {
+            if (mouseEvent.button === Qt.RightButton)
+                button.secondaryClicked()
+            else if (!longPressed)
+                button.clicked()
+        }
     }
 }

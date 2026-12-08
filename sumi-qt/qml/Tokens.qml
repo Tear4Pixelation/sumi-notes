@@ -463,6 +463,49 @@ QtObject {
     readonly property color toolbarSliderActive: selectedContainer
     readonly property color toolbarSliderInactive: MaterialColors.secondaryContainer
 
+    // --- pen quick settings (OptionsRow) and their menus (ColorMenu, PenWidthMenu, PenOptionsMenu) ---
+    // a preset's bar: the core's preview fraction (widthPreview over its cap) mapped by its square root from
+    //  presetLineMin to presetLineMax, so a pen's 1 / 1.6 / 3 stay apart and a marker's bars fit the button;
+    //  an edited preset shows its new thickness
+    readonly property real presetLineMin: 1.5
+    readonly property real presetLineMax: 12
+    // the menus' panels: Hiki's ChoicePalette (select/ChoicePalette.kt) at the menu's max width
+    readonly property int penMenuWidth: menuMaxWidth
+    readonly property int colorCellSize: 40           // Hiki's swatch target
+    readonly property int colorCellDot: 28            // ... and its dot
+    readonly property int colorCellDotCorner: 10      // the dot hovered or current (round at rest)
+    readonly property int colorGridColumns: 6
+    readonly property int colorGridSpacing: 4
+    readonly property int colorSliderHeight: 28       // Hiki's HueSlider track
+    readonly property int colorSliderHandleWidth: 4
+    readonly property int colorSliderHandleHeight: 36
+    readonly property int colorSliderHandleBorder: 2  // the menu colour around the handle
+    readonly property int colorSliderHandleCorner: 2
+    readonly property int colorSliderGap: 12          // above and below each slider
+    readonly property int colorPreviewSize: 32        // the colour the sliders give, beside them
+    readonly property int colorSliderLabelWidth: 40   // H / S / L and its number
+    readonly property int colorValueWidth: 36
+    readonly property int menuLabelPaddingTop: 8      // a panel's small label (Hiki's labelMedium caption)
+    readonly property int menuLabelPaddingBottom: 4
+    readonly property int menuPanelPadding: 8         // a custom panel's sides inside its group
+    readonly property int stepperButtonSize: 40       // the - and + of a number field segment
+    readonly property int stepperValueWidth: 72
+    readonly property int menuActionPaddingH: 16      // Cancel / Apply
+    readonly property int menuActionHeight: 40
+    readonly property real menuCaptionOpacity: 0.8
+    readonly property string monoFontFamily: "monospace"
+    readonly property color colorCellRing: menuText   // the current colour: a ring 3 outside its dot
+    readonly property int colorCellRingInset: 3
+    readonly property color colorCellOutline: swatchOutline
+    readonly property color menuActionFilled: menuText          // Apply: Hiki's itemText pill
+    readonly property color textOnMenuActionFilled: toolbarContainer
+    readonly property color menuChoice: MaterialColors.secondaryContainer   // an unselected segment (tonal)
+    readonly property color textOnMenuChoice: MaterialColors.onSecondaryContainer
+    readonly property color menuChoiceSelected: selectedContainer          // the active item stays primary
+    readonly property color textOnMenuChoiceSelected: iconOnSelected
+    readonly property int menuChoiceHeight: choiceHeight
+    readonly property int menuChoiceInnerCorner: choiceInnerCorner
+
     // --- snackbar, page indicator ---
     readonly property int snackbarHeight: 48
     readonly property int snackbarCorner: 4

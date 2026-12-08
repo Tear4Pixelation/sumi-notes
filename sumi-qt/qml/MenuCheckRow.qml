@@ -17,11 +17,16 @@ Item {
     property real indent: 0
     property bool menuTop: false
     property bool menuBottom: false
+    property bool danger: false        // a destructive item, in the error colour (MenuItemDelegate's danger)
+    property string trailingText: ""   // after the label, at the end (a value, a shortcut)
     signal clicked()
+
+    readonly property color contentColor: danger ? Tokens.menuDanger : Tokens.menuText
+    readonly property color iconColor: danger ? Tokens.menuDanger : Tokens.menuIcon
 
     implicitHeight: Tokens.menuItemHeight
     implicitWidth: Tokens.menuItemPaddingH * 2 + indent + Tokens.menuIconSize + Tokens.menuIconLabelGap
-        + label.implicitWidth
+        + label.implicitWidth + (trailingText !== "" ? Tokens.menuTrailingGap + trailing.implicitWidth : 0)
 
     readonly property bool lit: mouse.containsMouse || mouse.pressed || highlighted
     readonly property real topCorner: lit ? Tokens.menuItemActiveCorner : menuTop ? Tokens.menuItemEndCorner : Tokens.menuItemInnerCorner
@@ -34,7 +39,7 @@ Item {
         topRightRadius: row.topCorner
         bottomLeftRadius: row.bottomCorner
         bottomRightRadius: row.bottomCorner
-        color: Tokens.menuText
+        color: row.contentColor
         opacity: !row.enabled ? 0 : mouse.pressed ? Tokens.pressedStateOpacity
             : mouse.containsMouse || row.highlighted ? Tokens.hoverStateOpacity : 0
         Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
@@ -43,8 +48,8 @@ Item {
     Row {
         anchors.left: parent.left
         anchors.leftMargin: Tokens.menuItemPaddingH + row.indent
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.menuItemPaddingH
+        anchors.right: trailing.visible ? trailing.left : parent.right
+        anchors.rightMargin: trailing.visible ? Tokens.menuTrailingGap : Tokens.menuItemPaddingH
         anchors.verticalCenter: parent.verticalCenter
         spacing: Tokens.menuIconLabelGap
         opacity: row.enabled ? 1 : Tokens.disabledContentOpacity
@@ -75,7 +80,7 @@ Item {
                 visible: !row.checkable
                 anchors.centerIn: parent
                 name: row.icon
-                color: Tokens.menuIcon
+                color: row.iconColor
                 size: Tokens.menuIconSize
             }
         }
@@ -85,11 +90,24 @@ Item {
             width: parent.width - (parent.children[0].visible ? Tokens.menuIconSize + Tokens.menuIconLabelGap : 0)
             text: row.text
             elide: Text.ElideRight
-            color: Tokens.menuText
+            color: row.contentColor
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelLargeSize
             font.weight: Tokens.labelLargeWeight
         }
+    }
+
+    Text {
+        id: trailing
+        visible: row.trailingText !== ""
+        anchors.right: parent.right
+        anchors.rightMargin: Tokens.menuItemPaddingH
+        anchors.verticalCenter: parent.verticalCenter
+        text: row.trailingText
+        color: row.iconColor
+        opacity: row.enabled ? 1 : Tokens.disabledContentOpacity
+        font.family: Tokens.fontFamily
+        font.pixelSize: Tokens.labelLargeSize
     }
 
     MouseArea {
