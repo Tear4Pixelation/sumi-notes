@@ -4,7 +4,7 @@ import Sumi
 
 // A menu (Hiki's HikiMenu, M3 Expressive vertical menu): groups of items as connected surfaces, each as
 //  wide as the widest item (112 to 280).  Opened below a button (openBelow), its left edge on the button's,
-//  or its right edge when alignRight.  An item with a submenu opens it beside the item, its first item level
+//  or its right edge when alignRight; or above one (openAbove).  An item with a submenu opens it beside the item, its first item level
 //  with it, on the other side when it does not fit in the window; hovering another item closes it.  The
 //  submenu is drawn inside this popup rather than as a popup of its own, so a press on it is never an
 //  outside press that closes the menu under it.
@@ -69,6 +69,16 @@ T.Popup {
         open()
     }
     property bool menuAlignRight: false
+    // above a button at the bottom of the window (the split FAB's chevron): its bottom edge above the button
+    function openAbove(button, alignRight) {
+        const corner = button.mapToItem(parent, alignRight ? button.width : 0, 0)
+        shownGroups = visibleGroups(groups)  // laid out before it opens, for its height
+        mainColumn.forceLayout()
+        anchorX = corner.x
+        y = corner.y - Tokens.menuOffset - mainColumn.height
+        menuAlignRight = !!alignRight
+        open()
+    }
     // at a point (a right click): its top-left corner there, flipped up or left when it does not fit
     function openAt(item, pointX, pointY) {
         const point = item.mapToItem(parent, pointX, pointY)

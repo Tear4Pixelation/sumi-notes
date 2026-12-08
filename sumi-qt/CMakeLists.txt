@@ -70,6 +70,7 @@ qt_add_qml_module(SumiQt
     qml/HomeScreen.qml
     qml/ConfirmDialog.qml
     qml/FabMenu.qml
+    qml/SplitFab.qml
     qml/MotionSpring.qml
     qml/DocumentCard.qml
     qml/TabChip.qml

@@ -298,6 +298,17 @@ QtObject {
     readonly property real fastEffectsDamping: 1.0
     readonly property real slowEffectsStiffness: 800
     readonly property real slowEffectsDamping: 1.0
+    readonly property real defaultEffectsStiffness: 1600  // shape changes on press (SplitButton)
+    readonly property real defaultEffectsDamping: 1.0
+    // split FAB: androidx compose material3 SplitButtonMediumTokens (docs/agent/qt-spike.md "Split FAB")
+    readonly property int splitFabHeight: 56          // ContainerHeight
+    readonly property int splitFabGap: 2              // BetweenSpace
+    readonly property int splitFabInnerCorner: 4      // InnerCornerCornerSize (extra small)
+    readonly property int splitFabInnerCornerActive: 12  // InnerPressed/InnerHoveredCornerCornerSize (medium)
+    readonly property int splitFabLeadingPadding: 24  // LeadingButtonLeading/TrailingSpace
+    readonly property int splitFabIconGap: 8          // icon to label (ButtonDefaults.IconSpacing)
+    readonly property int splitFabTrailingWidth: 56   // 15 + a 26 chevron + 15
+    readonly property int splitFabChevronSize: 26     // TrailingIconSize
     // FAB menu sizes: androidx compose material3 FabMenuBaselineTokens (docs/agent/qt-spike.md "FAB menu")
     readonly property int fabSize: 56                 // M3 FAB; open, a 56 circle (the menu's close button)
     readonly property int fabCorner: 16

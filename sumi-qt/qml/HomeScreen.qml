@@ -37,8 +37,6 @@ Rectangle {
     onVisibleChanged: {
         if (visible && canvas.ready)
             reload()
-        if (!visible)
-            fabMenu.open = false
     }
     Component.onCompleted: if (canvas.ready) reload()
     Connections {
@@ -441,19 +439,28 @@ Rectangle {
         }
     }
 
-    // --- adding: the FAB menu (the ugui library's Add Document, Import and Open Whiteboard FABs) ---
-    FabMenu {
-        id: fabMenu
+    // --- adding: a split FAB.  New Notebook, by far the most common, is one tap; the chevron opens the rest
+    //  (the ugui library's Import and Open Whiteboard FABs).  It replaced a FAB menu, which put a second tap
+    //  in front of New Notebook (user decision 2026-12-08); FabMenu.qml is kept for a screen of equal actions
+    SplitFab {
+        id: addButton
         parent: pane
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Tokens.fabMargin
         visible: home.library !== null
-        items: [
-            { text: qsTr("New Notebook"), icon: "ic_menu_file_plus", onTriggered: () => home.newNotebook() },
+        canvas: home.canvas
+        text: qsTr("New Notebook")
+        icon: "ic_menu_file_plus"
+        onClicked: home.newNotebook()
+        menuGroups: [[
             { text: qsTr("Import Document"), icon: "ic_menu_import", onTriggered: () => home.pickImport("document") },
             { text: qsTr("Import PDF"), icon: "ic_menu_pdf", enabled: home.canvas.pdfImportAvailable(),
               onTriggered: () => home.pickImport("pdf") },
-            { text: qsTr("Import Noteful"), icon: "folder_zip", onTriggered: () => home.pickImport("noteful") },
+            { text: qsTr("Import Noteful"), icon: "folder_zip", onTriggered: () => home.pickImport("noteful") }
+        ], [
             { text: qsTr("Join Whiteboard"), icon: "group_add", onTriggered: () => home.joinWhiteboard() }
-        ]
+        ]]
     }
 
     FileDialog {

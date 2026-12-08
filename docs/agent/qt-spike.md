@@ -253,10 +253,12 @@ documents.
 - **Menus.** A card: Open, Rename, Tags… (a checklist indented as the tree; each tick is saved at once),
   Delete (asks first, `ConfirmDialog`). A tag: New Subtag, Rename, Pin/Unpin, Active by Default (pinned
   tags only; unpinning clears it). "+" on the Tags header adds a root tag.
-- **Adding: an M3 Expressive FAB menu** (`FabMenu.qml`, user decision), standing in for the ugui library's
-  separate FABs. Its design is in "FAB menu" below. The items:
-  - **New Notebook** creates `<name>.<docFileExt>` with the active tag, opens it and saves it right away.
-  - **Import Document / PDF / Noteful** pick a file with QtQuick.Dialogs `FileDialog`, then run the
+- **Adding: an M3 Expressive split button as the FAB** (`SplitFab.qml`, user decision), standing in for
+  the ugui library's separate FABs: New Notebook is one tap, the chevron opens the rest in a menu. It
+  replaced a FAB menu, which put a second tap in front of New Notebook, the action needed almost every time.
+  Design in "Split FAB" below.
+  - **New Notebook** (the leading button) creates `<name>.<docFileExt>` with the active tag, opens it and saves it right away.
+  - In the chevron's menu, **Import Document / PDF / Noteful** pick a file with QtQuick.Dialogs `FileDialog`, then run the
     core's own import: `openDocument` (which copies an outside file into the library),
     `importPdfToDocFile`, `importNoteful`. One resulting document opens; several just relist.
     PDF is dimmed in a `PDF_IMPORT=0` build. The Noteful "folders as tags" and memory-limit choices are the
@@ -274,7 +276,22 @@ documents.
 - Left out: page cards (tagged pages), deleting and moving tags, drag to tag, covers chosen from the
   menu, multi-select, folders other than the library root.
 
-## FAB menu (`FabMenu.qml`, `MotionSpring.qml`)
+## Split FAB (`SplitFab.qml`)
+
+From androidx Compose `material3/SplitButton.kt` and `tokens/SplitButtonMediumTokens.kt` (Medium is 56
+tall, a FAB's height):
+- Two buttons 2 apart. Outer corners full; inner corners 4, 12 while pressed or hovered, moving on the
+  DefaultEffects spring (stiffness 1600, damping 1).
+- Leading: icon + label, 24 padding each side. Trailing: a 26 chevron with 15 padding, so 56 wide.
+- The trailing button is a toggle, checked while its menu is open: its shape becomes a circle (inner corner
+  50%) and the chevron turns 180 degrees. Compose's samples open a plain drop-down from it, so this is
+  `MenuPopup`, with `openAbove()` because the button is at the bottom; the chevron points up at rest.
+- Colours and elevation are the FAB's (primary container, level 3), not a filled button's, because it
+  floats over the grid.
+
+## FAB menu (`FabMenu.qml`, `MotionSpring.qml`) - not used now
+
+Replaced on the home screen by the split FAB; kept for a screen with several equally common actions.
 
 The FAB menu is new in Material 3 Expressive (2025), and m3.material.io renders its spec pages with
 script. So the reference is the androidx Compose implementation: `material3/FloatingActionButtonMenu.kt`
