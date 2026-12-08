@@ -16,8 +16,8 @@ QtObject {
     // --- color roles: toolbar and its menus share one style (Hiki, user decision 2026-11-14) ---
     readonly property color toolbarContainer: vibrant ? MaterialColors.tertiaryContainer : MaterialColors.surfaceContainerHighest
     readonly property color iconOnToolbar: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface  // content and state layer
-    readonly property color selectedContainer: vibrant ? MaterialColors.tertiary : MaterialColors.tertiaryContainer
-    readonly property color iconOnSelected: vibrant ? MaterialColors.onTertiary : MaterialColors.onTertiaryContainer
+    readonly property color selectedContainer: vibrant ? MaterialColors.tertiary : MaterialColors.primary  // the active item (user 2026-12-08)
+    readonly property color iconOnSelected: vibrant ? MaterialColors.onTertiary : MaterialColors.onPrimary
     readonly property color swatchOutline: MaterialColors.outlineVariant
     // between groups of one toolbar (the quick settings): Hiki's menu divider color
     readonly property color toolbarDivider: Qt.alpha(iconOnToolbar, 0.3)
