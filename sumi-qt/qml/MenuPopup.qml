@@ -78,7 +78,15 @@ T.Popup {
     function openBelow(button, alignRight, gap) {
         const corner = button.mapToItem(parent, alignRight ? button.width : 0, button.height)
         anchorX = corner.x
-        y = corner.y + (gap === undefined ? Tokens.menuOffset : gap)
+        const below = corner.y + (gap === undefined ? Tokens.menuOffset : gap)
+        // a menu taller than the room below moves up until it fits (Page Setup's 13 rulings); a Popup squeezed
+        //  by its margins never moves itself.  Not with leading content, which sizes itself to the room below
+        if (leadingContent === null) {
+            shownGroups = visibleGroups(groups)
+            mainColumn.forceLayout()
+            y = Math.max(Tokens.menuOffset, Math.min(below, parent.height - mainColumn.height - Tokens.menuOffset))
+        } else
+            y = below
         menuAlignRight = !!alignRight
         open()
     }

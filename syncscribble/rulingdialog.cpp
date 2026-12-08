@@ -222,20 +222,14 @@ void RulingDialog::accept()
 {
   props.width = spinWidth->value();
   props.height = spinHeight->value();
-  if(props.width != 0 && props.width < 20) props.width = 20;
-  if(props.height != 0 && props.height < 20) props.height = 20;
-
   props.color = pageColorPicker->color();
   props.xRuling = spinXRuling->value();
   props.yRuling = spinYRuling->value();
   props.marginLeft = spinLeftMargin->value();
   props.dotRadius = spinDotRadius->value();
-  props.staff = staffActive();
-  if(props.staff) {
-    props.xRuling = 0;
-    props.dotRadius = 0;
-  }
+  props.staff = staffPreset;
   props.ruleColor = ruleColorPicker->color();
+  finishProps(&props);
   // in new page mode props is the whole result; the page it describes does not exist yet
   if(newPageMode)
     return;
@@ -318,7 +312,23 @@ const char* RulingDialog::presetName(int index)
 //  preset is chosen, and gives way when a dot radius or an X ruling is entered, which staves have none of
 bool RulingDialog::staffActive() const
 {
-  return staffPreset && spinXRuling->value() <= 0 && spinDotRadius->value() <= 0 && spinYRuling->value() > 0;
+  return staffApplies(staffPreset, spinXRuling->value(), spinYRuling->value(), spinDotRadius->value());
+}
+
+bool RulingDialog::staffApplies(bool staffPreset, Dim xRuling, Dim yRuling, Dim dotRadius)
+{
+  return staffPreset && xRuling <= 0 && dotRadius <= 0 && yRuling > 0;
+}
+
+void RulingDialog::finishProps(PageProperties* props)
+{
+  if(props->width != 0 && props->width < 20) props->width = 20;
+  if(props->height != 0 && props->height < 20) props->height = 20;
+  props->staff = staffApplies(props->staff, props->xRuling, props->yRuling, props->dotRadius);
+  if(props->staff) {
+    props->xRuling = 0;
+    props->dotRadius = 0;
+  }
 }
 
 void RulingDialog::setRuleType(int index)
@@ -346,9 +356,8 @@ MarginDialog::MarginDialog(ScribbleDoc* doc)
 {
   props = doc->activeArea->getCurrPage()->getProperties();
   lineHeight = props.yRuling;
-  const Dim maxLines = std::max(Dim(1), std::floor(0.8*props.width/lineHeight));
   // starts on the page's real margin; snapping applies once the value is changed or the toggle is turned on
-  spinLines = createTextSpinBox(props.marginLeft/lineHeight, 1, 0.25, maxLines, "%.2f");
+  spinLines = createTextSpinBox(props.marginLeft/lineHeight, 1, 0.25, maxLines(props), "%.2f");
   spinLines->onValueChanged = [this](Dim){ valueChanged(); };
   lastLines = spinLines->value();
   cbSnap = createCheckBox("", true);
@@ -380,7 +389,7 @@ void MarginDialog::valueChanged()
     return;
   updating = true;
   if(cbSnap->isChecked()) {
-    spinLines->setLimits(1, std::max(Dim(1), std::floor(0.8*props.width/lineHeight)));
+    spinLines->setLimits(1, maxLines(props));
     // a step from a fractional value (2.5 -> 3.5) lands on the whole line in its direction, not 3.5 rounded up
     Dim value = spinLines->value();
     if(std::abs(std::abs(value - lastLines) - 1) < 0.01)
@@ -388,7 +397,7 @@ void MarginDialog::valueChanged()
     spinLines->setValue(std::max(Dim(1), std::round(value)));
   }
   else
-    spinLines->setLimits(0.25, std::max(Dim(1), std::floor(0.8*props.width/lineHeight)));
+    spinLines->setLimits(0.25, maxLines(props));
   lastLines = spinLines->value();
   updating = false;
   updatePreview();
@@ -408,11 +417,23 @@ void MarginDialog::updatePreview()
 
 void MarginDialog::accept()
 {
-  Dim margin = spinLines->value()*lineHeight;
-  if(cbSnap->isChecked())
-    margin = std::max(Dim(1), std::round(spinLines->value()))*lineHeight;
+  applyMargin(scribbleDoc, spinLines->value(), cbSnap->isChecked());
+}
+
+Dim MarginDialog::maxLines(const PageProperties& props)
+{
+  return props.yRuling > 0 ? std::max(Dim(1), std::floor(0.8*props.width/props.yRuling)) : Dim(1);
+}
+
+void MarginDialog::applyMargin(ScribbleDoc* doc, Dim lines, bool snap)
+{
+  PageProperties props = doc->activeArea->getCurrPage()->getProperties();
+  Dim lineHeight = props.yRuling;
+  if(lineHeight <= 0)
+    return;
+  Dim margin = (snap ? std::max(Dim(1), std::round(lines)) : lines)*lineHeight;
   if(std::abs(margin - props.marginLeft) < 0.01)
     return;
   props.marginLeft = margin;
-  scribbleDoc->setPageProperties(&props, false, false, false);  // one undo step
+  doc->setPageProperties(&props, false, false, false);  // one undo step
 }

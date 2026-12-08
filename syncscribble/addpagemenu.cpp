@@ -652,7 +652,14 @@ static void editLayout(const PageLayout& layout, int customidx, const char* titl
     dialog.addButton(_("Delete"), [&](){ deleted = true; dialog.finish(Dialog::ACCEPTED); });
   if(Application::execDialog(&dialog) != Dialog::ACCEPTED)
     return;
+  saveEditedLayout(dialog.properties(), customidx, deleted);
+}
 
+void saveEditedLayout(const PageProperties& props, int customidx, bool deleted)
+{
+  ScribbleDoc* doc = ScribbleApp::app->activeDoc();
+  if(!doc)
+    return;
   std::vector<PageLayout> layouts = customLayouts(ScribbleApp::cfg);
   bool existing = customidx >= 0 && customidx < int(layouts.size());
   if(deleted) {
@@ -660,7 +667,7 @@ static void editLayout(const PageLayout& layout, int customidx, const char* titl
       layouts.erase(layouts.begin() + customidx);
   }
   else {
-    PageLayout edited = layoutFromProps(dialog.properties());
+    PageLayout edited = layoutFromProps(props);
     // a size equal to the document default is stored as "default", so the layout follows the default
     if(edited.width == doc->cfg->Float("pageWidth")) edited.width = 0;
     if(edited.height == doc->cfg->Float("pageHeight")) edited.height = 0;
@@ -853,9 +860,9 @@ std::string tilePreviewSVG(const PageProperties& props, Dim w, Dim h)
   return tileHalvesSVG(props, 0, 0, w, h, screenScale(), false);
 }
 
-std::string pagePreviewFragment(const PageProperties& props, Dim boxw, Dim boxh)
+std::string pagePreviewFragment(const PageProperties& props, Dim boxw, Dim boxh, Dim lensScale)
 {
-  return pagePreviewSVG(props, boxw, boxh);
+  return pagePreviewSVG(props, boxw, boxh, lensScale);
 }
 
 void addPageWithLayout(const PageLayout& layout)

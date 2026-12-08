@@ -577,6 +577,39 @@ QtObject {
     readonly property int menuChoiceHeight: choiceHeight
     readonly property int menuChoiceInnerCorner: choiceInnerCorner
 
+    // --- Page Setup, Change Margin, Theme (PageSetupDialog, MarginDialog, ThemeDialog; the ugui RulingDialog,
+    //  MarginDialog, ThemeDialog): connected lists of rows on the dialog, Settings' rows on its pane ---
+    readonly property color formRow: notebookTile                // one row of a connected list
+    readonly property color textOnFormRow: MaterialColors.onSurface
+    readonly property color formSubtle: MaterialColors.onSurfaceVariant
+    readonly property color formWarning: MaterialColors.error   // "This page size will clip content!"
+    readonly property color formPreview: notebookTile            // the well a preview sits in
+    readonly property int formRowHeight: 48
+    readonly property int formRowPaddingH: 16
+    readonly property int formColumnWidth: 300
+    readonly property int formSectionGap: 16                     // between two lists
+    readonly property int formPreviewPadding: 12
+    readonly property int formPreviewCorner: settingsListOuterCorner
+    readonly property int formCaptionGap: 8
+    readonly property int formSwatchSize: 24
+    readonly property int numberFieldWidth: 64
+    readonly property int numberButtonSize: 32
+    readonly property int pageSetupPreviewWidth: 220             // the ugui PREVIEW_SIDE_W x H, less the well's padding
+    readonly property int pageSetupPreviewHeight: 300
+    readonly property int marginPreviewWidth: 200                // the ugui MARGIN_PREVIEW_W x H, likewise
+    readonly property int marginPreviewHeight: 260
+    readonly property int themeTileWidth: 150                    // the ugui THUMB_W x THUMB_H
+    readonly property int themeTileHeight: 112
+    readonly property int themeTilePadding: 6
+    readonly property int themeTileCorner: 16
+    readonly property int themePreviewCorner: themeTileCorner - themeTilePadding  // concentric
+    readonly property int themeColumns: 4
+    readonly property int themeTileGap: 4
+    readonly property int themeRingWidth: 3
+    readonly property color themeTileCurrent: currentContainer  // the document's theme: where you are
+    readonly property color textOnThemeTileCurrent: textOnCurrent
+    readonly property color themeTileRing: selectedContainer    // the theme picked: the active item
+
     // --- snackbar, page indicator ---
     readonly property int snackbarHeight: 48
     readonly property int snackbarCorner: 4

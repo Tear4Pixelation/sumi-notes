@@ -20,6 +20,7 @@ Item {
     property real previewWidth: more ? Tokens.paperMoreWidth : Tokens.paperPreviewWidth
     property real previewHeight: Tokens.paperPreviewHeight
     signal clicked()
+    signal secondaryClicked()   // right click or long press: the chooser's "edit this layout"
 
     implicitWidth: previewWidth + 2 * Tokens.paperTilePadding
     implicitHeight: Tokens.paperTilePadding + previewHeight + Tokens.paperLabelGap + labelText.implicitHeight
@@ -123,6 +124,8 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: tile.clicked()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: mouse => mouse.button === Qt.RightButton ? tile.secondaryClicked() : tile.clicked()
+        onPressAndHold: mouse => { if (mouse.button === Qt.LeftButton) tile.secondaryClicked() }
     }
 }

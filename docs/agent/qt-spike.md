@@ -69,7 +69,9 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
   from the last command's title). **`asyncDialog` must stay in the skip**: unskipped it opened an invisible
   ugui modal that swallowed the canvas' input. The log line is the to-do list of dialogs needing a QML
   version. `execWindow()` (the ugui library, the document list) is skipped too, without a notice - see
-  "Message boxes" for why. Message boxes are real QML dialogs: next section.
+  "Message boxes" for why. Message boxes are real QML dialogs: next section. A ported dialog does not go
+  through the skip at all: its `ScribbleApp` entry point asks the host for it instead (see "Page Setup,
+  margin and theme dialogs").
 - **Canvas in an item rect**: `hostRender(x, y, w, h, fbHeight)` blits nanovg's FBO to the item's scene
   rect (GL y flipped); pointer positions are item-local.
 - `SvgGui::headless` (ugui, **not yet in the `sumi` fork**) lets the first window be shown without an
@@ -537,10 +539,46 @@ one undo step, remembered in `recentPageLayouts`).
   on its item runs at every open), `leadingItem` and `groupsHidden`: the grid (about 560 x 580) hides
   the page actions while it shows and scrolls inside `leadingMaxHeight`. The group surface is now
   `MenuSurface.qml`, shared with Create Notebook's pickers.
-- Left out: editing a layout (right click / long press on a ugui tile, the "New layout" tile), which opens
-  the ugui `RulingDialog`; tooltips with the layout description (the entries carry `description`).
+- Editing a layout works: right click / press and hold on a tile (`PaperTile.secondaryClicked`), or the
+  "New layout" tile at the end of the grid, opens the QML Page Setup dialog in layout mode (next section).
+  Left out: tooltips with the layout description (the entries carry `description`).
 - `recentPageLayouts` reaches disk only at a clean exit, like every config change, so a test run that is
   killed starts the next one without its recent layouts.
+
+## Page Setup, margin and theme dialogs (`PageSetupDialog.qml`, `MarginDialog.qml`, `ThemeDialog.qml`)
+
+The ugui `RulingDialog`, `MarginDialog` and `ThemeDialog` as QML, over the same core apply code.
+- **Flow: prepare → QML → finish**, like the crop dialog. Under `SUMI_QT_HOST`, `ScribbleApp::showPageSetup`,
+  `changeMargin`, `showThemePicker` and `askThemeForNewDoc` call `SumiHost::requestDialog(DIALOG_*)` and
+  return instead of `asyncDialog`. The kind and a revision are mixed into `uiStateHash`; `SumiCanvas`
+  exposes them as `dialogKind`/`dialogRevision`, and `HostDialogs.qml` (in `Main.qml`) opens the dialog with
+  `Qt.callLater` and clears the request. The dialog reads its start state (`pageSetupState`,
+  `layoutSetupState`, `marginState`, `themeState`) and on OK calls one apply function.
+- **Same apply code as ugui, so undo and storage match**: the ugui `accept()`s were split into statics the
+  host calls too - `RulingDialog::finishProps` (size clamp, staff rule via `staffApplies`),
+  `MarginDialog::applyMargin`/`maxLines`, `ThemeDialog::applyTheme`/`previewSVG`, and
+  `AddPageMenu::saveEditedLayout` (split out of the static `editLayout`). Each edit is one undo step, as in
+  ugui (checked: Ctrl+Z after page size + ruling, margin, theme each restores in one step).
+- **Page Setup**: a lens preview (`image://paper/lens/...`, sized to the page aspect, the magnifier at the
+  on-screen scale), Size and Ruling preset menus (`pageSetupPresets`), number fields (`NumberField.qml`:
+  commits on Enter or focus loss; `accept()` focuses the content item first so a value being typed is
+  taken), the clip warning (`pageSetupClips`), the apply-to (selected pages / all) and save-as-default
+  switches, and Advanced colours through a `ColorDialog`. In layout mode (`openLayout`) the title is "Edit
+  Layout" / "New Layout" / "New Layout from %1", OK saves through `saveEditedLayout`, and a custom layout
+  gets Delete.
+- **Margin**: the snapping of the ugui `valueChanged` (to whole lines, then up and down by one) ported to
+  QML; the preview uses the current page's colours (the 5th part of the paper URL).
+- **Theme**: a 4 x 3 grid of tiles (`image://paper/theme/<i>/<dark>/<w>x<h>`, the ugui `previewSVG`), the
+  current theme in `Tokens.currentContainer`, the picked one with a primary ring; dark, apply to pages,
+  restyle and off-palette switches. Index -1 keeps the document's recipe. Checked: canvas, a stroke and
+  the swatches follow, and after a relaunch the applied theme is marked current.
+- Shared building blocks: `FormRow.qml` (connected-list row, outer corner 16, inner 4), `SwitchRow.qml`,
+  `NumberField.qml`; tokens `formRow`, `formSubtle`, `formWarning`, `pageSetupPreview*`, `marginPreview*`,
+  `themeTile*`.
+- `MenuPopup.openBelow` now clamps y so a tall menu (the Ruling presets) stays in the window - a Popup
+  squeezed by its margins does not move itself. Menus with `leadingContent` are left alone.
+- Seen while testing, not caused by this: the canvas draws rule lines grey where the previews (and the
+  ugui previews) show the theme's blue; the wheel does not scroll the popup grid (drag does).
 
 ## Create Notebook (`CreateNotebookDialog.qml`)
 
@@ -770,8 +808,8 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
-  dialog and the message boxes; the document list (Save As of an untitled document), editing a page layout,
-  split view. Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
+  dialog, the message boxes, Page Setup (and layout editing), Change Margin and the theme picker; the
+  document list (Save As of an untitled document), split view. Among them the selection bar's Create Link (`LinkDialog`: colour, Outline / Page / URL, another
   document's page with a file picker, keeping an unchanged link). The canvas background and paper are still
   the core's.
 

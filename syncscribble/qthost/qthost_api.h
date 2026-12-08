@@ -298,9 +298,12 @@ int pageLayoutList(int view, char* out, int maxLen);
 //  tile's two halves (the whole page, then a window at 1:1 at the canvas' zoom), PREVIEW_PAGE the whole
 //  page fitted (Create Notebook's Pages tile).  Colors: the active document's paper and rules, drawn through
 //  the canvas' night mode map, with forActiveDoc; the app config's otherwise (a new notebook).
-enum PreviewKind { PREVIEW_PAGE = 0, PREVIEW_TILE = 1 };
+//  PREVIEW_LENS is the whole page with the ruling dialog's magnifier (the ruling at its size on screen).
+//  pageArgb/ruleArgb, when not 0, replace the paper and rule colors (Page Setup's current page, its Advanced
+//  colors, the margin dialog's page).
+enum PreviewKind { PREVIEW_PAGE = 0, PREVIEW_TILE = 1, PREVIEW_LENS = 2 };
 bool renderPaperPreview(const char* layout, int kind, bool forActiveDoc, float boxWidth, float boxHeight,
-    float pxPerUnit, ThumbnailSink sink, void* context);
+    float pxPerUnit, ThumbnailSink sink, void* context, unsigned int pageArgb = 0, unsigned int ruleArgb = 0);
 // changes when a preview drawn now would differ: paper/rule colors, page size, zoom (the 1:1 half), night
 //  mode, the document - the host puts it in the image URL
 unsigned long long paperPreviewRevision();
@@ -441,6 +444,68 @@ int cropOutline(int shapeKind, const float* rect, const float* pointsXY, int poi
 //  shape encloses nothing or what it was opened on is gone (then nothing changed).  Closes the session.
 bool finishCrop(int choice, int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius);
 void cancelCrop();
+
+// --- Page Setup, Change Margin and Theme (docs/agent/qt-spike.md "Page Setup, margin and theme dialogs"):
+//  ScribbleApp::showPageSetup / changeMargin / showThemePicker ask for the dialog here instead of opening the
+//  ugui one; the host polls dialogRequest (it is in uiStateHash), clears it, and shows its own.  Each accept
+//  runs the ugui dialog's own apply (RulingDialog::finishProps + setPageProperties, MarginDialog::applyMargin,
+//  ThemeDialog::applyTheme), so undo and storage are the same.
+enum HostDialog { DIALOG_NONE = 0, DIALOG_PAGE_SETUP = 1, DIALOG_MARGIN = 2, DIALOG_THEME = 3 };
+void requestDialog(int kind);        // called by the core
+int dialogRequest(unsigned int* revision);
+void clearDialogRequest();
+
+// a page's setup as the ruling dialog edits it; colors ARGB.  staff is the music staves preset flag (it gives
+//  way to an X ruling or dots, RulingDialog::staffApplies)
+struct PageSetupState {
+  float width, height;
+  float xRuling, yRuling, marginLeft, dotRadius;
+  bool staff;
+  unsigned int pageColor, ruleColor;
+  // read only: the page has a custom ruling (no presets then), pages are selected ("Apply to selected
+  //  pages"), what a preset's rule color is (the document's theme), the screen in page units
+  bool customRuling;
+  bool selectedPages;
+  unsigned int themeRuleColor;
+  float screenWidth, screenHeight;
+};
+// the current page's setup, or a layout's (the layout editor: layoutToProps in the active document; "" is
+//  the document's default layout, where the ugui "New layout" tile starts)
+bool pageSetupState(PageSetupState* out);
+bool layoutSetupState(const char* layout, PageSetupState* out);
+// the dialog's presets, one per line: PRESETS_SIZES "label\twidth\theight" (Letter, A4 and landscapes; the
+//  current page and the screen are the host's), PRESETS_RULINGS "label\txRuling\tyRuling\tmargin\tdotRadius\tstaff"
+enum PageSetupPresets { PRESETS_SIZES = 0, PRESETS_RULINGS = 1 };
+int pageSetupPresets(int which, char* out, int maxLen);
+// the layout string a setup previews as (renderPaperPreview), with OK's adjustments applied
+int pageSetupLayout(const PageSetupState* setup, char* out, int maxLen);
+// "This page size will clip content!" (ScribbleDoc::doesClipStrokes)
+bool pageSetupClips(const PageSetupState* setup, bool applyAll);
+// Page Setup's OK: one undo step on the current (or selected / every) page, and the defaults if asked
+bool applyPageSetup(const PageSetupState* setup, bool applyAll, bool docDefault, bool globalDefault);
+// the layout editor's OK / Delete (AddPageMenu::saveEditedLayout): customIdx -1 saves a new custom layout
+bool saveEditedLayout(const PageSetupState* setup, int customIdx, bool remove);
+
+// Change Margin: the current page's margin in line heights, the most it may be; OK sets it (whole lines if
+//  snap), one undo step.  False without a ruled page with a margin.
+bool marginState(float* lines, float* maxLines);
+bool applyMargin(float lines, bool snap);
+
+// Theme: the shipped themes (names), the document's (-1 when its recipe is none of them), dark paper and
+//  the off-palette flag; a theme's tile drawn by the ugui gallery's own SVG
+struct ThemeState {
+  int count;
+  int current;
+  bool dark;
+  bool offPalette;
+};
+bool themeState(ThemeState* out);
+int themeName(int index, char* out, int maxLen);
+bool renderThemePreview(int index, bool dark, float boxWidth, float boxHeight, float pxPerUnit,
+    ThumbnailSink sink, void* context);
+// OK: theme `index` on the dark or light side (index -1 keeps the document's recipe, as the ugui dialog
+//  does when nothing was picked), one undo step
+bool applyTheme(int index, bool dark, bool applyPages, bool restyle, bool offPalette);
 
 void shutdown();
 

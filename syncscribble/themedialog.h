@@ -25,6 +25,12 @@ public:
   ThemeDialog(ScribbleDoc* doc);
   void accept();
 
+  // shared with the Qt host's dialog (docs/agent/qt-spike.md "Page Setup, margin and theme"):
+  // a gallery tile's picture - shipped theme `index` as strokes on its own paper, boxw x boxh, a whole <svg>
+  static std::string previewSVG(int index, bool dark, real boxw, real boxh);
+  // OK's work: the recipe applied to the document (and as the global default), restyling the strokes or not
+  static void applyTheme(ScribbleDoc* doc, PaletteRecipe recipe, bool applyPages, bool restyle, bool offPalette);
+
 private:
   void selectTheme(int index);
   void rebuildGallery();

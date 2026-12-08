@@ -21,6 +21,8 @@
 #include "newdocdialog.h"
 #include "tagdoclist.h"
 #include "screenshot.h"
+#include "rulingdialog.h"
+#include "themedialog.h"
 #include "qthost_core.h"
 #include "usvg/svgparser.h"
 #include "usvg/svgpainter.h"
@@ -63,6 +65,10 @@ struct CropSession {
   unsigned int revision = 0;
 };
 static CropSession cropSession;
+
+// the dialog the core asked for (requestDialog), until the host clears it
+static int dialogKind = DIALOG_NONE;
+static unsigned int dialogRevision = 0;
 
 bool init(int argc, char** argv, void* (*glGetProcAddress)(const char*), float devicePixelRatio,
     int screenWidth, int screenHeight)
@@ -482,6 +488,7 @@ unsigned long long uiStateHash()
   mix(hash, notices.size());
   mix(hash, editorTabBar());
   mix(hash, cropSession.kind | (cropSession.revision << 2));
+  mix(hash, dialogKind | (dialogRevision << 4));
   // what the sidebar lists: outline(false) loads nothing (Sidebar::docState), the layer table serialized
   if(ScribbleDoc* doc = activeDoc()) {
     for(const OutlineEntry& entry : doc->outline(false)) {
@@ -1082,8 +1089,35 @@ int pageLayoutList(int view, char* out, int maxLen)
   return copyOut(text, out, maxLen);
 }
 
+// an SVG document drawn in software into RGBA for `sink` (paper and theme previews)
+static bool renderSvgPreview(const std::string& svg, float boxWidth, float boxHeight, float pxPerUnit,
+    const ColorMap* colorMap, ThumbnailSink sink, void* context)
+{
+  std::unique_ptr<SvgDocument> svgDoc(SvgParser().parseString(svg.c_str()));
+  if(!svgDoc)
+    return false;
+  int width = std::max(1, int(std::ceil(boxWidth*pxPerUnit)));
+  int height = std::max(1, int(std::ceil(boxHeight*pxPerUnit)));
+  Image image(width, height);
+  {
+    Painter painter(Painter::PAINT_SW, &image);
+    painter.setBackgroundColor(Color(0x00FFFFFF));  // transparent around the paper
+    painter.beginFrame();
+    if(colorMap)
+      painter.setColorMap(colorMap);
+    painter.scale(pxPerUnit, pxPerUnit);
+    SvgPainter(&painter).drawNode(svgDoc.get());
+    painter.endFrame();
+  }
+  const unsigned char* pixels = image.bytes();
+  if(!pixels)
+    return false;
+  sink(width, height, pixels, context);
+  return true;
+}
+
 bool renderPaperPreview(const char* layoutStr, int kind, bool forActiveDoc, float boxWidth, float boxHeight,
-    float pxPerUnit, ThumbnailSink sink, void* context)
+    float pxPerUnit, ThumbnailSink sink, void* context, unsigned int pageArgb, unsigned int ruleArgb)
 {
   AddPageMenu::PageLayout layout;
   if(!ScribbleApp::cfg || !layoutStr || !AddPageMenu::layoutFromString(layoutStr, &layout)
@@ -1095,34 +1129,20 @@ bool renderPaperPreview(const char* layoutStr, int kind, bool forActiveDoc, floa
   // the colors a page with this layout gets: the document's (its theme), or for a notebook not made yet
   //  the app's - as the ugui chooser and Create Notebook's Pages tile take them
   PageProperties props = AddPageMenu::layoutToProps(layout, doc ? doc->cfg : ScribbleApp::cfg);
+  if(pageArgb)
+    props.color = Color::fromArgb(pageArgb);
+  if(ruleArgb)
+    props.ruleColor = Color::fromArgb(ruleArgb);
   std::string fragment = kind == PREVIEW_TILE ? AddPageMenu::tilePreviewSVG(props, boxWidth, boxHeight)
-      : AddPageMenu::pagePreviewFragment(props, boxWidth, boxHeight);
+      : AddPageMenu::pagePreviewFragment(props, boxWidth, boxHeight,
+          kind == PREVIEW_LENS ? AddPageMenu::screenScale() : Dim(0));
   std::string svg = fstring("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%g\" height=\"%g\">%s</svg>",
       boxWidth, boxHeight, fragment.c_str());
-  std::unique_ptr<SvgDocument> svgDoc(SvgParser().parseString(svg.c_str()));
-  if(!svgDoc)
-    return false;
-  int width = std::max(1, int(std::ceil(boxWidth*pxPerUnit)));
-  int height = std::max(1, int(std::ceil(boxHeight*pxPerUnit)));
-  Image image(width, height);
-  {
-    Painter painter(Painter::PAINT_SW, &image);
-    painter.setBackgroundColor(Color(0x00FFFFFF));  // transparent around the paper
-    painter.beginFrame();
-    // a document's page as the canvas shows it: through night mode's map, as PenPreview draws the pen
-    //  (the ugui chooser's tiles do not, which in night mode offered white pages for a dark canvas)
-    ScribbleArea* area = activeArea();
-    if(doc && area)
-      painter.setColorMap(area->nightColorMap());
-    painter.scale(pxPerUnit, pxPerUnit);
-    SvgPainter(&painter).drawNode(svgDoc.get());
-    painter.endFrame();
-  }
-  const unsigned char* pixels = image.bytes();
-  if(!pixels)
-    return false;
-  sink(width, height, pixels, context);
-  return true;
+  // a document's page as the canvas shows it: through night mode's map, as PenPreview draws the pen
+  //  (the ugui chooser's tiles do not, which in night mode offered white pages for a dark canvas)
+  ScribbleArea* area = activeArea();
+  return renderSvgPreview(svg, boxWidth, boxHeight, pxPerUnit, doc && area ? area->nightColorMap() : NULL,
+      sink, context);
 }
 
 unsigned long long paperPreviewRevision()
@@ -1816,6 +1836,210 @@ bool finishCrop(int choice, int shapeKind, const float* rect, const float* point
 void cancelCrop()
 {
   endCropSession();
+}
+
+// --- Page Setup, Change Margin, Theme
+
+void requestDialog(int kind)
+{
+  dialogKind = kind;
+  ++dialogRevision;
+}
+
+int dialogRequest(unsigned int* revision)
+{
+  if(revision)
+    *revision = dialogRevision;
+  return dialogKind;
+}
+
+void clearDialogRequest()
+{
+  dialogKind = DIALOG_NONE;
+}
+
+static void setupFromProps(const PageProperties& props, ScribbleDoc* doc, PageSetupState* out)
+{
+  *out = PageSetupState();
+  out->width = props.width;
+  out->height = props.height;
+  out->xRuling = props.xRuling;
+  out->yRuling = props.yRuling;
+  out->marginLeft = props.marginLeft;
+  out->dotRadius = props.dotRadius;
+  out->staff = props.staff;
+  out->pageColor = props.color.argb();
+  // no rule color means no ruling: a valid one, so a ruling entered here shows (as RulingDialog)
+  out->ruleColor = (props.ruleColor == Color::INVALID_COLOR ? Color(Page::DEFAULT_RULE_COLOR) : props.ruleColor).argb();
+  out->selectedPages = doc->numSelPages > 0;
+  out->themeRuleColor = Color::fromArgb(doc->cfg->Int("ruleColor")).argb();
+  int screenw = 0, screenh = 0;
+  ScribbleApp::getScreenPageDims(&screenw, &screenh);
+  out->screenWidth = screenw;
+  out->screenHeight = screenh;
+}
+
+static PageProperties propsFromSetup(const PageSetupState* setup)
+{
+  PageProperties props;
+  props.width = setup->width;
+  props.height = setup->height;
+  props.xRuling = setup->xRuling;
+  props.yRuling = setup->yRuling;
+  props.marginLeft = setup->marginLeft;
+  props.dotRadius = setup->dotRadius;
+  props.staff = setup->staff;
+  props.color = Color::fromArgb(setup->pageColor);
+  props.ruleColor = Color::fromArgb(setup->ruleColor);
+  RulingDialog::finishProps(&props);
+  return props;
+}
+
+bool pageSetupState(PageSetupState* out)
+{
+  ScribbleDoc* doc = activeDoc();
+  ScribbleArea* area = activeArea();
+  Page* page = area ? area->getCurrPage() : NULL;
+  if(!doc || !page || !out)
+    return false;
+  setupFromProps(page->getProperties(), doc, out);
+  out->customRuling = page->isCustomRuling;
+  return true;
+}
+
+bool layoutSetupState(const char* layoutStr, PageSetupState* out)
+{
+  ScribbleDoc* doc = activeDoc();
+  AddPageMenu::PageLayout layout;
+  if(!doc || !out || !layoutStr)
+    return false;
+  // "" is the ugui "New layout" tile's start: the document's default layout
+  if(!layoutStr[0])
+    layout = AddPageMenu::defaultLayout(doc->cfg);
+  else if(!AddPageMenu::layoutFromString(layoutStr, &layout))
+    return false;
+  setupFromProps(AddPageMenu::layoutToProps(layout, doc->cfg), doc, out);
+  out->selectedPages = false;
+  return true;
+}
+
+int pageSetupPresets(int which, char* out, int maxLen)
+{
+  std::string text;
+  if(which == PRESETS_SIZES) {
+    // RulingDialog's combo after Current and the two Screen entries, which the host makes from the state
+    const char* names[] = {_("Letter"), _("Letter (landscape)"), _("A4"), _("A4 (landscape)")};
+    for(int i = 0; i < 4; ++i)
+      text += fstring("%s\t%d\t%d\n", names[i], RulingDialog::predefSizes[i + 3][0], RulingDialog::predefSizes[i + 3][1]);
+  }
+  else {
+    for(int i = 1; i <= RulingDialog::STAFF_PRESET; ++i)
+      text += fstring("%s\t%u\t%u\t%u\t%g\t%d\n", RulingDialog::presetName(i), RulingDialog::predefRulings[i][0],
+          RulingDialog::predefRulings[i][1], RulingDialog::predefRulings[i][2], double(RulingDialog::predefDotRadii[i]),
+          i == RulingDialog::STAFF_PRESET ? 1 : 0);
+  }
+  return copyOut(text, out, maxLen);
+}
+
+int pageSetupLayout(const PageSetupState* setup, char* out, int maxLen)
+{
+  if(!setup)
+    return copyOut("", out, maxLen);
+  return copyOut(AddPageMenu::layoutToString(AddPageMenu::layoutFromProps(propsFromSetup(setup))), out, maxLen);
+}
+
+bool pageSetupClips(const PageSetupState* setup, bool applyAll)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc || !setup)
+    return false;
+  PageProperties props = propsFromSetup(setup);
+  return doc->doesClipStrokes(&props, applyAll);
+}
+
+bool applyPageSetup(const PageSetupState* setup, bool applyAll, bool docDefault, bool globalDefault)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc || !setup)
+    return false;
+  PageProperties props = propsFromSetup(setup);
+  bool changed = doc->setPageProperties(&props, applyAll, docDefault, globalDefault);
+  refreshAfterEdit(doc);
+  return changed;
+}
+
+bool saveEditedLayout(const PageSetupState* setup, int customIdx, bool remove)
+{
+  if(!activeDoc() || !setup)
+    return false;
+  AddPageMenu::saveEditedLayout(propsFromSetup(setup), customIdx, remove);
+  return true;
+}
+
+bool marginState(float* lines, float* maxLines)
+{
+  ScribbleArea* area = activeArea();
+  Page* page = area ? area->getCurrPage() : NULL;
+  if(!page)
+    return false;
+  PageProperties props = page->getProperties();
+  if(props.yRuling <= 0 || props.marginLeft <= 0)
+    return false;
+  if(lines)
+    *lines = props.marginLeft/props.yRuling;
+  if(maxLines)
+    *maxLines = MarginDialog::maxLines(props);
+  return true;
+}
+
+bool applyMargin(float lines, bool snap)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc || !marginState(NULL, NULL))
+    return false;
+  MarginDialog::applyMargin(doc, lines, snap);
+  refreshAfterEdit(doc);
+  return true;
+}
+
+bool themeState(ThemeState* out)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc || !out)
+    return false;
+  PaletteRecipe recipe = doc->cfg->themeRecipe();
+  out->count = paletteThemeCount();
+  out->current = paletteThemeIndexOf(recipe);
+  out->dark = recipe.paperL <= real(0.5);
+  out->offPalette = doc->cfg->Bool("themeOffPalette");
+  return true;
+}
+
+int themeName(int index, char* out, int maxLen)
+{
+  const PaletteTheme* theme = paletteThemeByIndex(index);
+  return copyOut(theme ? theme->name : "", out, maxLen);
+}
+
+bool renderThemePreview(int index, bool dark, float boxWidth, float boxHeight, float pxPerUnit,
+    ThumbnailSink sink, void* context)
+{
+  if(boxWidth <= 0 || boxHeight <= 0 || pxPerUnit <= 0)
+    return false;
+  std::string svg = ThemeDialog::previewSVG(index, dark, boxWidth, boxHeight);
+  return !svg.empty() && renderSvgPreview(svg, boxWidth, boxHeight, pxPerUnit, NULL, sink, context);
+}
+
+bool applyTheme(int index, bool dark, bool applyPages, bool restyle, bool offPalette)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc)
+    return false;
+  const PaletteTheme* theme = paletteThemeByIndex(index);
+  PaletteRecipe recipe = theme ? paletteThemeRecipe(*theme, dark) : doc->cfg->themeRecipe();
+  ThemeDialog::applyTheme(doc, recipe, applyPages, restyle, offPalette);
+  refreshAfterEdit(doc);
+  return true;
 }
 
 void shutdown()

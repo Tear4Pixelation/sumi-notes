@@ -189,6 +189,9 @@ void SumiCanvas::syncFromCore()
     const bool cropWanted = SumiHost::cropState(&crop);
     m_cropKind = cropWanted ? crop.kind : 0;
     m_cropRevision = cropWanted ? int(crop.revision) : 0;
+    unsigned int dialogRevision = 0;
+    m_dialogKind = SumiHost::dialogRequest(&dialogRevision);
+    m_dialogRevision = int(dialogRevision);
     ++m_revision;
     if(m_listsWanted)
       rebuildLists();
@@ -1452,4 +1455,152 @@ void SumiCanvas::cancelCrop()
   SumiHost::cancelCrop();
   syncFromCore();
   requestFrame();
+}
+
+// --- Page Setup, Change Margin, Theme (PageSetupDialog.qml, MarginDialog.qml, ThemeDialog.qml)
+
+void SumiCanvas::clearDialogRequest()
+{
+  if(!m_ready)
+    return;
+  SumiHost::clearDialogRequest();
+  syncFromCore();
+}
+
+static unsigned int argbFromColor(const QVariant& value)
+{
+  const QColor color = value.value<QColor>();
+  return color.isValid() ? color.rgba() : 0xFF000000u;
+}
+
+static QVariantMap setupToMap(const SumiHost::PageSetupState& setup)
+{
+  return QVariantMap{{"width", setup.width}, {"height", setup.height}, {"xRuling", setup.xRuling},
+      {"yRuling", setup.yRuling}, {"marginLeft", setup.marginLeft}, {"dotRadius", setup.dotRadius},
+      {"staff", setup.staff}, {"pageColor", colorFromArgb(setup.pageColor)},
+      {"ruleColor", colorFromArgb(setup.ruleColor)}, {"customRuling", setup.customRuling},
+      {"selectedPages", setup.selectedPages}, {"themeRuleColor", colorFromArgb(setup.themeRuleColor)},
+      {"screenWidth", setup.screenWidth}, {"screenHeight", setup.screenHeight}};
+}
+
+static SumiHost::PageSetupState setupFromMap(const QVariantMap& map)
+{
+  SumiHost::PageSetupState setup = {};
+  setup.width = map.value("width").toFloat();
+  setup.height = map.value("height").toFloat();
+  setup.xRuling = map.value("xRuling").toFloat();
+  setup.yRuling = map.value("yRuling").toFloat();
+  setup.marginLeft = map.value("marginLeft").toFloat();
+  setup.dotRadius = map.value("dotRadius").toFloat();
+  setup.staff = map.value("staff").toBool();
+  setup.pageColor = argbFromColor(map.value("pageColor"));
+  setup.ruleColor = argbFromColor(map.value("ruleColor"));
+  return setup;
+}
+
+QVariantMap SumiCanvas::pageSetupState() const
+{
+  SumiHost::PageSetupState setup;
+  if(!m_ready || !SumiHost::pageSetupState(&setup))
+    return QVariantMap();
+  return setupToMap(setup);
+}
+
+QVariantMap SumiCanvas::layoutSetupState(const QString& layout) const
+{
+  SumiHost::PageSetupState setup;
+  if(!m_ready || !SumiHost::layoutSetupState(layout.toUtf8().constData(), &setup))
+    return QVariantMap();
+  return setupToMap(setup);
+}
+
+QVariantList SumiCanvas::pageSetupPresets(int which) const
+{
+  QVariantList result;
+  if(!m_ready)
+    return result;
+  QByteArray buffer(8 * 1024, '\0');
+  const int length = SumiHost::pageSetupPresets(which, buffer.data(), buffer.size());
+  const QStringList lines = QString::fromUtf8(buffer.constData(), length).split('\n', Qt::SkipEmptyParts);
+  for(const QString& line : lines) {
+    const QStringList fields = line.split('\t');
+    if(which == SumiHost::PRESETS_SIZES && fields.size() >= 3)
+      result.append(QVariantMap{{"label", fields[0]}, {"width", fields[1].toDouble()}, {"height", fields[2].toDouble()}});
+    else if(which == SumiHost::PRESETS_RULINGS && fields.size() >= 6)
+      result.append(QVariantMap{{"label", fields[0]}, {"xRuling", fields[1].toDouble()},
+          {"yRuling", fields[2].toDouble()}, {"marginLeft", fields[3].toDouble()},
+          {"dotRadius", fields[4].toDouble()}, {"staff", fields[5] == "1"}});
+  }
+  return result;
+}
+
+QString SumiCanvas::pageSetupLayout(const QVariantMap& setup) const
+{
+  if(!m_ready)
+    return QString();
+  const SumiHost::PageSetupState state = setupFromMap(setup);
+  char buffer[512];
+  const int length = SumiHost::pageSetupLayout(&state, buffer, sizeof(buffer));
+  return QString::fromUtf8(buffer, std::min(length, int(sizeof(buffer)) - 1));
+}
+
+bool SumiCanvas::pageSetupClips(const QVariantMap& setup, bool applyAll) const
+{
+  if(!m_ready)
+    return false;
+  const SumiHost::PageSetupState state = setupFromMap(setup);
+  return SumiHost::pageSetupClips(&state, applyAll);
+}
+
+bool SumiCanvas::applyPageSetup(const QVariantMap& setup, bool applyAll, bool docDefault, bool globalDefault)
+{
+  if(!coreAvailable())
+    return false;
+  const SumiHost::PageSetupState state = setupFromMap(setup);
+  return afterCore(SumiHost::applyPageSetup(&state, applyAll, docDefault, globalDefault));
+}
+
+bool SumiCanvas::saveEditedLayout(const QVariantMap& setup, int customIdx, bool remove)
+{
+  if(!coreAvailable())
+    return false;
+  const SumiHost::PageSetupState state = setupFromMap(setup);
+  return afterCore(SumiHost::saveEditedLayout(&state, customIdx, remove));
+}
+
+QVariantMap SumiCanvas::marginState() const
+{
+  float lines = 0, maxLines = 0;
+  if(!m_ready || !SumiHost::marginState(&lines, &maxLines))
+    return QVariantMap();
+  return QVariantMap{{"lines", lines}, {"maxLines", maxLines}};
+}
+
+bool SumiCanvas::applyMargin(qreal lines, bool snap)
+{
+  if(!coreAvailable())
+    return false;
+  return afterCore(SumiHost::applyMargin(float(lines), snap));
+}
+
+QVariantMap SumiCanvas::themeState() const
+{
+  SumiHost::ThemeState theme;
+  if(!m_ready || !SumiHost::themeState(&theme))
+    return QVariantMap();
+  QStringList names;
+  char name[256];
+  for(int i = 0; i < theme.count; ++i) {
+    SumiHost::themeName(i, name, sizeof(name));
+    names.append(QString::fromUtf8(name));
+  }
+  return QVariantMap{{"names", names}, {"current", theme.current}, {"dark", theme.dark},
+      {"offPalette", theme.offPalette}};
+}
+
+bool SumiCanvas::applyTheme(int index, bool dark, bool applyPages, bool restyle, bool offPalette)
+{
+  if(!coreAvailable())
+    return false;
+  return afterCore(SumiHost::applyTheme(index, dark, applyPages, restyle, offPalette));
 }
