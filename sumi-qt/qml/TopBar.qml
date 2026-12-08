@@ -10,6 +10,10 @@ Rectangle {
 
     required property SumiCanvas canvas
     signal homeClicked()
+    // a tab was clicked: the editor shows again if the home screen was up
+    signal tabClicked()
+    // the home screen shows: home is the selected button and no tab is active
+    property bool homeSelected: false
     signal viewClicked(Item button)
     signal overflowClicked(Item button)
     property alias viewButton: viewButton
@@ -30,6 +34,7 @@ Rectangle {
         anchors.leftMargin: Tokens.topBarPaddingH
         anchors.verticalCenter: parent.verticalCenter
         icon: "ic_menu_home"
+        selected: bar.homeSelected
         onClicked: bar.homeClicked()
     }
 
@@ -61,10 +66,14 @@ Rectangle {
                     required property int index
                     width: strip.tabWidth
                     title: modelData
-                    active: index === bar.canvas.activeTab
+                    active: !bar.homeSelected && index === bar.canvas.activeTab
                     joinLeft: index > 0
                     joinRight: index < strip.count - 1
-                    onClicked: if (!active) bar.canvas.switchToTab(index)
+                    onClicked: {
+                        bar.tabClicked()
+                        if (index !== bar.canvas.activeTab)
+                            bar.canvas.switchToTab(index)
+                    }
                     onCloseClicked: bar.canvas.closeTab(index)
                 }
             }
@@ -77,6 +86,8 @@ Rectangle {
         anchors.rightMargin: Tokens.topBarSpacing
         anchors.verticalCenter: parent.verticalCenter
         icon: "ic_menu_view"
+        // the view menu is the editor's
+        visible: !bar.homeSelected
         highlighted: bar.viewMenuOpen
         onPressed: bar.viewClicked(viewButton)
     }

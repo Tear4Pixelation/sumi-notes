@@ -74,6 +74,22 @@ QtObject {
     readonly property color settingsChoiceSelected: MaterialColors.secondary
     readonly property color textOnSettingsChoiceSelected: MaterialColors.onSecondary
     readonly property color settingsDanger: MaterialColors.error
+    // home screen (Hiki's main screen: hiki/docs/ui-sidebar.md "Content pane"): the tag tree on the window
+    //  surface, the documents in a rounded pane in Hiki's pane tone
+    readonly property color homePane: settingsPane
+    readonly property color homeTitle: MaterialColors.onSurface
+    readonly property color homeSubtle: MaterialColors.onSurfaceVariant
+    readonly property color cardPlaceholder: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainer
+    readonly property color cardOutline: MaterialColors.outlineVariant
+    readonly property color cardGlyph: MaterialColors.outline              // a document without a preview
+    readonly property color cardHover: MaterialColors.onSurface
+    // FAB menu (M3 Expressive, primary): the FAB and the items in the primary container, the close button
+    //  it turns into in primary
+    readonly property color fab: MaterialColors.primaryContainer
+    readonly property color textOnFab: MaterialColors.onPrimaryContainer
+    readonly property color fabClose: MaterialColors.primary
+    readonly property color textOnFabClose: MaterialColors.onPrimary
+    readonly property color homeSearchField: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainer
     // snackbar (M3): inverse surface
     readonly property color snackbarContainer: MaterialColors.inverseSurface
     readonly property color textOnSnackbar: MaterialColors.inverseOnSurface
@@ -259,6 +275,46 @@ QtObject {
     readonly property int maxSearchResults: 5          // per category in the sidebar, then "N more"
     readonly property int matchPulseMs: 600
     readonly property real matchPulseOpacity: 0.16
+
+    // --- home screen ---
+    readonly property int homeHeaderHeight: 72        // title row inside the pane
+    readonly property int homePanePadding: 24         // the grid and header from the pane's edges
+    readonly property int homeTitleSize: 24           // headlineSmall
+    readonly property int homeSearchWidth: 280
+    // M3 Expressive motion scheme springs (androidx ExpressiveMotionTokens), for MotionSpring: stiffness
+    //  (mass 1) and damping ratio
+    readonly property real fastSpatialStiffness: 800
+    readonly property real fastSpatialDamping: 0.6
+    readonly property real fastEffectsStiffness: 3800
+    readonly property real fastEffectsDamping: 1.0
+    readonly property real slowEffectsStiffness: 800
+    readonly property real slowEffectsDamping: 1.0
+    // FAB menu sizes: androidx compose material3 FabMenuBaselineTokens (docs/agent/qt-spike.md "FAB menu")
+    readonly property int fabSize: 56                 // M3 FAB; open, a 56 circle (the menu's close button)
+    readonly property int fabCorner: 16
+    readonly property int fabIconSize: 24
+    readonly property int fabMargin: 24               // from the pane's corner
+    readonly property int fabMenuItemHeight: 56
+    readonly property int fabMenuItemPaddingStart: 24
+    readonly property int fabMenuItemPaddingEnd: 24
+    readonly property int fabMenuItemIconGap: 8       // ItemIconLabelSpace
+    readonly property int fabMenuItemIconSize: 24
+    readonly property int fabMenuCloseSize: 56        // CloseButtonContainerWidth/Height
+    readonly property int fabMenuCloseIconSize: 20
+    readonly property int fabMenuLabelSize: 16        // titleMedium
+    readonly property int fabMenuGap: 4               // between items (ItemBetweenSpace)
+    readonly property int fabMenuToButton: 8          // last item to the close button (CloseButtonBetweenSpace)
+    readonly property int cardMinWidth: 160           // the grid fits as many columns as keep cards this wide
+    readonly property int cardGap: 20                 // between cards, both ways
+    readonly property int cardCorner: 12              // the preview's corners
+    readonly property int cardTextGap: 8              // preview to title
+    readonly property int cardTitleSize: 14
+    readonly property int cardMetaSize: 12
+    readonly property int cardTextHeight: 38          // title and meta lines below the preview
+    readonly property real cardAspect: 1.41421356     // height / width: A-series paper, cover.h PREVIEW_ASPECT
+    readonly property int coverBandWidth: 14          // a cover's band along the spine
+    readonly property int cardGlyphSize: 40           // the glyph on a document without a preview
+
     // --- floating row below the top bar ---
     readonly property int toolbarTopMargin: 12        // below the top bar
     readonly property int selectionBarOffset: 12      // from the selection's corner

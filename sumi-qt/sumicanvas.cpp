@@ -6,6 +6,7 @@
 #include <QScreen>
 #include <QTabletEvent>
 #include <QXmlStreamReader>
+#include <QFileInfo>
 #include <cmath>
 #include "qthost_api.h"
 
@@ -711,3 +712,117 @@ bool SumiCanvas::setConfigValue(const QString& name, const QString& value)
   return written;
 }
 
+// --- home screen ---
+
+static QColor argbColor(unsigned int argb)
+{
+  return QColor::fromRgba(argb);  // QRgb is ARGB too
+}
+
+QVariant SumiCanvas::library()
+{
+  if(!m_ready)
+    return QVariant();
+  const int count = SumiHost::libraryScan();
+  if(count < 0)
+    return QVariant();
+  char text[4096];
+  QVariantList docs;
+  for(int i = 0; i < count; ++i) {
+    SumiHost::libraryDocPath(i, text, sizeof(text));
+    const QString path = QString::fromUtf8(text);
+    SumiHost::libraryDocTags(i, text, sizeof(text));
+    const unsigned int cover = SumiHost::libraryDocCover(i);
+    QVariantMap doc{
+      {"path", path},
+      {"title", QFileInfo(path).completeBaseName()},
+      {"tags", QString::fromUtf8(text).split(',', Qt::SkipEmptyParts)},
+      {"modified", double(SumiHost::libraryDocModified(i)) * 1000},
+    };
+    if(cover) {
+      doc["cover"] = argbColor(cover);
+      doc["coverBand"] = argbColor(SumiHost::libraryDocCoverBand(i));
+    }
+    docs.append(doc);
+  }
+  QVariantList tags;
+  for(int i = 0; i < SumiHost::libraryTagCount(); ++i) {
+    SumiHost::libraryTagId(i, text, sizeof(text));
+    const QString id = QString::fromUtf8(text);
+    SumiHost::libraryTagName(i, text, sizeof(text));
+    tags.append(QVariantMap{{"id", id}, {"name", QString::fromUtf8(text)},
+        {"depth", SumiHost::libraryTagDepth(i)}, {"childCount", SumiHost::libraryTagChildCount(i)}});
+  }
+  return QVariantMap{{"docs", docs}, {"tags", tags}};
+}
+
+bool SumiCanvas::createDocument(const QString& name, const QStringList& tagIds)
+{
+  const bool created = afterCore(SumiHost::createLibraryDocument(name.toUtf8().constData(),
+      tagIds.join(',').toUtf8().constData()));
+  emit libraryChanged();
+  return created;
+}
+
+bool SumiCanvas::renameDocument(const QString& path, const QString& name)
+{
+  const bool renamed = afterCore(SumiHost::renameLibraryDocument(path.toUtf8().constData(), name.toUtf8().constData()));
+  emit libraryChanged();
+  return renamed;
+}
+
+bool SumiCanvas::pdfImportAvailable() const { return SumiHost::pdfImportAvailable(); }
+
+QString SumiCanvas::importFile(const QString& kind, const QUrl& file)
+{
+  const QByteArray path = file.toLocalFile().toUtf8();
+  QString docPath;
+  if(kind == QLatin1String("document")) {
+    // opening a document from outside copies it into the library (ScribbleApp::doOpenDocument)
+    docPath = QString::fromUtf8(path);
+  }
+  else {
+    char out[4096] = {0};
+    const int length = kind == QLatin1String("pdf") ? SumiHost::importPdf(path.constData(), out, sizeof(out))
+                                                    : SumiHost::importNoteful(path.constData(), out, sizeof(out));
+    docPath = length > 0 ? QString::fromUtf8(out) : QString();
+    afterCore(true);
+  }
+  emit libraryChanged();
+  return docPath;
+}
+
+bool SumiCanvas::joinWhiteboard(const QString& name)
+{
+  return afterCore(SumiHost::joinWhiteboard(name.toUtf8().constData()));
+}
+
+bool SumiCanvas::setDocumentTags(const QString& path, const QStringList& tagIds)
+{
+  const bool changed = afterCore(SumiHost::setLibraryDocumentTags(path.toUtf8().constData(),
+                                                                  tagIds.join(',').toUtf8().constData()));
+  emit libraryChanged();
+  return changed;
+}
+
+bool SumiCanvas::deleteDocument(const QString& path)
+{
+  const bool deleted = afterCore(SumiHost::deleteLibraryDocument(path.toUtf8().constData()));
+  emit libraryChanged();
+  return deleted;
+}
+
+QString SumiCanvas::addTag(const QString& name, const QString& parentId)
+{
+  char id[256];
+  const int length = SumiHost::addLibraryTag(name.toUtf8().constData(), parentId.toUtf8().constData(), id, sizeof(id));
+  emit libraryChanged();
+  return length > 0 ? QString::fromUtf8(id) : QString();
+}
+
+bool SumiCanvas::renameTag(const QString& id, const QString& name)
+{
+  const bool renamed = SumiHost::renameLibraryTag(id.toUtf8().constData(), name.toUtf8().constData());
+  emit libraryChanged();
+  return renamed;
+}

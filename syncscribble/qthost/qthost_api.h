@@ -135,6 +135,40 @@ bool openHelp();
 int configValueText(const char* name, char* out, int maxLen);
 bool setConfigValue(const char* name, const char* value);
 
+// --- the home screen (docs/agent/qt-spike.md, "Home screen"): the library's documents and tag tree ---
+// The ugui browser (TagDocList) is widgets; this is the same data for the Qt UI: every document under the
+//  library root (ignoring folders, as TagDocList does), its tags from the .write-tags cache by mtime, and
+//  the tag tree.  libraryScan() rereads both; the others read entry `idx` of the last scan.  -1: no library.
+int libraryScan();
+int libraryDocPath(int idx, char* out, int maxLen);
+int libraryDocTags(int idx, char* out, int maxLen);   // the document's own tag ids, comma-separated
+long long libraryDocModified(int idx);                 // seconds since the epoch
+unsigned int libraryDocCover(int idx);                 // ARGB seed, 0 for no cover (docs/agent/document-library.md)
+unsigned int libraryDocCoverBand(int idx);             // the band derived from it (Cover::bandColor)
+// the tag tree, depth first in sibling order
+int libraryTagCount();
+int libraryTagId(int idx, char* out, int maxLen);
+int libraryTagName(int idx, char* out, int maxLen);
+int libraryTagDepth(int idx);
+int libraryTagChildCount(int idx);
+// a document's saved thumbnail as RGBA (straight alpha, rows packed), handed to `sink`; false if it has none
+typedef void (*ThumbnailSink)(int width, int height, const unsigned char* rgba, void* context);
+bool documentThumbnail(const char* path, ThumbnailSink sink, void* context);
+// a new document in the library root named `name`, with these tags, opened; false if the name is taken
+bool createLibraryDocument(const char* name, const char* tagIds);
+// the library's FAB menu (TagDocList's Import and Open Whiteboard): each import writes into the library and
+//  returns the document to open, or 0 when there is none (several imported, or an error, already reported)
+bool pdfImportAvailable();
+int importPdf(const char* pdfPath, char* out, int maxLen);
+int importNoteful(const char* path, char* out, int maxLen);
+bool joinWhiteboard(const char* name);
+bool setLibraryDocumentTags(const char* path, const char* tagIds);  // comma-separated ids
+bool renameLibraryDocument(const char* path, const char* newName);  // keeps the extension
+bool deleteLibraryDocument(const char* path);                       // permanently, as TagDocList's Delete
+// tags: a new one (its id into out), a new name
+int addLibraryTag(const char* name, const char* parentId, char* out, int maxLen);
+bool renameLibraryTag(const char* id, const char* name);
+
 // --- the sidebar's lists (docs/agent/sidebar.md), of the active document ---
 // The outline: outlineCount() rebuilds the list (loading pages not yet loaded, once per document, as the
 //  ugui sidebar does) and the others read entry `idx` of it.  Levels are the displayed (normalized) ones.

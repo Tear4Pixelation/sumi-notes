@@ -13,6 +13,10 @@
 #include "mainwindow.h"
 #include "scribbleconfig.h"
 #include "resources.h"
+#include "tagstore.h"
+#include "cover.h"
+#include "undopersist.h"
+#include "pdfimport.h"
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -596,6 +600,329 @@ bool setConfigValue(const char* name, const char* value)
   return true;
 }
 
+// --- home screen: the library ---
+
+struct LibraryDoc {
+  std::string path;
+  std::vector<std::string> tagIds;
+  long long modified;
+  unsigned int cover;
+};
+struct LibraryTag {
+  std::string id;
+  std::string name;
+  int depth;
+  int childCount;
+};
+static std::vector<LibraryDoc> libraryDocs;
+static std::vector<LibraryTag> libraryTags;
+
+static FSPath libraryRootPath()
+{
+  // the managed library (docs/agent/document-library.md); the Qt host has no folder-browsing fallback
+  return ScribbleApp::app && !ScribbleApp::app->libraryRoot.empty() ? FSPath(ScribbleApp::app->libraryRoot) : FSPath();
+}
+
+// the tag store over the library, loaded fresh for each use: TagDocList keeps its own over the same file
+static TagStore loadLibraryTags()
+{
+  TagStore store(libraryRootPath().child(".write-tags").c_str());
+  store.load();
+  return store;
+}
+
+static void listTagTree(const TagStore& store, const std::vector<std::string>& ids, int depth)
+{
+  for(const std::string& id : ids) {
+    const TagNode* node = store.tag(id);
+    if(!node)
+      continue;
+    libraryTags.push_back({node->id, node->name, depth, int(node->childIds.size())});
+    listTagTree(store, node->childIds, depth + 1);
+  }
+}
+
+int libraryScan()
+{
+  libraryDocs.clear();
+  libraryTags.clear();
+  FSPath root = libraryRootPath();
+  if(root.isEmpty() || !root.isDir())
+    return -1;
+  TagStore store = loadLibraryTags();
+  // what TagDocList lists (its fileExts): the document format plus svg and svgz
+  std::string fileExts = std::string(ScribbleApp::cfg->String("docFileExt", "svgz")) + " svgz svg";
+  std::vector<FSPath> stack = {root};
+  bool cacheChanged = false;
+  while(!stack.empty()) {
+    FSPath dir = stack.back();
+    stack.pop_back();
+    for(const std::string& file : lsDirectory(dir)) {
+      if(file.empty() || file.front() == '.')
+        continue;
+      FSPath info = dir.child(file);
+      if(info.isDir()) {
+        stack.push_back(info);
+        continue;
+      }
+      // a multi-file document's page files are not documents
+      if(info.extension() == "svg" && StringRef(info.baseName()).endsWith("_page"))
+        continue;
+      if(!containsWord(fileExts.c_str(), info.extension().c_str()))
+        continue;
+      time_t mtime = (time_t)getFileMTime(info);
+      std::vector<std::string> tagIds;
+      if(!store.cachedDocTags(info.c_str(), mtime, &tagIds)) {
+        tagIds = ScribbleDoc::extractDocTags(info.c_str());
+        store.setDocTags(info.c_str(), mtime, tagIds, ScribbleDoc::extractDocConfigValue(info.c_str(), "pagetags"));
+        cacheChanged = true;
+      }
+      std::string cover = ScribbleDoc::extractDocConfigValue(info.c_str(), "coverColor");
+      libraryDocs.push_back({info.path, tagIds, (long long)mtime, (unsigned int)strtoll(cover.c_str(), NULL, 0)});  // saved as a signed int
+    }
+  }
+  if(cacheChanged)
+    store.save();
+  listTagTree(store, store.rootTagIds(), 0);
+  return int(libraryDocs.size());
+}
+
+static const LibraryDoc* libraryDoc(int idx)
+{
+  return idx >= 0 && idx < int(libraryDocs.size()) ? &libraryDocs[idx] : NULL;
+}
+static const LibraryTag* libraryTag(int idx)
+{
+  return idx >= 0 && idx < int(libraryTags.size()) ? &libraryTags[idx] : NULL;
+}
+
+int libraryDocPath(int idx, char* out, int maxLen)
+{
+  const LibraryDoc* doc = libraryDoc(idx);
+  return doc ? copyOut(doc->path, out, maxLen) : 0;
+}
+
+int libraryDocTags(int idx, char* out, int maxLen)
+{
+  const LibraryDoc* doc = libraryDoc(idx);
+  return doc ? copyOut(TagStore::formatTagList(doc->tagIds), out, maxLen) : 0;
+}
+
+long long libraryDocModified(int idx)
+{
+  const LibraryDoc* doc = libraryDoc(idx);
+  return doc ? doc->modified : 0;
+}
+
+unsigned int libraryDocCover(int idx)
+{
+  const LibraryDoc* doc = libraryDoc(idx);
+  return doc ? doc->cover : 0;
+}
+
+unsigned int libraryDocCoverBand(int idx)
+{
+  const LibraryDoc* doc = libraryDoc(idx);
+  return doc && doc->cover ? Cover::bandColor(Color::fromArgb(doc->cover)).argb() : 0;
+}
+
+int libraryTagCount() { return int(libraryTags.size()); }
+
+int libraryTagId(int idx, char* out, int maxLen)
+{
+  const LibraryTag* tag = libraryTag(idx);
+  return tag ? copyOut(tag->id, out, maxLen) : 0;
+}
+
+int libraryTagName(int idx, char* out, int maxLen)
+{
+  const LibraryTag* tag = libraryTag(idx);
+  return tag ? copyOut(tag->name, out, maxLen) : 0;
+}
+
+int libraryTagDepth(int idx)
+{
+  const LibraryTag* tag = libraryTag(idx);
+  return tag ? tag->depth : 0;
+}
+
+int libraryTagChildCount(int idx)
+{
+  const LibraryTag* tag = libraryTag(idx);
+  return tag ? tag->childCount : 0;
+}
+
+bool documentThumbnail(const char* path, ThumbnailSink sink, void* context)
+{
+  Image thumbnail = ScribbleDoc::extractThumbnail(path);
+  // decoded lazily: data stays null until bytes() asks for the pixels
+  const unsigned char* pixels = thumbnail.isNull() ? NULL : thumbnail.bytes();
+  if(!pixels)
+    return false;
+  sink(thumbnail.width, thumbnail.height, pixels, context);
+  return true;
+}
+
+bool createLibraryDocument(const char* name, const char* tagIds)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  FSPath root = libraryRootPath();
+  std::string trimmed = StringRef(name).trimmed().toString();
+  if(!app || root.isEmpty() || trimmed.empty())
+    return false;
+  FSPath path = root.child(trimmed + "." + ScribbleApp::cfg->String("docFileExt", "svgz"));
+  // exists("wb") creates the file, as TagDocList::newDoc does, so a bad name fails here
+  if(path.exists() || !path.exists("wb"))
+    return false;
+  if(!app->openDocument(path.path))
+    return false;
+  ScribbleDoc* doc = activeDoc();
+  if(doc && tagIds && tagIds[0])
+    doc->cfg->set("tags", tagIds);
+  if(doc)
+    doc->saveDocument((IOStream*)NULL, Document::SAVE_NORMAL);
+  return true;
+}
+
+bool pdfImportAvailable()
+{
+  return PdfImport::isAvailable();
+}
+
+int importPdf(const char* pdfPath, char* out, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || !PdfImport::isAvailable())
+    return 0;
+  std::string err, docPath = app->importPdfToDocFile(pdfPath, &err);
+  if(docPath.empty())
+    app->showNotify(fstring(_("Error importing %s: %s"), FSPath(pdfPath).fileName().c_str(), err.c_str()));
+  return copyOut(docPath, out, maxLen);
+}
+
+int importNoteful(const char* path, char* out, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app ? copyOut(app->importNoteful(path), out, maxLen) : 0;
+}
+
+// ScribbleApp::openSharedDoc() without its dialog: the Qt UI asks for the name.  The whiteboard replaces the
+//  active document, so that is saved first (maybeSave(), which is private, minus its prompts); an untitled
+//  one with changes would be lost, so then nothing happens.
+bool joinWhiteboard(const char* name)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  ScribbleDoc* doc = app ? activeDoc() : NULL;
+  if(!doc)
+    return false;
+  if(doc->isModified()) {
+    if(!doc->fileName()[0]) {
+      app->showNotify(_("Save the current document first"));
+      return false;
+    }
+    if(!doc->saveDocument((IOStream*)NULL, Document::SAVE_NORMAL))
+      return false;
+  }
+  return app->openSharedDoc(std::string(name));
+}
+
+// TagDocList::setDocumentTags: the tags are the document's own config, so the file is loaded and saved
+//  again, every page loaded first (a lazy .svgz page would read the truncated file) and the thumbnail
+//  carried over (save() writes none of its own).  A document open in a tab is changed there and saved.
+bool setLibraryDocumentTags(const char* path, const char* tagIds)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return false;
+  const char* tags = tagIds ? tagIds : "";
+  for(ScribbleDoc* open : app->scribbleDocs) {
+    if(open->fileName() && FSPath(open->fileName()).path == FSPath(path).path) {
+      open->cfg->set("tags", tags);
+      return open->saveDocument((IOStream*)NULL, Document::SAVE_FORCE);
+    }
+  }
+  Image thumbnail = ScribbleDoc::extractThumbnail(path);
+  Document doc;
+  if(doc.load(new FileStream(path), false) != Document::LOAD_OK)
+    return false;
+  doc.ensurePagesLoaded();
+  ScribbleConfig cfg(ScribbleApp::cfg);
+  cfg.loadConfig(doc.getConfigNode());
+  cfg.set("tags", tags);
+  ScribbleDoc::updatePageTagSummary(&doc, &cfg);
+  cfg.saveConfig(doc.resetConfigNode());
+  std::string thumbBuff;
+  if(!thumbnail.isNull())
+    thumbBuff = base64_encode(thumbnail.encode(Image::PNG));
+  if(!doc.save(new FileStream(path, "wb"), thumbBuff.empty() ? NULL : thumbBuff.c_str(), Document::SAVE_FORCE))
+    return false;
+  TagStore store = loadLibraryTags();
+  store.setDocTags(path, (time_t)getFileMTime(FSPath(path)), TagStore::parseTagList(tags), cfg.String("pagetags", ""));
+  store.save();
+  return true;
+}
+
+bool renameLibraryDocument(const char* path, const char* newName)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  FSPath from(path);
+  std::string trimmed = StringRef(newName).trimmed().toString();
+  if(!app || trimmed.empty())
+    return false;
+  FSPath to = from.parent().child(trimmed + "." + from.extension());
+  if(to.path == from.path)
+    return true;
+  if(to.exists())
+    return false;
+  app->closeDocs(from);
+  if(!moveFile(from, to))
+    return false;
+  UndoPersist::documentMoved(from.path, to.path);
+  TagStore store = loadLibraryTags();
+  store.removeDoc(from.c_str());
+  store.save();
+  return true;
+}
+
+bool deleteLibraryDocument(const char* path)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return false;
+  FSPath file(path);
+  app->closeDocs(file);
+  bool removed = removeFile(file.c_str());
+  if(removed)
+    UndoPersist::documentDeleted(file.path);  // its erased content must not outlive it
+  TagStore store = loadLibraryTags();
+  store.removeDoc(file.c_str());
+  store.save();
+  return removed;
+}
+
+int addLibraryTag(const char* name, const char* parentId, char* out, int maxLen)
+{
+  std::string trimmed = StringRef(name).trimmed().toString();
+  if(trimmed.empty() || libraryRootPath().isEmpty())
+    return 0;
+  TagStore store = loadLibraryTags();
+  std::string id = store.addTag(trimmed, parentId ? parentId : "");
+  store.save();
+  return copyOut(id, out, maxLen);
+}
+
+bool renameLibraryTag(const char* id, const char* name)
+{
+  std::string trimmed = StringRef(name).trimmed().toString();
+  if(trimmed.empty())
+    return false;
+  TagStore store = loadLibraryTags();
+  bool renamed = store.renameTag(id, trimmed);
+  store.save();
+  return renamed;
+}
+
+// the outline as last listed by outlineCount(); entries are read by index from it
 static std::vector<OutlineEntry> listedOutline;
 
 int outlineCount()

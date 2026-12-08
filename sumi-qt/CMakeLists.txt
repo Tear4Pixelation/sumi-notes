@@ -41,6 +41,7 @@ qt_add_executable(SumiQt
   sumicanvas.h sumicanvas.cpp
   coreaction.h coreaction.cpp
   iconprovider.h iconprovider.cpp
+  thumbnailprovider.h thumbnailprovider.cpp
   materialcolors.h materialcolors.cpp
 )
 
@@ -66,6 +67,11 @@ qt_add_qml_module(SumiQt
     qml/SettingsCatalog.js
     qml/SettingRow.qml
     qml/SettingSwitch.qml
+    qml/HomeScreen.qml
+    qml/ConfirmDialog.qml
+    qml/FabMenu.qml
+    qml/MotionSpring.qml
+    qml/DocumentCard.qml
     qml/TabChip.qml
     qml/MenuPopup.qml
     qml/MenuGroup.qml

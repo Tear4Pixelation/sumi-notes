@@ -5,6 +5,7 @@
 #include <QQuickItem>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 
 // The document canvas: the core's ScribbleArea drawn by its own nanovg painter into this item's rectangle
@@ -120,6 +121,21 @@ public:
   Q_INVOKABLE bool openHelp();
   Q_INVOKABLE QVariant configValueText(const QString& name) const;  // undefined: no such key
   Q_INVOKABLE bool setConfigValue(const QString& name, const QString& value);
+  // the home screen (HomeScreen.qml): {docs: [{path, title, tags, modified (ms), cover, coverBand}],
+  //  tags: [{id, name, depth, childCount}]} from a fresh scan of the library, or null without one.
+  //  Edits rescan nothing themselves: they emit libraryChanged, and the home screen asks again.
+  Q_INVOKABLE QVariant library();
+  Q_INVOKABLE bool createDocument(const QString& name, const QStringList& tagIds);
+  Q_INVOKABLE bool renameDocument(const QString& path, const QString& name);
+  // the FAB menu: kind "document" | "pdf" | "noteful", the file a FileDialog picked (a URL).  Returns the
+  //  library document to open, or "" (nothing to open: several came in, or it failed and said so).
+  Q_INVOKABLE QString importFile(const QString& kind, const QUrl& file);
+  Q_INVOKABLE bool pdfImportAvailable() const;
+  Q_INVOKABLE bool joinWhiteboard(const QString& name);
+  Q_INVOKABLE bool setDocumentTags(const QString& path, const QStringList& tagIds);
+  Q_INVOKABLE bool deleteDocument(const QString& path);
+  Q_INVOKABLE QString addTag(const QString& name, const QString& parentId);
+  Q_INVOKABLE bool renameTag(const QString& id, const QString& name);
 
 signals:
   void readyChanged();
@@ -130,6 +146,7 @@ signals:
   void listsWantedChanged();
   void listsChanged();
   void prefsChanged();
+  void libraryChanged();
   // something the core would have shown in a ugui window the Qt UI has no version of yet
   void notice(const QString& text);
 

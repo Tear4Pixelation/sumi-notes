@@ -21,6 +21,8 @@ Window {
     property bool sidebarOnLeft: true
     property string sidebarView: "outline"
     readonly property bool framed: sidebarOpen && sidebarPinned
+    // the home screen (the library) over the editor; a start shows it unless the last document reopens
+    property bool homeShown: false
     function loadSidebarState() {
         sidebarOpen = canvas.configInt("sidebarVisible", 0) !== 0
         sidebarPinned = canvas.configInt("sidebarPinned", 1) !== 0
@@ -33,7 +35,7 @@ Window {
     onSidebarOnLeftChanged: if (canvas.ready) canvas.setConfigInt("sidebarLeft", sidebarOnLeft ? 1 : 0)
     onSidebarViewChanged: if (canvas.ready) canvas.setConfigInt("sidebarView", sidebarView === "layers" ? 1 : 0)
 
-    color: framed ? Tokens.windowFrame : Tokens.canvas
+    color: framed || homeShown ? Tokens.windowFrame : Tokens.canvas
     Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
 
     // the app's theme setting picks the scheme (MaterialColors: light or dark from the one seed)
@@ -52,7 +54,10 @@ Window {
         anchors.top: parent.top
         viewMenuOpen: menus.view.visible
         overflowMenuOpen: menus.overflow.visible
-        onHomeClicked: snackbar.show(qsTr("The library isn't in the Qt UI yet"))
+        homeSelected: window.homeShown
+        // home again goes back to the document, if one is open
+        onHomeClicked: window.homeShown = !window.homeShown || canvas.tabs.length === 0
+        onTabClicked: window.homeShown = false
         onViewClicked: button => menus.toggle(menus.view, button, true)
         onOverflowClicked: button => menus.toggle(menus.overflow, button, true)
     }
@@ -89,7 +94,10 @@ Window {
         onNotice: text => snackbar.show(text)
         // the outline and layers are listed only while a sidebar shows them
         listsWanted: window.sidebarOpen
-        onReadyChanged: if (ready) window.loadSidebarState()
+        onReadyChanged: if (ready) {
+            window.loadSidebarState()
+            window.homeShown = canvas.configInt("reopenLastDoc", 1) === 0 || canvas.tabs.length === 0
+        }
     }
 
     PaneCorners {
@@ -207,9 +215,24 @@ Window {
         }
     }
 
+    HomeScreen {
+        id: homeScreen
+        visible: window.homeShown
+        anchors.top: topBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        canvas: canvas
+        textDialog: textDialog
+        confirmDialog: confirmDialog
+        onDocumentOpened: window.homeShown = false
+        onSettingsClicked: window.openSettings()
+    }
+
     function toggleSidebar() { sidebarOpen = !sidebarOpen }
 
     TextDialog { id: textDialog }
+    ConfirmDialog { id: confirmDialog }
 
     // the core's Preferences dialog is ugui's; the Qt UI has its own (Ctrl+P, the overflow menu)
     SettingsDialog {
@@ -238,6 +261,8 @@ Window {
         model: window.coreShortcuts
         delegate: Shortcut {
             required property var modelData
+            // the home screen takes only the window's own (full screen, quit, settings)
+            enabled: !window.homeShown || window.shortcutOverrides[modelData.action] !== undefined
             sequence: modelData.key
             onActivated: {
                 const override = window.shortcutOverrides[modelData.action]

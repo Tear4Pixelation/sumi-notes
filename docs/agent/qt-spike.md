@@ -220,6 +220,86 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
 - Left out: a "Check for update now" row (the result comes as a message box the host skips, and the check
   still asks styluslabs.com), and translating the catalog's texts. The help document is still Write's.
 
+## Home screen (`HomeScreen.qml`, `DocumentCard.qml`)
+
+Hiki's main window with the library in it (user decision: "like hiki main screen but the content is the
+grid of documents and the tree is the tags"). The rail on the window surface is the ugui library's sidebar,
+and the rounded pane (Hiki's pane tone, `paneMargin`/`paneCorner` like the editor's canvas pane) holds the
+documents.
+
+- **Showing it.** The top bar's home button toggles it: it covers everything below the bar, home is drawn
+  selected and no tab is active. A tab click goes back to the editor, and so does home again if a document
+  is open. A start shows it when `reopenLastDoc` is 0 or no tab came back. While it shows, only the
+  window's own shortcuts (`shortcutOverrides`) are live, not the core's.
+- **Data.** `SumiCanvas::library()` rescans on every show and after every edit (`libraryChanged`). It
+  calls `SumiHost::libraryScan()`, which walks the library root the way `TagDocList` does: recursive, dot
+  files and `_page.svg` skipped, **only `docFileExt`, svgz and svg**. Html is left out deliberately
+  (see `tagdoclist.cpp`), so a test library of `.html` files lists nothing. Tags come from the root's
+  `.write-tags` cache (filled and saved when a file's mtime changed), the tag tree depth first.
+- **Filter.** All Documents, a pinned tag or a tree tag; a tag matches itself and its subtags. The counts
+  beside the rows use the same rule. The default tag (`defaultTag`) is the filter at start.
+  The search field matches every word in the title. Cards are sorted newest first. The Pinned section
+  (header without "+", like the Tags one) shows only while a tag is pinned.
+- **Cards.** A 1:√2 preview with 12 corners, outlined only when a page shows (white paper on a light
+  pane needs an edge; the glyph placeholder is a tone of its own, user decision): the embedded thumbnail through `image://thumb/<path>?<mtime>`
+  (the mtime in the id makes a saved document load a new one), or the cover colour with its band, or a
+  document glyph. Then the title and "date · tags". **ulib `Image` decodes lazily**: `extractThumbnail()`
+  gives an image whose `data` is null until `bytes()`. Reading `data` directly gave every card an empty
+  preview.
+- **Menus.** A card: Open, Rename, Tags… (a checklist indented as the tree; each tick is saved at once),
+  Delete (asks first, `ConfirmDialog`). A tag: New Subtag, Rename, Pin/Unpin, Active by Default (pinned
+  tags only; unpinning clears it). "+" on the Tags header adds a root tag.
+- **Adding: an M3 Expressive FAB menu** (`FabMenu.qml`, user decision), standing in for the ugui library's
+  separate FABs. Its design is in "FAB menu" below. The items:
+  - **New Notebook** creates `<name>.<docFileExt>` with the active tag, opens it and saves it right away.
+  - **Import Document / PDF / Noteful** pick a file with QtQuick.Dialogs `FileDialog`, then run the
+    core's own import: `openDocument` (which copies an outside file into the library),
+    `importPdfToDocFile`, `importNoteful`. One resulting document opens; several just relist.
+    PDF is dimmed in a `PDF_IMPORT=0` build. The Noteful "folders as tags" and memory-limit choices are the
+    config values; the ugui popup's toggles are not here yet. Without a desktop portal (the agent
+    display) Qt falls back to its own unstyled dialog. Not tested end to end.
+  - **Join Whiteboard** asks for the name and calls `openSharedDoc(name)`, which replaces the active
+    document. That document is saved first (`maybeSave` is private), and the join is refused when the
+    document is untitled with changes. The sign-in dialog `syncSignIn` may want is a skipped message box.
+- **Writing tags** (`setLibraryDocumentTags`) is `TagDocList::setDocumentTags` again: load, every page
+  loaded first, the old thumbnail carried over, saved, the cache entry updated. A document open in a tab
+  is changed there and saved instead, so the tab and the file agree.
+- Pins and the default tag go through `setConfigValue`. Like every config change, they reach disk only
+  when the core saves its config at a clean exit, and the agent display kills the app. A pin made in one
+  test run is therefore gone in the next.
+- Left out: page cards (tagged pages), deleting and moving tags, drag to tag, covers chosen from the
+  menu, multi-select, folders other than the library root.
+
+## FAB menu (`FabMenu.qml`, `MotionSpring.qml`)
+
+The FAB menu is new in Material 3 Expressive (2025), and m3.material.io renders its spec pages with
+script. So the reference is the androidx Compose implementation: `material3/FloatingActionButtonMenu.kt`
+(`FloatingActionButtonMenu`, `FloatingActionButtonMenuItem`, `ToggleFloatingActionButton`),
+`tokens/FabMenuBaselineTokens.kt` and `tokens/ExpressiveMotionTokens.kt`. What it does:
+
+- **Toggle FAB.** One checked progress on the fastSpatial spring (stiffness 800, damping 0.6, so it
+  overshoots) interpolates everything:
+  - size 56 → 56 and corner 16 → 28 (a circle);
+  - container primaryContainer → primary and icon onPrimaryContainer → onPrimary (colours clamp to
+    0..1, as Compose's `lerp(Color)` does);
+  - icon size 24 → 20, with the glyph swapping from "+" to "×" at 0.5 progress (no rotation);
+  - elevation 3 the whole time.
+- **Items.** Pills 56 tall and at least 56 wide, primaryContainer, **elevation 0** (no shadow, unlike the
+  button). Padding is 24 at each end, with a 24 icon, an 8 gap and a titleMedium label. The gap is 4
+  between items and 8 down to the button, and the items align to the button's end edge.
+- **Stagger.** The number of revealed items is an integer animated on the slowEffects spring (800, 1.0)
+  and truncated, so items appear from the button upwards and leave from the top. Compose gives it
+  `visibilityThreshold = 1`: it ends within one item of the target. Without that, the critically damped
+  spring crept and the farthest item came about 0.4 s late (seen in a screenshot burst).
+- **Item reveal.** A revealed item's width progress runs on fastSpatial (overshooting a little) and its
+  alpha on fastEffects (3800, 1.0). The pill grows from the end edge, clipped, with its content pinned
+  to that edge, so the label is uncovered from the icon's side.
+- **Springs.** `MotionSpring` integrates the same spring as Compose (mass 1, stiffness, damping ratio),
+  stepping in 4 ms for stability. Qt's `SpringAnimation` takes different parameters, so the scheme's
+  numbers cannot be passed to it directly. The springs are in Tokens (`fastSpatialStiffness` and so on).
+- Kept from before: a press elsewhere in the pane or Escape closes the menu, and the FAB sits 24 from the
+  pane's corner (Compose's own padding is 16, a compact-window value).
+
 ## Icons: Material Symbols (`Icon.qml`, `tools/symbols.json`)
 
 The Qt UI draws Material Symbols Rounded (Apache 2.0, licence in `sumi-qt/fonts/`), the instance Hiki uses:
@@ -251,7 +331,7 @@ toolbar kept the old icons at first.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
-- Not in the Qt UI yet (snackbar instead): sidebar, library, tags, Add Page paper chooser, every dialog,
+- Not in the Qt UI yet (snackbar instead): the editor's tag button, Add Page paper chooser, every dialog,
   selection colour/width/layer, split view. The canvas background and paper are still the core's.
 
 ## Migration path, if Qt is chosen
