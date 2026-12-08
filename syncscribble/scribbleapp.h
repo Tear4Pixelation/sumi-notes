@@ -100,6 +100,16 @@ public:
   void exportPagesPNG(const std::vector<int>& pages);
   // a page as an image at the size Send Page Image uses
   Image renderPageImage(Page* page);
+  // the writers behind those exports, for a path already chosen (the dialogs above, or the Qt host's own):
+  //  the pages as a Sumi document (svgz appended to a name without it, as Document::save picks the format
+  //  by extension), and one PNG each - the chosen path itself for one page, name-N.png beside it for several
+  bool savePagesDocument(const std::vector<int>& pages, const std::string& filename);
+  bool writePagesPNG(const std::vector<int>& pages, const std::string& chosen, std::vector<std::string>* written = NULL);
+  // pages: page numbers to write, in that order; empty = the whole document
+  void writePDF(std::ostream& strm, const std::vector<int>& pages = {});
+  bool writePDF(const std::string& filename, const std::vector<int>& pages = {});
+  // the suggested file name (no extension) for an export of `pages`
+  std::string pagesExportName(const std::vector<int>& pages);
   void importPDF();
   bool doImportPdf(const std::string& pdfPath);
   void insertPDF();
@@ -358,17 +368,12 @@ private:
   bool doOpenDocument(std::string filename);
   bool doOpenDocument(IOStream* filestrm);
   void populateRecentFiles();
-  // pages: page numbers to write, in that order; empty = the whole document
-  void writePDF(std::ostream& strm, const std::vector<int>& pages = {});
-  bool writePDF(const std::string& filename, const std::vector<int>& pages = {});
   void saveConfig();
   void setWinTitle(const std::string& filename);
   void onLoadFile(const std::string& filename, bool addrecent = true);
   void sendFile(const std::string& body, const std::string& attachfile);
   // several files in one share sheet (mobile only)
   void sendFiles(const std::string& body, const std::vector<std::string>& attachfiles);
-  // the suggested file name (no extension) for an export of `pages`
-  std::string pagesExportName(const std::vector<int>& pages);
   bool openOrCreateDoc(bool cancelable = false);
   // the two document browsers behind openOrCreateDoc(), chosen by the useTagDocList pref
   bool openOrCreateDocClassic(bool cancelable = false);

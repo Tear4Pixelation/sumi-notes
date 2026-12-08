@@ -27,13 +27,27 @@ Window {
         sidebarOpen = canvas.configInt("sidebarVisible", 0) !== 0
         sidebarPinned = canvas.configInt("sidebarPinned", 1) !== 0
         sidebarOnLeft = canvas.configInt("sidebarLeft", 1) !== 0
-        // the ugui view enum: OUTLINE 0, LAYERS 1, PAGES 2, TABS 3; the Qt sidebar has the first two yet
-        sidebarView = canvas.configInt("sidebarView", 0) === 1 ? "layers" : "outline"
+        // the ugui view enum: OUTLINE 0, LAYERS 1, PAGES 2, TABS 3; the Qt sidebar has the first three
+        sidebarView = sidebarViewNames[canvas.configInt("sidebarView", 0)] || "outline"
     }
+    readonly property var sidebarViewNames: ["outline", "layers", "pages"]
     onSidebarOpenChanged: if (canvas.ready) canvas.setConfigInt("sidebarVisible", sidebarOpen ? 1 : 0)
     onSidebarPinnedChanged: if (canvas.ready) canvas.setConfigInt("sidebarPinned", sidebarPinned ? 1 : 0)
     onSidebarOnLeftChanged: if (canvas.ready) canvas.setConfigInt("sidebarLeft", sidebarOnLeft ? 1 : 0)
-    onSidebarViewChanged: if (canvas.ready) canvas.setConfigInt("sidebarView", sidebarView === "layers" ? 1 : 0)
+    onSidebarViewChanged: {
+        if (canvas.ready)
+            canvas.setConfigInt("sidebarView", Math.max(0, sidebarViewNames.indexOf(sidebarView)))
+        // leaving the Pages view ends its select mode (closing the sidebar does not)
+        if (sidebarView !== "pages")
+            pagesController.exit()
+    }
+
+    // the Pages view's select mode and actions, for both sidebars and the select bar
+    PagesController {
+        id: pagesController
+        canvas: canvas
+        onNotice: text => snackbar.show(text)
+    }
 
     color: framed || homeShown ? Tokens.windowFrame : Tokens.canvas
     Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
@@ -72,6 +86,7 @@ Window {
         width: Tokens.sidebarWidth
         canvas: canvas
         textDialog: textDialog
+        pagesController: pagesController
         pinned: true
         onLeft: window.sidebarOnLeft
         view: window.sidebarView
@@ -232,6 +247,7 @@ Window {
             x: window.sidebarOnLeft ? Tokens.toolbarMargin : parent.width - width - Tokens.toolbarMargin
             canvas: canvas
             textDialog: textDialog
+            pagesController: pagesController
             pinned: false
             onLeft: window.sidebarOnLeft
             view: window.sidebarView
@@ -243,17 +259,33 @@ Window {
         }
 
         PageIndicator {
+            id: pageIndicator
             canvas: canvas
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: Tokens.toolbarMargin
         }
 
+        // the Pages view's select bar: over the canvas beside the sidebar's panel (it is wider than the
+        //  panel), at the bottom; on the right it stays above the page indicator
+        PageSelectBar {
+            id: pageSelectBar
+            controller: pagesController
+            visible: pagesController.active && window.sidebarOpen && window.sidebarView === "pages" && !window.homeShown
+            readonly property real panelEdge: window.sidebarPinned ? Tokens.toolbarMargin
+                : Tokens.toolbarMargin + Tokens.sidebarWidth + Tokens.sidebarFloatingGap
+            x: window.sidebarOnLeft ? panelEdge : parent.width - width - panelEdge
+            y: parent.height - height - Tokens.toolbarMargin
+                - (window.sidebarOnLeft ? 0 : pageIndicator.height + Tokens.sidebarFloatingGap)
+        }
+
         Snackbar {
             id: snackbar
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
+            // above the Pages view's select bar while it shows, which it would cover
             anchors.bottomMargin: Tokens.snackbarMargin
+                + (pageSelectBar.visible ? pageSelectBar.height + Tokens.sidebarFloatingGap : 0)
         }
     }
 
@@ -300,6 +332,12 @@ Window {
         sequence: "Escape"
         enabled: canvas.pendingTagCount > 0 && !pageTagMenu.visible && !window.homeShown
         onActivated: canvas.cancelTagPlacement()
+    }
+    // Escape leaves the Pages view's select mode
+    Shortcut {
+        sequence: "Escape"
+        enabled: pagesController.active && canvas.pendingTagCount === 0 && !window.homeShown
+        onActivated: pagesController.exit()
     }
 
     // --- keyboard: the core's own shortcuts (MainWindow::shortcuts), since it sees no keys.  The few whose

@@ -59,6 +59,10 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(QVariantList outline READ outline NOTIFY listsChanged)
   Q_PROPERTY(QVariantList layers READ layers NOTIFY listsChanged)
   Q_PROPERTY(int currentLayer READ currentLayer NOTIFY listsChanged)
+  // the Pages view (PagesView.qml), also kept only while listsWanted: {uid, revision, aspect (height /
+  //  width), paper (QColor)} per page in document order.  A stroke changes a page's revision, a move gives
+  //  the moved pages new uids (clones), and the thumbnail URL image://page/<uid>?<revision> follows both
+  Q_PROPERTY(QVariantList pages READ pages NOTIFY listsChanged)
   // tags riding on the pointer after the tag menu's Done (This Page), 0 for none: the "Place your tag"
   //  hint shows while there are some, and hover reaches the core only then
   Q_PROPERTY(int pendingTagCount READ pendingTagCount NOTIFY uiChanged)
@@ -104,6 +108,7 @@ public:
   QVariantList outline() const { return m_outline; }
   QVariantList layers() const { return m_layers; }
   int currentLayer() const { return m_currentLayer; }
+  QVariantList pages() const { return m_pages; }
   int pendingTagCount() const;
 
   Q_INVOKABLE void undo();
@@ -152,6 +157,16 @@ public:
   Q_INVOKABLE bool setLayerLocked(int id, bool locked);
   Q_INVOKABLE bool setLayerHidden(int id, bool hidden);
   Q_INVOKABLE bool moveLayer(int fromIdx, int toIdx);
+  // the Pages view's actions (qthost_api.h), pages as 0-based numbers.  movePages: after the page `after`
+  //  (-1 the front), one undo step; returns where the moved block starts, -1 when the core refused.
+  //  deletePages: one undo step.  exportPages: kind 0 PDF, 1 a Sumi document (svgz), 2 PNG per page, to
+  //  the file a FileDialog picked.  pagesExportName: the suggested name, no extension
+  Q_INVOKABLE int movePages(const QVariantList& pages, int after);
+  Q_INVOKABLE bool deletePages(const QVariantList& pages);
+  Q_INVOKABLE bool exportPages(int kind, const QVariantList& pages, const QUrl& file);
+  Q_INVOKABLE QString pagesExportName(const QVariantList& pages) const;
+  // a thumbnail already drawn at this size (PageProvider's cache), so a delegate shows it without waiting
+  Q_INVOKABLE bool pageThumbnailCached(int uid, int revision, int widthPx) const;
   // Settings (SettingsDialog.qml): the Preferences dialog's <pref> list as {name, type, group, level, title,
   //  description, min, max, step, choices: [{label, value}]}, this platform's only.  A write applies at
   //  once and is saved (there is no OK), then prefsChanged fires so every row reads its value again.
@@ -271,5 +286,6 @@ private:
   QVariantList m_outline;
   QVariantList m_layers;
   int m_currentLayer = -1;
+  QVariantList m_pages;
   QString m_lastCommandTitle;  // names a dialog the core skipped while running it
 };

@@ -43,6 +43,7 @@ qt_add_executable(SumiQt
   iconprovider.h iconprovider.cpp
   thumbnailprovider.h thumbnailprovider.cpp
   paperprovider.h paperprovider.cpp
+  pageprovider.h pageprovider.cpp
   materialcolors.h materialcolors.cpp
 )
 
@@ -94,6 +95,10 @@ qt_add_qml_module(SumiQt
     qml/MenuCheckRow.qml
     qml/TagMenu.qml
     qml/PageTagMenu.qml
+    qml/PagesView.qml
+    qml/PageThumbnail.qml
+    qml/PageSelectBar.qml
+    qml/PagesController.qml
     qml/Symbols.js
 )
 

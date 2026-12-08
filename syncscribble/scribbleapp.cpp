@@ -3678,9 +3678,7 @@ void ScribbleApp::sharePagesDocument(const std::vector<int>& pages)
 #endif
 #else
   FilePicker::saveFile(_("Export Native"), name, "svgz", [this, pages](const std::string& filename){
-    // the format follows the extension (Document::save), so a name typed without one still gets svgz
-    std::string path = FSPath(filename).extension() == "svgz" ? filename : filename + ".svgz";
-    if(activeDoc()->savePagesCopy(pages, path.c_str()))
+    if(savePagesDocument(pages, filename))
       return true;
     messageBox(Error, _("Export Native"), _("Error saving document. Please try a different folder."));
     return false;
@@ -3713,26 +3711,38 @@ static bool writePng(const Image& img, const std::string& path)
   return bool(pngstrm);
 }
 
+bool ScribbleApp::savePagesDocument(const std::vector<int>& pages, const std::string& filename)
+{
+  // the format follows the extension (Document::save), so a name typed without one still gets svgz
+  std::string path = FSPath(filename).extension() == "svgz" ? filename : filename + ".svgz";
+  return activeDoc()->savePagesCopy(pages, path.c_str());
+}
+
+// the files for the chosen path: the path itself for one page, name-N.png beside it for several
+bool ScribbleApp::writePagesPNG(const std::vector<int>& pages, const std::string& chosen, std::vector<std::string>* written)
+{
+  Document* doc = activeDoc()->document;
+  std::string base = FSPath(chosen).extension() == "png" ? FSPath(chosen).basePath() : chosen;
+  for(int pagenum : pages) {
+    if(pagenum < 0 || pagenum >= doc->numPages())
+      continue;
+    std::string path = pages.size() == 1 ? base + ".png" : fstring("%s-%d.png", base.c_str(), pagenum + 1);
+    if(!writePng(renderPageImage(doc->pages[pagenum]), path))
+      return false;
+    if(written)
+      written->push_back(path);
+  }
+  return true;
+}
+
 // One image per page.  The desktop save dialog picks one file, so several pages are written beside it as
 //  name-N.png, N the page number; on mobile they all go to one share sheet.
 void ScribbleApp::exportPagesPNG(const std::vector<int>& pages)
 {
   if(pages.empty())
     return;
-  // the files for the chosen path: the path itself for one page, name-N.png beside it for several
   auto writeAll = [this, pages](const std::string& chosen, std::vector<std::string>* written){
-    Document* doc = activeDoc()->document;
-    std::string base = FSPath(chosen).extension() == "png" ? FSPath(chosen).basePath() : chosen;
-    for(int pagenum : pages) {
-      if(pagenum < 0 || pagenum >= doc->numPages())
-        continue;
-      std::string path = pages.size() == 1 ? base + ".png" : fstring("%s-%d.png", base.c_str(), pagenum + 1);
-      if(!writePng(renderPageImage(doc->pages[pagenum]), path))
-        return false;
-      if(written)
-        written->push_back(path);
-    }
-    return true;
+    return writePagesPNG(pages, chosen, written);
   };
 #if PLATFORM_MOBILE || PLATFORM_EMSCRIPTEN
   std::vector<std::string> written;

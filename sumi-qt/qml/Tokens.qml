@@ -272,7 +272,41 @@ QtObject {
     readonly property int sectionHeaderPaddingEnd: 5   // centres its button on the rows' trailing column
     readonly property int sectionHeaderButtonSize: 28
     readonly property int sectionHeaderIconSize: 18
-    readonly property int viewSwitchHeight: 40        // the Outline/Layers connected button group
+    readonly property int viewSwitchHeight: 40        // the Outline/Layers/Pages connected button group
+
+    // --- the sidebar's Pages view (PagesView.qml; docs/agent/page-management.md, qt-spike.md "Pages view")
+    readonly property int pageGridColumns: 2          // as the ugui grid
+    readonly property int pageCellPadding: 6          // the thumbnail inside its cell, whose fill marks the current page
+    readonly property int pageCellCorner: 16          // concentric with pageThumbCorner at pageCellPadding
+    readonly property int pageThumbCorner: 8
+    readonly property real pageFrameAspect: cardAspect  // height / width of the frame a page is fitted into
+    readonly property int pageNumberHeight: 20        // the number under the thumbnail
+    readonly property int pageRingWidth: 3            // a selected page's ring (the ugui selection mark)
+    readonly property int pageBadgeSize: 20           // the check badge in select mode
+    readonly property int pageBadgeInset: 6           // from the thumbnail's top and end
+    readonly property int pageBadgeIconSize: 16
+    readonly property int pageBadgeBorder: 2
+    readonly property int pageDropBarWidth: 4         // where dragged pages will land
+    readonly property real pageDragGhostOpacity: 0.85
+    readonly property real pageDragGhostScale: 0.8
+    readonly property int pageAutoScrollZone: 40      // a drag this near the grid's top or bottom scrolls it
+    readonly property int pageAutoScrollStep: 10      // px per autoscroll tick
+    readonly property int pageAutoScrollMs: 16
+    readonly property int pageFollowPauseMs: 1500     // the grid follows the current page this long after a user scroll
+    readonly property int pageSelectLabelWidth: 112   // the select bar's count, fixed so the buttons never slide
+    readonly property color pageCellCurrent: currentContainer   // the cell of the page you are on
+    readonly property color textOnPageCellCurrent: textOnCurrent
+    readonly property color pageNumber: rowSubtle
+    readonly property color pageOutline: cardOutline  // around the thumbnail and its placeholder
+    readonly property color pageSelectedRing: selectedContainer
+    readonly property color pageBadgeChecked: selectedContainer
+    readonly property color iconOnPageBadge: iconOnSelected
+    readonly property color pageBadgeUnchecked: Qt.alpha(floatingSidebar, 0.85)  // over the paper, readable on any page
+    readonly property color pageBadgeOutline: menuCheckboxOutline
+    readonly property color pageDropBar: selectedContainer
+    readonly property color pageCellHover: rowText    // state layer
+    readonly property color selectBarText: iconOnToolbar
+    readonly property color toolbarDanger: menuDanger  // a destructive toolbar button (the select bar's Delete)
     // --- dialog (M3 basic dialog) ---
     readonly property int dialogWidth: 312
     readonly property int dialogCorner: 28

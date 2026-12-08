@@ -290,6 +290,32 @@ bool renameLayer(int id, const char* name);
 bool setLayerLocked(int id, bool locked);
 bool setLayerHidden(int id, bool hidden);
 bool moveLayer(int fromIdx, int toIdx);
+// Pages (docs/agent/page-management.md, the ugui sidebar's Pages view), 0-based pages of the active document.
+//  A page is known by its uid (Page::uid: unique for the process, a moved page is a clone with a new one)
+//  and its revision (Page::revision: bumped by every change, never reset), so a thumbnail is cached by both.
+struct PageInfo {
+  unsigned int uid;
+  unsigned int revision;
+  float width;              // page size in page units: the thumbnail's proportions
+  float height;
+  unsigned int paperColor;  // ARGB, for the placeholder shown until the thumbnail is drawn
+};
+bool pageInfo(int pagenum, PageInfo* out);
+// the page drawn `widthPx` wide at its proportions (ScribbleDoc::renderPageThumbnail: no selection styling,
+//  no drop shadow; loads the page), RGBA to `sink`; false if no page of the active document has this uid
+bool renderPageThumbnail(unsigned int uid, int widthPx, ThumbnailSink sink, void* context);
+// ScribbleDoc::movePages: the pages follow page `after` (-1: to the front) in document order, one undo step;
+//  false when refused (after is one of them, out of range, or nothing moves).  destOut: the block's first page
+bool movePages(const int* pages, int count, int after, int* destOut);
+// ScribbleDoc::deletePageList: one undo step; a document losing every page keeps one blank page
+bool deletePages(const int* pages, int count);
+// the exports of the Pages view's bar, written to a path the host picked (ScribbleApp::writePDF,
+//  savePagesDocument, writePagesPNG - what its save dialogs call): PDF; a Sumi document (svgz); one PNG per
+//  page (several as name-N.png beside the path)
+enum PagesExportKind { EXPORT_PDF = 0, EXPORT_DOCUMENT = 1, EXPORT_PNG = 2 };
+bool exportPages(int kind, const int* pages, int count, const char* path);
+// the suggested file name for such an export, no extension (ScribbleApp::pagesExportName)
+int pagesExportName(const int* pages, int count, char* out, int maxLen);
 
 // --- tags of the open notebook and its pages: the editor's tag button (docs/agent/page-tags.md, the ugui
 //  TagMenu in tagmenu.cpp, whose calls these are)

@@ -16,6 +16,7 @@ Item {
     property int dashStyle: 0   // the bar's pattern: ScribblePen::DASH_* 0 solid, 1 dashed, 2 dotted
     readonly property bool isSwatch: icon === "" && lineWidth <= 0
     property bool selected: false
+    property bool danger: false  // a destructive action: the icon in the error color
     signal clicked()
 
     property bool springing: false
@@ -28,7 +29,7 @@ Item {
     implicitWidth: Tokens.buttonSize + Math.max(0, widening)
     implicitHeight: Tokens.buttonSize
 
-    readonly property color contentColor: selected ? Tokens.iconOnSelected : Tokens.iconOnToolbar
+    readonly property color contentColor: selected ? Tokens.iconOnSelected : danger ? Tokens.toolbarDanger : Tokens.iconOnToolbar
 
     Rectangle {
         anchors.fill: parent
