@@ -7,6 +7,8 @@ import Sumi
 //  "More", which turns it into the full grid (back returns); without, it is the grid alone (Create Notebook).
 //  The grid has the ugui popup's Margin line option.  A tap emits picked(layout) with the core's layout string;
 //  what that does is the host's.  Built on the surface of whatever holds it (a menu group).
+//  With `editable` (the Add Page menu), a right click or long press on a tile emits editRequested, and the
+//  grid ends with "New layout" (layout "", the document's default) - the ugui tiles' editLayout.
 Item {
     id: chooser
 
@@ -16,7 +18,9 @@ Item {
     property string selectedLayout: ""
     property real maxHeight: 100000
     property string title: qsTr("Choose Layout")
+    property bool editable: false
     signal picked(string layout)
+    signal editRequested(string layout, int customIdx, string description)
 
     property bool gridShown: !recentFirst
     property var recentEntries: []
@@ -28,7 +32,7 @@ Item {
     function reload() {
         revision = canvas.paperRevision()
         marginLine = canvas.layoutMarginLine()
-        gridEntries = canvas.pageLayouts(1)
+        gridEntries = withNewLayout(canvas.pageLayouts(1))
         // at most columns x rows tiles, "More" taking the last slot (the ugui RECENT_COLS/RECENT_ROWS)
         const recentLimit = Tokens.paperRecentColumns * Tokens.paperRecentRows - 1
         recentEntries = recentFirst ? canvas.pageLayouts(0).slice(0, recentLimit) : []
@@ -38,7 +42,19 @@ Item {
     function setMarginLine(on) {
         canvas.setLayoutMarginLine(on)
         marginLine = on
-        gridEntries = canvas.pageLayouts(1)
+        gridEntries = withNewLayout(canvas.pageLayouts(1))
+    }
+    // the "New layout" tile, after the custom layouts in their category (shown even with none yet, as ugui)
+    function withNewLayout(entries) {
+        if (!editable)
+            return entries
+        const custom = entries.find(entry => entry.customIdx >= 0)
+        return entries.concat([{ newLayout: true, layout: "", label: qsTr("New layout"), customIdx: -1, description: "",
+                                 category: custom ? custom.category : qsTr("Custom") }])
+    }
+    function edit(entry) {
+        if (editable && !entry.more)
+            editRequested(entry.layout, entry.customIdx, entry.description || "")
     }
 
     // the recent row's tiles and "More", in rows
@@ -93,6 +109,7 @@ Item {
                         revision: chooser.revision
                         selected: !modelData.more && modelData.layout === chooser.selectedLayout
                         onClicked: modelData.more ? chooser.gridShown = true : chooser.picked(modelData.layout)
+                        onSecondaryClicked: chooser.edit(modelData)
                     }
                 }
             }
@@ -179,12 +196,14 @@ Item {
                         model: gridRow.modelData.entries
                         PaperTile {
                             required property var modelData
+                            more: !!modelData.newLayout
                             layout: modelData.layout
                             label: modelData.label
                             colors: chooser.colors
                             revision: chooser.revision
-                            selected: modelData.layout === chooser.selectedLayout
-                            onClicked: chooser.picked(modelData.layout)
+                            selected: !modelData.newLayout && modelData.layout === chooser.selectedLayout
+                            onClicked: modelData.newLayout ? chooser.edit(modelData) : chooser.picked(modelData.layout)
+                            onSecondaryClicked: chooser.edit(modelData)
                         }
                     }
                 }

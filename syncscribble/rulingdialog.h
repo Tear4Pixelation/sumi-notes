@@ -12,6 +12,11 @@ class MarginDialog : public PopupDialog
 {
 public:
   explicit MarginDialog(ScribbleDoc* doc);
+  // the most line heights a margin may be: 80% of the page's width
+  static Dim maxLines(const PageProperties& props);
+  // OK's work, shared with the Qt host's dialog: the current page's margin set to `lines` line heights
+  //  (whole lines if snap), one undo step; nothing if it is unchanged
+  static void applyMargin(ScribbleDoc* doc, Dim lines, bool snap);
 
 private:
   void valueChanged();
@@ -51,6 +56,11 @@ public:
   static const int STAFF_PRESET;
   // the combo's name for preset `index` (1..STAFF_PRESET), shared with the Add Page tiles so both say "Coarse grid"
   static const char* presetName(int index);
+  // music staves stay on until another preset is chosen, and give way to an X ruling or a dot radius
+  static bool staffApplies(bool staffPreset, Dim xRuling, Dim yRuling, Dim dotRadius);
+  // what OK does to the values before they are applied (shared with the Qt host's dialog): a minimum
+  //  size, and staves dropping the X ruling and dots.  props->staff is the preset flag on the way in.
+  static void finishProps(PageProperties* props);
 
 private:
   void setPaperType(int index);

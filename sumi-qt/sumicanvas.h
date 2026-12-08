@@ -90,6 +90,10 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int activePane READ activePane NOTIFY uiChanged)
   Q_PROPERTY(bool splitPlaceholder READ splitPlaceholder NOTIFY uiChanged)
   Q_PROPERTY(QVariantList paneTabs READ paneTabs NOTIFY uiChanged)  // the tab each pane shows, -1 untitled
+  // Page Setup, Change Margin or Theme, asked for by the core (SumiHost::dialogRequest): 0 none, 1 Page
+  //  Setup, 2 Change Margin, 3 Theme; dialogRevision changes with every request, so a second ask reopens
+  Q_PROPERTY(int dialogKind READ dialogKind NOTIFY uiChanged)
+  Q_PROPERTY(int dialogRevision READ dialogRevision NOTIFY uiChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -315,6 +319,26 @@ public:
   Q_INVOKABLE bool finishCrop(int choice, int shapeKind, const QRectF& rect, const QVariantList& points, qreal radius);
   Q_INVOKABLE void cancelCrop();
 
+  // Page Setup, Change Margin, Theme (docs/agent/qt-spike.md "Page Setup, margin and theme dialogs").  A
+  //  setup is {width, height, xRuling, yRuling, marginLeft, dotRadius, staff, pageColor, ruleColor} (colors
+  //  QColor), the state adds {customRuling, selectedPages, themeRuleColor, screenWidth, screenHeight}.
+  int dialogKind() const { return m_dialogKind; }
+  int dialogRevision() const { return m_dialogRevision; }
+  Q_INVOKABLE void clearDialogRequest();
+  Q_INVOKABLE QVariantMap pageSetupState() const;
+  Q_INVOKABLE QVariantMap layoutSetupState(const QString& layout) const;
+  // 0: sizes [{label, width, height}] (Letter, A4, landscapes); 1: rulings [{label, xRuling, yRuling,
+  //  marginLeft, dotRadius, staff}] (the presets after Current)
+  Q_INVOKABLE QVariantList pageSetupPresets(int which) const;
+  Q_INVOKABLE QString pageSetupLayout(const QVariantMap& setup) const;  // its preview's layout string
+  Q_INVOKABLE bool pageSetupClips(const QVariantMap& setup, bool applyAll) const;
+  Q_INVOKABLE bool applyPageSetup(const QVariantMap& setup, bool applyAll, bool docDefault, bool globalDefault);
+  Q_INVOKABLE bool saveEditedLayout(const QVariantMap& setup, int customIdx, bool remove);
+  Q_INVOKABLE QVariantMap marginState() const;  // {lines, maxLines}, empty without a margin
+  Q_INVOKABLE bool applyMargin(qreal lines, bool snap);
+  Q_INVOKABLE QVariantMap themeState() const;   // {names, current, dark, offPalette}
+  Q_INVOKABLE bool applyTheme(int index, bool dark, bool applyPages, bool restyle, bool offPalette);
+
 signals:
   void readyChanged();
   void uiChanged();
@@ -399,6 +423,8 @@ private:
   QString m_lastCommandTitle;  // names a dialog the core skipped while running it
   int m_cropKind = 0;
   int m_cropRevision = 0;
+  int m_dialogKind = 0;
+  int m_dialogRevision = 0;
   bool m_rendering = false;    // inside renderCanvas (the core starts there): no event loop may run
   QEventLoop* m_messageBoxLoop = nullptr;  // the nested loop waiting for a message box's answer
   int m_messageBoxId = 0;      // the box that loop waits for

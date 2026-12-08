@@ -2484,8 +2484,13 @@ void ScribbleApp::applyNewDocChoices(const NewDocChoices& choices)
 
 void ScribbleApp::askThemeForNewDoc()
 {
-  if(cfg->Bool("themeAskOnNew", true))
+  if(cfg->Bool("themeAskOnNew", true)) {
+#if SUMI_QT_HOST
+    SumiHost::requestDialog(SumiHost::DIALOG_THEME);
+    return;
+#endif
     asyncDialog(new ThemeDialog(activeDoc()));
+  }
 }
 
 bool ScribbleApp::openDocument(std::string filename)
@@ -3834,6 +3839,12 @@ void ScribbleApp::createLink()
 
 void ScribbleApp::showPageSetup()
 {
+#if SUMI_QT_HOST
+  // the QML dialog, which ends in RulingDialog's own apply (docs/agent/qt-spike.md "Page Setup")
+  if(activeDoc())
+    SumiHost::requestDialog(SumiHost::DIALOG_PAGE_SETUP);
+  return;
+#endif
   //RulingDialog rulingDialog(activeDoc());
   //execDialog(&rulingDialog);  // blocking
   asyncDialog(new RulingDialog(activeDoc()));
@@ -3841,8 +3852,13 @@ void ScribbleApp::showPageSetup()
 
 void ScribbleApp::changeMargin()
 {
-  if(activeDoc() && activeArea()->getCurrPage()->props.marginLeft > 0)
+  if(activeDoc() && activeArea()->getCurrPage()->props.marginLeft > 0) {
+#if SUMI_QT_HOST
+    SumiHost::requestDialog(SumiHost::DIALOG_MARGIN);
+    return;
+#endif
     asyncDialog(new MarginDialog(activeDoc()));
+  }
 }
 
 // Convert to Subpage (docs/agent/ruling-regions.md): the new page's layout comes from the Add Page chooser
@@ -3862,6 +3878,11 @@ void ScribbleApp::convertToSubpage()
 void ScribbleApp::showThemePicker()
 {
   // works on an untitled document exactly as on a saved one - the per-document config exists either way
+#if SUMI_QT_HOST
+  if(activeDoc())
+    SumiHost::requestDialog(SumiHost::DIALOG_THEME);
+  return;
+#endif
   asyncDialog(new ThemeDialog(activeDoc()));
 }
 

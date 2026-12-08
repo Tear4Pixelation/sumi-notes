@@ -107,8 +107,12 @@ std::vector<ChooserEntry> gridChooserEntries();
 // a chooser tile's two halves as an SVG fragment w x h at the origin - the whole page, then a window at
 //  1:1 (screenScale()) - without the "1:1" label, which the host draws in its own type
 std::string tilePreviewSVG(const PageProperties& props, Dim w, Dim h);
-// the whole page fitted into boxw x boxh (createPagePreviewNode's drawing), as an SVG fragment
-std::string pagePreviewFragment(const PageProperties& props, Dim boxw, Dim boxh);
+// the whole page fitted into boxw x boxh (createPagePreviewNode's drawing), as an SVG fragment; lensScale > 0
+//  adds the ruling dialog's magnifier
+std::string pagePreviewFragment(const PageProperties& props, Dim boxw, Dim boxh, Dim lensScale = 0);
+// the layout editor's OK (the ruling dialog in layout mode): `props` saved as custom layout `customidx`, or as a
+//  new one when it is -1 (a built-in is "edited" into a copy); deleted removes custom layout `customidx`
+void saveEditedLayout(const PageProperties& props, int customidx, bool deleted);
 // what a tap on an Add Page tile does: a page with this layout after the current page (one undo step),
 //  remembered for the recent row
 void addPageWithLayout(const PageLayout& layout);

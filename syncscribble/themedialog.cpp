@@ -174,19 +174,35 @@ void ThemeDialog::rebuildGallery()
 
 void ThemeDialog::accept()
 {
+  applyTheme(scribbleDoc, recipe, cbApplyPages->isChecked(), cbRestyle->isChecked(), cbOffPalette->isChecked());
+}
+
+std::string ThemeDialog::previewSVG(int index, bool dark, real boxw, real boxh)
+{
+  const PaletteTheme* theme = paletteThemeByIndex(index);
+  if(!theme)
+    return "";
+  Palette pal;
+  generatePalette(paletteThemeRecipe(*theme, dark), &pal);
+  return palettePreviewSVG(pal, boxw, boxh, GALLERY_ROWS);
+}
+
+void ThemeDialog::applyTheme(ScribbleDoc* scribbleDoc, PaletteRecipe recipe, bool applyPages, bool restyle,
+    bool offPalette)
+{
   // the recipe always names its generator explicitly - see ScribbleConfig::setThemeRecipe()
   if(recipe.gen.empty())
     recipe.gen = defaultPaletteGen()->id;
   // set before setTheme(), which rebuilds the pen toolbar - that reads this flag to decide whether
   //  the hex box snaps
-  scribbleDoc->cfg->set("themeOffPalette", cbOffPalette->isChecked());
+  scribbleDoc->cfg->set("themeOffPalette", offPalette);
   // "Use for new documents" is gone, and the recipe is written globally as well as to the document:
   //  with a short list of named themes the old checkbox only offered a way to pick a theme and then
   //  be given a different one on the next new document.
   // restyleToTheme() calls setTheme() itself, so this is either/or - calling both would apply the
   //  theme twice and leave the second pass with nothing of the old palette left to map from
-  if(cbRestyle->isChecked())
-    scribbleDoc->restyleToTheme(recipe, cbApplyPages->isChecked(), true);
+  if(restyle)
+    scribbleDoc->restyleToTheme(recipe, applyPages, true);
   else
-    scribbleDoc->setTheme(recipe, cbApplyPages->isChecked(), true);
+    scribbleDoc->setTheme(recipe, applyPages, true);
 }

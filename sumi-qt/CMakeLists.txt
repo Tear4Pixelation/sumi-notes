@@ -94,6 +94,13 @@ qt_add_qml_module(SumiQt
     qml/EditorMenus.qml
     qml/PaperChooser.qml
     qml/PaperTile.qml
+    qml/FormRow.qml
+    qml/SwitchRow.qml
+    qml/NumberField.qml
+    qml/HostDialogs.qml
+    qml/PageSetupDialog.qml
+    qml/MarginDialog.qml
+    qml/ThemeDialog.qml
     qml/CreateNotebookDialog.qml
     qml/PickerPopup.qml
     qml/CoverPicker.qml

@@ -6,13 +6,15 @@ import Sumi
 //  mainwindow.cpp createViewPopup, addMenuActions, AddPageMenu).  Entries name the core's actions, so a
 //  title, a shortcut and whether an item is on or available come from the core; an action that opens a
 //  ugui dialog runs, and the Qt UI tells that the dialog is not here yet (Main.qml, notice).
-// Left out on purpose, because the Qt UI has no ugui chrome: Status Bar, Whiteboard while syncing, Testing.  Editing a layout (right click on a ugui tile, "New layout") opens the
-//  ugui RulingDialog and is not offered.
+// Left out on purpose, because the Qt UI has no ugui chrome: Status Bar, Whiteboard while syncing, Testing.
+//  Editing a layout (right click or long press on a chooser tile, "New layout") opens layoutEditor, the Page
+//  Setup dialog in layout mode.
 Item {
     id: menus
 
     required property SumiCanvas canvas
     required property Window hostWindow
+    property var layoutEditor: null   // PageSetupDialog: openLayout(layout, customIdx, title)
 
     readonly property bool mobile: Qt.platform.os === "ios" || Qt.platform.os === "android"
 
@@ -100,9 +102,16 @@ Item {
                 canvas: menus.canvas
                 colors: "doc"
                 maxHeight: addPageMenu.leadingMaxHeight
+                editable: menus.layoutEditor !== null
                 onPicked: layout => {
                     addPageMenu.close()
                     menus.canvas.addPageWithLayout(layout)
+                }
+                // the ugui editLayout's titles: a custom layout is edited in place, anything else is copied
+                onEditRequested: (layout, customIdx, description) => {
+                    addPageMenu.close()
+                    menus.layoutEditor.openLayout(layout, customIdx, customIdx >= 0 ? qsTr("Edit Layout")
+                        : layout === "" ? qsTr("New Layout") : qsTr("New Layout from %1").arg(description))
                 }
             }
         }

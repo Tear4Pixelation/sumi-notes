@@ -339,6 +339,11 @@ Window {
     ConfirmDialog { id: confirmDialog }
     // Screenshot and Edit Image: opens itself when the core asks for it (canvas.cropKind)
     CropDialog { canvas: canvas }
+    // Page Setup, Change Margin, Theme: open themselves when the core asks (canvas.dialogKind)
+    HostDialogs {
+        id: hostDialogs
+        canvas: canvas
+    }
     MessageDialog {
         id: messageDialog
         onAnswered: (id, buttonIndex) => { if (id !== 0) canvas.answerMessageBox(id, buttonIndex) }
@@ -356,6 +361,7 @@ Window {
         id: menus
         canvas: canvas
         hostWindow: window
+        layoutEditor: hostDialogs.pageSetup
     }
 
     PageTagMenu {
