@@ -507,7 +507,8 @@ static Dim centeredLinePhase(Dim spacing, Dim window, Dim scale)
 // The two parts of a tile: the whole page on the left, and on the right a window onto it at 1:1.  The
 //  page takes only its own width, so everything else goes to the 1:1 window - the part that needs the
 //  room, since at real size a tile-sized window holds only a few cells.
-static std::string tileHalvesSVG(const PageProperties& props, Dim x, Dim y, Dim w, Dim h, Dim onetoone)
+static std::string tileHalvesSVG(const PageProperties& props, Dim x, Dim y, Dim w, Dim h, Dim onetoone,
+    bool withLabel = true)
 {
   Dim paperw, paperh, pagew, pageh;
   fitPaper(props, 0.4*w, h, &paperw, &paperh);
@@ -531,8 +532,9 @@ static std::string tileHalvesSVG(const PageProperties& props, Dim x, Dim y, Dim 
   svg += fstring("<rect x=\"%.2f\" y=\"%.2f\" width=\"%.2f\" height=\"%.2f\"%s stroke=\"#909090\""
       " stroke-width=\"1\"/>", right, y, rightw, h, colorAttrs("fill", props.color).c_str());
   svg += rulingSVG(props, map, clip, 0, 0.5, 1);
-  svg += fstring("<text class=\"weak\" x=\"%.2f\" y=\"%.2f\" text-anchor=\"end\" font-size=\"8\">1:1</text>",
-      right + rightw - 2, y + h - 3);
+  if(withLabel)
+    svg += fstring("<text class=\"weak\" x=\"%.2f\" y=\"%.2f\" text-anchor=\"end\" font-size=\"8\">1:1</text>",
+        right + rightw - 2, y + h - 3);
   return svg;
 }
 
@@ -698,9 +700,39 @@ static Button* createLayoutTile(const CloseFn& close, const PickFn& pick, Scribb
 //  in the new document dialog); lastTile, if any, goes after the custom layouts.
 typedef std::function<Widget*(const PageLayout& layout, const char* label, int customidx)> TileMaker;
 
+std::vector<ChooserEntry> gridChooserEntries()
+{
+  std::vector<ChooserEntry> entries;
+  bool marginline = ScribbleApp::cfg->Bool("layoutMarginLine", true);
+  for(int category = 0; category < NUM_CATEGORIES; ++category) {
+    for(const BuiltinLayout& builtin : builtinLayouts()) {
+      if(builtin.category != category)
+        continue;
+      ChooserEntry entry;
+      entry.category = categoryName(LayoutCategory(category));
+      entry.layout = builtin.layout;
+      if(!marginline && !builtin.marginIsLayout)
+        entry.layout.marginLeft = 0;
+      entry.label = entry.layout.name;
+      entry.description = layoutDescription(entry.layout);
+      entries.push_back(entry);
+    }
+  }
+  std::vector<PageLayout> customs = customLayouts(ScribbleApp::cfg);
+  for(size_t i = 0; i < customs.size(); ++i) {
+    ChooserEntry entry;
+    entry.category = _("Custom");
+    entry.layout = customs[i];
+    entry.label = shortDescription(customs[i]);
+    entry.description = layoutDescription(customs[i]);
+    entry.customIdx = int(i);
+    entries.push_back(entry);
+  }
+  return entries;
+}
+
 static void buildLayoutGrid(Widget* layoutGrid, const TileMaker& makeTile, Widget* lastTile)
 {
-  bool marginline = ScribbleApp::cfg->Bool("layoutMarginLine", true);
   std::vector<Widget*> tiles;
   auto flushRows = [layoutGrid, &tiles](const char* category) {
     for(size_t i = 0; i < tiles.size(); i += TILES_PER_ROW) {
@@ -716,21 +748,17 @@ static void buildLayoutGrid(Widget* layoutGrid, const TileMaker& makeTile, Widge
     tiles.clear();
   };
 
-  for(int category = 0; category < NUM_CATEGORIES; ++category) {
-    for(const BuiltinLayout& builtin : builtinLayouts()) {
-      if(builtin.category != category)
-        continue;
-      PageLayout layout = builtin.layout;
-      if(!marginline && !builtin.marginIsLayout)
-        layout.marginLeft = 0;
-      tiles.push_back(makeTile(layout, layout.name, -1));
-    }
-    flushRows(categoryName(LayoutCategory(category)));
+  // a category's rows are flushed when the next category starts; the custom layouts come last, and the
+  //  "New layout" tile with them (shown even when there is no custom layout yet)
+  std::string category;
+  for(const ChooserEntry& entry : gridChooserEntries()) {
+    if(entry.category != category && !tiles.empty())
+      flushRows(category.c_str());
+    category = entry.category;
+    tiles.push_back(makeTile(entry.layout, entry.label.c_str(), entry.customIdx));
   }
-
-  std::vector<PageLayout> customs = customLayouts(ScribbleApp::cfg);
-  for(size_t i = 0; i < customs.size(); ++i)
-    tiles.push_back(makeTile(customs[i], shortDescription(customs[i]).c_str(), int(i)));
+  if(category != _("Custom") && !tiles.empty())
+    flushRows(category.c_str());
   if(lastTile)
     tiles.push_back(lastTile);
   flushRows(_("Custom"));
@@ -791,6 +819,48 @@ bool layoutFromString(const char* str, PageLayout* layout)
     return false;
   *layout = layouts[0];
   return true;
+}
+
+// The first entry, and so the default choice, is the previous page's ruling; the document default follows
+//  if it differs, then the recent layouts that are neither
+std::vector<ChooserEntry> recentChooserEntries()
+{
+  std::vector<ChooserEntry> entries;
+  ScribbleDoc* doc = ScribbleApp::app ? ScribbleApp::app->activeDoc() : NULL;
+  if(!doc)
+    return entries;
+  auto addEntry = [&entries](const PageLayout& layout, const std::string& label) {
+    ChooserEntry entry;
+    entry.layout = layout;
+    entry.label = label;
+    entry.description = layoutDescription(layout);
+    entries.push_back(entry);
+  };
+  PageLayout prevlayout = previousPageLayout(doc);
+  addEntry(prevlayout, _("Same as previous"));
+  PageLayout deflayout = defaultLayout(doc);
+  if(!sameLayout(deflayout, prevlayout))
+    addEntry(deflayout, _("Default"));
+  for(const PageLayout& layout : recentLayouts()) {
+    if(!sameLayout(layout, deflayout) && !sameLayout(layout, prevlayout))
+      addEntry(layout, shortDescription(layout));
+  }
+  return entries;
+}
+
+std::string tilePreviewSVG(const PageProperties& props, Dim w, Dim h)
+{
+  return tileHalvesSVG(props, 0, 0, w, h, screenScale(), false);
+}
+
+std::string pagePreviewFragment(const PageProperties& props, Dim boxw, Dim boxh)
+{
+  return pagePreviewSVG(props, boxw, boxh);
+}
+
+void addPageWithLayout(const PageLayout& layout)
+{
+  addPage(layout);
 }
 
 // how the "+" menu's Paper entry reaches the Add Page popup (see createAddMenuButton)
@@ -876,19 +946,11 @@ static std::shared_ptr<LayoutChooser> createLayoutChooser(Widget* container, boo
       return;
 
     // the recent row: the document default, the last layouts used, and "+" for everything else
-    // the first tile, and so the default choice, is the previous page's ruling
     const CloseFn& close = views->close;
     const PickFn& pick = views->pick;
-    PageLayout prevlayout = previousPageLayout(doc);
     std::vector<Widget*> tiles;
-    tiles.push_back(createLayoutTile(close, pick, doc, prevlayout, _("Same as previous"), -1));
-    PageLayout deflayout = defaultLayout(doc);
-    if(!sameLayout(deflayout, prevlayout))
-      tiles.push_back(createLayoutTile(close, pick, doc, deflayout, _("Default"), -1));
-    for(const PageLayout& layout : recentLayouts()) {
-      if(!sameLayout(layout, deflayout) && !sameLayout(layout, prevlayout))
-        tiles.push_back(createLayoutTile(close, pick, doc, layout, shortDescription(layout).c_str(), -1));
-    }
+    for(const ChooserEntry& entry : recentChooserEntries())
+      tiles.push_back(createLayoutTile(close, pick, doc, entry.layout, entry.label.c_str(), -1));
     Button* more = new Button(createPlusTileNode(_("More"), PLUS_TILE_W));
     more->onClicked = [views](){
       if(views->title) {

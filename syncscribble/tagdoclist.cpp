@@ -1126,7 +1126,7 @@ void TagDocList::hideUndo()
   undoButton->setEnabled(false);
 }
 
-void TagDocList::newDoc()
+FSPath suggestedNewDocPath(const FSPath& docRoot, const std::string& docFileExt)
 {
   time_t rawtime;
   struct tm* timeinfo;
@@ -1138,6 +1138,12 @@ void TagDocList::newDoc()
   FSPath docinfo = docRoot.child(&buffer[0] + ("." + docFileExt));
   for(int ii = 2; docinfo.exists(); ii++)
     docinfo = docRoot.child(fstring(_("New Document %d.%s"), ii, docFileExt.c_str()));
+  return docinfo;
+}
+
+void TagDocList::newDoc()
+{
+  FSPath docinfo = suggestedNewDocPath(docRoot, docFileExt);
 
   // the tags being browsed are the likeliest ones for a notebook made from here
   std::vector<std::string> initialTags(activeTags.begin(), activeTags.end());

@@ -187,6 +187,49 @@ bool deleteLibraryDocument(const char* path);                       // permanent
 int addLibraryTag(const char* name, const char* parentId, char* out, int maxLen);
 bool renameLibraryTag(const char* id, const char* name);
 
+// --- paper layouts (docs/agent/qt-spike.md "Paper previews"; docs/agent/paper.md "Page layouts") ---
+// A layout crosses as its config string, "xruling,yruling,margin,dotradius,width,height[,staff]"
+//  (AddPageMenu::layoutToString).  The chooser's entries, one per line as
+//  "category\tlabel\tlayout\tdescription\tcustomIdx": view LAYOUTS_RECENT is the Add Page popup's first row
+//  (Same as previous, Default, the recent layouts; empty without a document), LAYOUTS_GRID its full grid
+//  (built-ins by category with the Margin line option applied, then the custom layouts).
+enum LayoutView { LAYOUTS_RECENT = 0, LAYOUTS_GRID = 1 };
+int pageLayoutList(int view, char* out, int maxLen);
+// A preview drawn by the core's own preview renderer (the ugui tiles' rulingSVG), boxWidth x boxHeight UI
+//  units at pxPerUnit device pixels per unit, RGBA (straight alpha) to `sink`.  PREVIEW_TILE is a chooser
+//  tile's two halves (the whole page, then a window at 1:1 at the canvas' zoom), PREVIEW_PAGE the whole
+//  page fitted (Create Notebook's Pages tile).  Colors: the active document's paper and rules, drawn through
+//  the canvas' night mode map, with forActiveDoc; the app config's otherwise (a new notebook).
+enum PreviewKind { PREVIEW_PAGE = 0, PREVIEW_TILE = 1 };
+bool renderPaperPreview(const char* layout, int kind, bool forActiveDoc, float boxWidth, float boxHeight,
+    float pxPerUnit, ThumbnailSink sink, void* context);
+// changes when a preview drawn now would differ: paper/rule colors, page size, zoom (the 1:1 half), night
+//  mode, the document - the host puts it in the image URL
+unsigned long long paperPreviewRevision();
+// what a tap on an Add Page tile does: a page with this layout after the current one, one undo step,
+//  remembered for the recent row
+bool addPageWithLayout(const char* layout);
+// the Margin line option of the grid (layoutMarginLine)
+bool layoutMarginLine();
+void setLayoutMarginLine(bool on);
+
+// --- Create Notebook (CreateNotebookDialog, docs/agent/document-library.md) ---
+// what the dialog starts from: TagDocList's suggested name (newDocTitleFmt's date), the remembered cover
+//  (newDocCover, newDocCoverColor or the default seed) and layout (newDocLayout or the default layout)
+int newNotebookName(char* out, int maxLen);
+bool newNotebookCoverOn();
+unsigned int newNotebookCoverSeed();
+int newNotebookLayout(char* out, int maxLen);
+// the cover swatches (Cover::presetSeeds) and the band a seed gets (Cover::bandColor), ARGB
+int coverPresetCount();
+unsigned int coverPreset(int idx);
+unsigned int coverBand(unsigned int seed);
+// creates `name` in the library root as TagDocList::newDoc + ScribbleApp::applyNewDocChoices do: the layout
+//  as document default and first page, the cover (none unless coverOn), the tags; opened and saved.  The
+//  choices are remembered for the next notebook.  False if the name is empty or taken.
+bool createNotebook(const char* name, const char* tagIds, bool coverOn, unsigned int coverSeed,
+    const char* layout);
+
 // --- the sidebar's lists (docs/agent/sidebar.md), of the active document ---
 // The outline: outlineCount() rebuilds the list (loading pages not yet loaded, once per document, as the
 //  ugui sidebar does) and the others read entry `idx` of it.  Levels are the displayed (normalized) ones.

@@ -342,6 +342,13 @@ void CreateNotebookDialog::createTagFromQuery()
 
 void CreateNotebookDialog::saveChoices()
 {
+  saveNewDocChoices(coverOn, coverSeed, layout);
+}
+
+Color defaultNewDocCover() { return DEFAULT_COVER; }
+
+void saveNewDocChoices(bool coverOn, Color coverSeed, const AddPageMenu::PageLayout& layout)
+{
   ScribbleConfig* cfg = ScribbleApp::cfg;
   cfg->set("newDocCover", coverOn);
   cfg->set("newDocCoverColor", int(coverSeed.argb()));
