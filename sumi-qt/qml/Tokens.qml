@@ -197,14 +197,13 @@ QtObject {
     readonly property int tagMenuWidth: menuMaxWidth
     readonly property int tagMenuVisibleRows: 5       // then the list scrolls (user: a short list, not the whole tree)
     readonly property int tagMenuIndent: 16           // per tree level (Hiki's tree rows)
-    readonly property int menuSearchFieldHeight: 56   // M3 outlined text field
-    readonly property int menuSearchFieldCorner: menuItemEndCorner
-    readonly property int menuSearchFieldBorder: 1
-    readonly property int menuSearchFieldFocusedBorder: 2
-    readonly property int menuSearchFieldIconInset: 12
-    readonly property int menuSearchFieldIconSize: 24
-    readonly property int menuSearchFieldTextInset: 52   // icon 24 at 12, then 16
-    readonly property int menuSearchFieldGap: 4          // below the field, before the rows
+    // a menu's search field is a segment of its own (Hiki HikiMenuScope.field / MenuFieldSegment): a stadium
+    //  with the menu's elevation, as tall as a one-item group, no border; its icon and text start where the
+    //  items' icons and labels start (user: "a detached item that is fully round")
+    readonly property int menuSearchFieldHeight: 56   // FieldSegmentHeight: item 48 + group padding 4 above and below
+    readonly property int menuSearchFieldIconInset: 16   // FieldHorizontalPadding: group 4 + item 12
+    readonly property int menuSearchFieldIconSize: 20    // the menu's icon size
+    readonly property int menuSearchFieldTextInset: 44   // icon 20 at 16, then IconLabelGap 8
     readonly property int bodyLargeSize: 16
     readonly property int menuCheckboxSize: 18        // M3 checkbox box, in the 20 icon slot
     readonly property int menuCheckboxCorner: 2
@@ -217,9 +216,10 @@ QtObject {
     readonly property real menuScrollbarOpacity: 0.24
     readonly property real menuScrollbarHoverOpacity: 0.40
     readonly property real menuScrollbarPressedOpacity: 0.64
-    readonly property color menuSearchOutline: Qt.alpha(menuIcon, 0.5)
-    readonly property color menuSearchOutlineFocused: menuText
-    readonly property color menuSearchPlaceholder: Qt.alpha(menuIcon, 0.7)
+    // Hiki's fieldColors, in both styles: the M3 search bar's container
+    readonly property color menuSearchContainer: MaterialColors.surfaceContainerHigh
+    readonly property color menuSearchText: MaterialColors.onSurface
+    readonly property color menuSearchIcon: MaterialColors.onSurfaceVariant   // icon and placeholder
     readonly property color menuCheckboxOutline: menuIcon
     readonly property color menuCheckboxChecked: selectedContainer
     readonly property color iconOnMenuCheckbox: iconOnSelected

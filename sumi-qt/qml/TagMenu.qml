@@ -3,7 +3,7 @@ import QtQuick.Templates as T
 import Sumi
 
 // The tag menu: a menu with search, on the model of Hiki's /embed menu (LinkPropertyPicker in
-//  editor/InlineFormulaPopovers.kt): one menu group holding its label, the search field (MenuSearchField,
+//  editor/InlineFormulaPopovers.kt): the search field as a stadium segment of its own above one group holding the label (MenuSearchField,
 //  Hiki's LinkSearchField) and a short list that scrolls (tagMenuVisibleRows), at the menu's max width, on
 //  MenuSurface like every menu.  With no query the list is the library's tag tree, indented; typing filters
 //  it to the tags whose name contains the text (exact first, then those starting with it), and offers
@@ -165,12 +165,35 @@ T.Popup {
     contentItem: Column {
         spacing: Tokens.menuGroupGap
 
-        // the group: label, search, the list
+        // the search field, a segment of its own (Hiki's field segment): a stadium, the group gap below it
+        Item {
+            visible: !menu.choosing
+            width: Tokens.tagMenuWidth
+            height: Tokens.menuSearchFieldHeight
+            MenuSurface {
+                anchors.fill: parent
+                color: Tokens.menuSearchContainer
+                topLeftRadius: height / 2
+                topRightRadius: height / 2
+                bottomLeftRadius: height / 2
+                bottomRightRadius: height / 2
+            }
+            MenuSearchField {
+                id: searchField
+                anchors.fill: parent
+                placeholderText: qsTr("Find or create a tag")
+                onMoveHighlight: step => menu.moveHighlight(step)
+                onConfirmed: menu.activate(menu.rows[menu.highlighted], true)
+            }
+        }
+
+        // the group: its label (the step's title heads the results), the list
         Item {
             width: Tokens.tagMenuWidth
             height: groupColumn.implicitHeight + 2 * Tokens.menuGroupPadding
             MenuSurface {
                 anchors.fill: parent
+                first: menu.choosing
                 last: !menu.footerShown
             }
             Column {
@@ -196,19 +219,6 @@ T.Popup {
                     font.weight: Tokens.labelLargeWeight
                 }
 
-                MenuSearchField {
-                    id: searchField
-                    visible: !menu.choosing
-                    width: parent.width
-                    placeholderText: qsTr("Find or create a tag")
-                    onMoveHighlight: step => menu.moveHighlight(step)
-                    onConfirmed: menu.activate(menu.rows[menu.highlighted], true)
-                }
-                Item {
-                    visible: !menu.choosing
-                    width: 1
-                    height: Tokens.menuSearchFieldGap - Tokens.menuItemGap
-                }
 
                 ListView {
                     id: list

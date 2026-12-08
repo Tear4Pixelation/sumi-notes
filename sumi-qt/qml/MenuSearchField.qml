@@ -2,10 +2,11 @@ import QtQuick
 import QtQuick.Templates as T
 import Sumi
 
-// A menu's search field: Hiki's LinkSearchField (editor/FormattingBar.kt), the field at the top of its search
-//  menus (the /embed menu): an M3 outlined text field, 56 high, corners as the menu's end items (12), the
-//  outline the menu icon color at 50 % (the text color, 2 wide, while focused), a leading search icon,
-//  placeholder at 70 %.  Up and Down move the menu's highlight, Enter confirms; Escape is the menu's.
+// A menu's search field: Hiki's LinkSearchField with HikiMenuFieldDecoration (editor/FormattingBar.kt,
+//  ui/menu/HikiMenu.kt): no container, border or indicator of its own - the menu puts it in a stadium segment
+//  (MenuSurface, menuSearchContainer) - a leading search icon where the items' icons are, the text where
+//  their labels start, the placeholder in the icon color.  Up and Down move the menu's highlight, Enter
+//  confirms; Escape is the menu's.
 T.TextField {
     id: field
 
@@ -16,25 +17,19 @@ T.TextField {
     leftPadding: Tokens.menuSearchFieldTextInset
     rightPadding: Tokens.menuSearchFieldIconInset
     verticalAlignment: TextInput.AlignVCenter
-    color: Tokens.menuText
+    color: Tokens.menuSearchText
     selectionColor: Tokens.selectedContainer
     selectedTextColor: Tokens.iconOnSelected
-    placeholderTextColor: Tokens.menuSearchPlaceholder
+    placeholderTextColor: Tokens.menuSearchIcon
     font.family: Tokens.fontFamily
     font.pixelSize: Tokens.bodyLargeSize
 
-    background: Rectangle {
-        radius: Tokens.menuSearchFieldCorner
-        color: "transparent"
-        border.width: field.activeFocus ? Tokens.menuSearchFieldFocusedBorder : Tokens.menuSearchFieldBorder
-        border.color: field.activeFocus ? Tokens.menuSearchOutlineFocused : Tokens.menuSearchOutline
-    }
 
     Icon {
         x: Tokens.menuSearchFieldIconInset
         anchors.verticalCenter: parent.verticalCenter
         name: "ic_menu_search2"
-        color: Tokens.menuIcon
+        color: Tokens.menuSearchIcon
         size: Tokens.menuSearchFieldIconSize
     }
 

@@ -410,9 +410,12 @@ ugui dialog has no page size, so neither has this one.
 User: the tag list was "a very long list instead of a shorter one with scroll and search". The model is
 **Hiki's search menu, the first menu of `/embed`** (`LinkPropertyPicker` in Hiki's
 `editor/InlineFormulaPopovers.kt`), not Hiki's `TagPicker` (user correction): a normal menu on
-`MenuSurface`, at the menu's max width (280), one group holding the group label (32 high, labelLarge in
-`menuIcon`), the search field (Hiki's `LinkSearchField`: an M3 outlined field, 56 high, corners 12, outline
-`menuIcon` at 50 %, `menuText` 2 wide while focused, search icon, placeholder at 70 %) and a list capped at
+`MenuSurface`, at the menu's max width (280). The search field is **a segment of its own** (Hiki master's
+`HikiMenuScope.field` / `MenuFieldSegment`; user: "a detached item that is fully round", the older Hiki
+checkout still had an outlined field inside the group): a stadium with the menu's shadow, 56 high (an item
+and the group padding), `surfaceContainerHigh` (Hiki's `fieldColors`, the M3 search bar), no border, the
+icon (20) and text where the items' icons and labels start, placeholder `onSurfaceVariant`. The group gap
+below it, then one group holding the group label (32 high, labelLarge in `menuIcon`) and a list capped at
 `tagMenuVisibleRows` (5) rows that scrolls, with Hiki's overlay scrollbar (4 wide, 6 hovered,
 `onSurface` 24/40/64 %, only while the list overflows).
 - **Rows** are Hiki's checkbox items (`checkboxItem`): an M3 checkbox (18, corner 2, outline 2 in
