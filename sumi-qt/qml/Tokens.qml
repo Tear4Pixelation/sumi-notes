@@ -352,6 +352,9 @@ QtObject {
     //  this far from the window's edges (a long message scrolls inside it)
     readonly property int messageDialogMaxWidth: 560
     readonly property int dialogWindowMargin: 48
+    // the core's busy box (ProgressDialog.qml) and page prompt (PageNumberDialog.qml): fixed, so a longer
+    //  message ("page 10 of 120") never resizes the box between pages (the ugui box reserves 420)
+    readonly property int progressDialogWidth: 400
 
     // --- settings (Hiki: ui-settings.md, SettingsDialog.kt) ---
     readonly property int settingsWideWindow: 840      // from here a dialog, below it full screen

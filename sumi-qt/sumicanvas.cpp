@@ -8,6 +8,9 @@
 #include <QXmlStreamReader>
 #include <QFileInfo>
 #include <QEventLoop>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QStandardPaths>
 #include <cmath>
@@ -102,6 +105,8 @@ void SumiCanvas::renderCanvas()
       m_ready = true;
       SumiHost::setMessageBoxHandler(&SumiCanvas::messageBoxHandler, this);
       SumiHost::setFilePickerHandler(&SumiCanvas::filePickerHandler, this);
+      SumiHost::setProgressHandler(&SumiCanvas::progressHandler, this);
+      SumiHost::setPageNumberHandler(&SumiCanvas::pageNumberHandler, this);
       m_pumpTimer.start();
       QMetaObject::invokeMethod(this, [this](){ syncFromCore(); emit readyChanged(); }, Qt::QueuedConnection);
       // the start-up questions wait until the screen behind them is up
@@ -154,10 +159,14 @@ void SumiCanvas::shutdownCore()
   // a box asked while the core shuts down cannot be shown any more: noted in the log, answered as dismissed
   SumiHost::setMessageBoxHandler(nullptr, nullptr);
   SumiHost::setFilePickerHandler(nullptr, nullptr);
+  SumiHost::setProgressHandler(nullptr, nullptr);
+  SumiHost::setPageNumberHandler(nullptr, nullptr);
   if(m_messageBoxLoop)
     m_messageBoxLoop->exit();
   if(m_filePickerLoop)
     m_filePickerLoop->exit();
+  if(m_pageNumberLoop)
+    m_pageNumberLoop->exit();
   SumiHost::shutdown();
 }
 
@@ -464,6 +473,87 @@ int SumiCanvas::askFilePath(bool save, const QString& title, const QString& sugg
   m_filePickerId = 0;
   *path = m_filePickerPath;
   return path->isEmpty() ? SumiHost::FILE_CANCELLED : SumiHost::FILE_PICKED;
+}
+
+void SumiCanvas::progressHandler(void* context, const char* title, const char* message)
+{
+  static_cast<SumiCanvas*>(context)->reportProgress(title, message);
+}
+
+// The core's ProgressBox (PDF and Noteful import), which runs the whole import inside one core call on this
+//  thread - as the ugui box did, which drew the window itself between pages.  Here the box is
+//  ProgressDialog.qml, and a frame is let through when it opens and then at most every 100 ms: events are
+//  processed with user input held back (it is delivered once the import returns, as SDL queued it), and
+//  coreAvailable() is false while the box is up, so the pump timer, commands and input stay out of the core.
+//  Only rendering reaches it, as during a message box.  Each such update waits for the frame to be swapped,
+//  since the window's update request is itself an event that may not be pending yet.  title NULL: done.
+void SumiCanvas::reportProgress(const char* title, const char* message)
+{
+  if(!title) {
+    if(m_progressShown) {
+      m_progressShown = false;
+      emit progressChanged();
+      requestFrame();
+    }
+    return;
+  }
+  if(!m_window || !m_window->isVisible())
+    return;  // a conversion from the command line, or the window is going away: no box
+  const bool opening = !m_progressShown;
+  m_progressShown = true;
+  m_progressTitle = QString::fromUtf8(title);
+  m_progressMessage = QString::fromUtf8(message);
+  emit progressChanged();
+  // pages of a small PDF go by faster than they could be drawn; and no event loop runs inside a frame
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  if(m_rendering || m_messageBoxLoop || m_filePickerLoop || m_pageNumberLoop
+      || (!opening && now - m_progressFrameTime < 100))
+    return;
+  bool swapped = false;
+  const QMetaObject::Connection connection = connect(m_window, &QQuickWindow::frameSwapped, this,
+      [&swapped](){ swapped = true; }, Qt::DirectConnection);
+  m_window->update();
+  QElapsedTimer waited;
+  waited.start();
+  // the pump timer (8 ms) keeps the wait from blocking for good; it does nothing while the box is up
+  while(!swapped && waited.elapsed() < 250)
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents | QEventLoop::WaitForMoreEvents);
+  disconnect(connection);
+  m_progressFrameTime = QDateTime::currentMSecsSinceEpoch();
+}
+
+int SumiCanvas::pageNumberHandler(void* context, const char* title, const char* prompt, int pageCount)
+{
+  return static_cast<SumiCanvas*>(context)->askPageNumber(QString::fromUtf8(title), QString::fromUtf8(prompt),
+      pageCount);
+}
+
+// The ugui TagNameDialog "Insert page (1-N)" as PageNumberDialog.qml, waited for in a nested loop with the
+//  rules of askMessageBox.
+int SumiCanvas::askPageNumber(const QString& title, const QString& prompt, int pageCount)
+{
+  if(m_rendering || m_messageBoxLoop || m_filePickerLoop || m_pageNumberLoop || !m_window || !m_window->isVisible())
+    return SumiHost::PAGE_NOT_SHOWN;
+  QEventLoop loop;
+  const int id = ++m_messageBoxSerial;
+  m_pageNumberLoop = &loop;
+  m_pageNumberId = id;
+  m_pageNumberAnswer = 0;
+  QMetaObject::invokeMethod(this, [this, id, title, prompt, pageCount](){
+    emit pageNumberRequested(id, title, prompt, pageCount);
+  }, Qt::QueuedConnection);
+  loop.exec();
+  m_pageNumberLoop = nullptr;
+  m_pageNumberId = 0;
+  return m_pageNumberAnswer;
+}
+
+void SumiCanvas::answerPageNumber(int id, int pageNum)
+{
+  if(!m_pageNumberLoop || id != m_pageNumberId)
+    return;
+  m_pageNumberAnswer = std::max(0, pageNum);
+  m_pageNumberLoop->exit();
 }
 
 QUrl SumiCanvas::pickerFolder() const

@@ -442,6 +442,18 @@ $(BUILDDIR)/libsumicore.a: $(OBJ)
 	rm -f $@
 	ar rcs $@ $^
 	objcopy --redefine-sym main=sumi_sdl_main_unused $@
+
+# With PDF_IMPORT=1 (the default) MuPDF's objects are part of $(OBJ), so they land in this same archive
+#  and the host links them like any other core object (sumi-qt/CMakeLists.txt adds --gc-sections and
+#  hides the archive's symbols).  pdfimport.o is the one object whose body depends on PDF_IMPORT
+#  (SCRIBBLE_PDF), and make does not track defines: switching PDF_IMPORT in the same build dir would keep
+#  the old one.  A stamp named after the setting forces it to be rebuilt.
+PDF_IMPORT_STAMP := $(BUILDDIR)/pdfimport-$(PDF_IMPORT).stamp
+$(OBJDIR)/pdfimport.o: $(PDF_IMPORT_STAMP)
+$(PDF_IMPORT_STAMP):
+	mkdir -p $(BUILDDIR)
+	rm -f $(BUILDDIR)/pdfimport-*.stamp
+	touch $@
 endif
 
 # chroot build enviroment for Linux releases (.symver trick is no longer viable):

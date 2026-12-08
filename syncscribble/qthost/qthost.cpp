@@ -443,6 +443,44 @@ int askFilePath(bool save, const char* title, const char* suggestedName, const c
       exts ? exts : "", pathOut, maxLen);
 }
 
+static ProgressHandler progressHandler = NULL;
+static void* progressContext = NULL;
+
+void setProgressHandler(ProgressHandler handler, void* context)
+{
+  progressHandler = handler;
+  progressContext = context;
+}
+
+void showProgress(const char* title, const char* message)
+{
+  if(progressHandler)
+    progressHandler(progressContext, title ? title : "", message ? message : "");
+}
+
+void endProgress()
+{
+  if(progressHandler)
+    progressHandler(progressContext, NULL, NULL);
+}
+
+static PageNumberHandler pageNumberHandler = NULL;
+static void* pageNumberContext = NULL;
+
+void setPageNumberHandler(PageNumberHandler handler, void* context)
+{
+  pageNumberHandler = handler;
+  pageNumberContext = context;
+}
+
+int askPageNumber(const char* title, const char* prompt, int pageCount)
+{
+  if(!pageNumberHandler)
+    return PAGE_NOT_SHOWN;
+  int pageNum = pageNumberHandler(pageNumberContext, title ? title : "", prompt ? prompt : "", pageCount);
+  return pageNum == PAGE_NOT_SHOWN ? pageNum : std::min(std::max(pageNum, 0), pageCount);
+}
+
 void dropFile(const char* path, float x, float y)
 {
   if(ScribbleApp::app && path && path[0])

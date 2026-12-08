@@ -14,7 +14,8 @@ Ctrl+wheel zoom all work, and the QML toolbar follows tool changes the core make
 
 ```
 cd syncscribble
-../tools/build-gate.sh make QT_HOST=1 DEBUG=1 USE_SYSTEM_SDL=1 PDF_IMPORT=0 -j8 corelib   # -> QtHostDebug/libsumicore.a
+make mupdf-submodules     # once: mupdf and the five of its submodules that are built
+../tools/build-gate.sh make QT_HOST=1 DEBUG=1 USE_SYSTEM_SDL=1 -j8 corelib   # -> QtHostDebug/libsumicore.a
 cmake -S ../sumi-qt -B ../sumi-qt/build && cmake --build ../sumi-qt/build
 AGENT_DISPLAY_APP=/path/to/wrapper.sh ../tools/agent-display.sh run -- --library=/some/scratch/lib
 ```
@@ -22,6 +23,11 @@ AGENT_DISPLAY_APP=/path/to/wrapper.sh ../tools/agent-display.sh run -- --library
 - `QT_HOST=1` builds every core object (ugui included) with `SUMI_QT_HOST=1` into
   `QtHost[Debug]/libsumicore.a`; `corelib` renames the Linux `main` (in `linuxtablet.c`) so Qt's wins.
   LTO and sanitizers are off for it.
+- **MuPDF is in by default** (`PDF_IMPORT=1`, as in the ugui build): its objects are part of `$(OBJ)`, so they go
+  into the same `libsumicore.a` - no second library. `PDF_IMPORT=0` still builds a core without it (Import PDF
+  dimmed, Insert PDF reports no PDF support), in the same build dir: `pdfimport.o`, the one object whose body
+  depends on the setting, is rebuilt through a `pdfimport-<0|1>.stamp`, and the archive is rewritten from
+  `$(OBJ)` each time, so switching does not recompile MuPDF. See "PDF import" below for the link options.
 - `AGENT_DISPLAY_APP` (new in `agent-display.sh`) runs any binary in the agent display; the wrapper
   should `exec` SumiQt so `stop` reaps it, and set `QT_FORCE_STDERR_LOGGING=1` - **Qt logs to journald
   otherwise**, and a QML load error then looks like a silent exit 1.
@@ -495,7 +501,7 @@ original (`__crop`/`__croporig`) and the single undo step are ImageCropDialog's.
   Copy (Paste enabled), Edit Image reopening the kept original with its crop, a rounded polygon applied
   (pixels kept in place), reopened with its polygon and radius, uncropped back to the whole capture, and
   undo of that. Screenshots of a convex and a concave rounded polygon.
-- Not verified: Share (no portal in the agent display), Keep white (no PDF background: `PDF_IMPORT=0`),
+- Not verified: Share (no portal in the agent display), Keep white (needs a PDF background; built since "PDF import"),
   a pen on the handles, the mouse wheel. The ugui build's dialog was only compile-checked after the split.
 
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
@@ -748,7 +754,7 @@ documents.
   - In the chevron's menu, **Import Document / PDF / Noteful** pick a file with QtQuick.Dialogs `FileDialog`, then run the
     core's own import: `openDocument` (which copies an outside file into the library),
     `importPdfToDocFile`, `importNoteful`. One resulting document opens; several just relist.
-    PDF is dimmed in a `PDF_IMPORT=0` build. The Noteful "folders as tags" and memory-limit choices are the
+    PDF is dimmed in a `PDF_IMPORT=0` build; Import PDF is verified end to end ("PDF import" below). The Noteful "folders as tags" and memory-limit choices are the
     config values; the ugui popup's toggles are not here yet. Without a desktop portal (the agent
     display) Qt falls back to its own unstyled dialog. Not tested end to end.
   - **Join Whiteboard** asks for the name and calls `openSharedDoc(name)`, which replaces the active
@@ -1120,6 +1126,43 @@ name filter per extension and `defaultSuffix` from the chosen filter, so a typed
 - Verified: Save As of an untitled document, Export PDF (4 pages, the links as `/Link` annotations), Export
   PNG (cancel), Insert Image, the link dialog's other document.
 
+## PDF import (`ProgressDialog.qml`, `PageNumberDialog.qml`; core: [pdf-import.md](pdf-import.md))
+
+Import PDF (home screen), Insert PDF (the Add Page menu: the PDF's pages after the current page) and Insert PDF
+in the "+" menu (one page as an image) run the core's own code, so the pages are exactly the ugui app's: the
+page image in the rule layer, `write-pdf-background` + `write-no-dup`, page size from the PDF, one undo step
+for an insert.
+
+- **Linking.** `sumi-qt/CMakeLists.txt` links with `--exclude-libs,libsumicore.a` and `--gc-sections`. MuPDF
+  brings static FreeType, libjpeg (9) and zlib, and Qt loads the shared ones; an executable exports every symbol
+  a shared library on the link line refers to, so without `--exclude-libs` the core's `FT_*`/`jpeg_*`/zlib
+  would interpose Qt's (libjpeg-turbo has another ABI). `nm -D --defined-only SumiQt` lists no `FT_`, `jpeg_`,
+  `fz_` or `inflate` symbol. `--gc-sections` drops the MuPDF nothing reaches (the core objects are compiled with
+  `-ffunction-sections -fdata-sections` when `PDF_IMPORT=1`).
+- **Size** (debug core, stripped SumiQt, both with the link options): 22.3 MB without, 24.8 MB with MuPDF,
+  **+2.5 MB** - about the ugui build's +2.2 MB, MuPDF being `-Os` in either.
+- **The busy box.** The core's `ProgressBox` (Import/Insert PDF, Noteful import) runs the whole import inside
+  one core call on the UI thread. Under `SUMI_QT_HOST` it calls `SumiHost::showProgress(title, message)` from
+  its first `update()` on, and `endProgress()` from `close()`, instead of making a ugui popup (which would be an
+  invisible modal over the headless window). `SumiCanvas::reportProgress` sets `progressShown/Title/Message`
+  for `ProgressDialog.qml` and lets a frame through when the box opens and then at most every 100 ms:
+  `processEvents(ExcludeUserInputEvents | WaitForMoreEvents)` until `frameSwapped` (the update request is
+  itself an event that may not be pending yet; capped at 250 ms). `coreAvailable()` is false while the box is
+  up, so pumping, commands and input stay out of the core; only rendering reaches it, as during a message box.
+  Input made meanwhile is delivered after the import, as SDL queued it in ugui. The dialog has no
+  transitions: an animation would be caught at a frame every 100 ms.
+- **The insert-page prompt.** Insert PDF (one page) and Insert Document (one page's ink) asked with a ugui
+  `TagNameDialog` "Insert page (1-N)", which the host skipped - so every multi-page file dead-ended. Both now go
+  through `askInsertPage()` (scribbleapp.cpp): the ugui dialog in the ugui build, `SumiHost::askPageNumber` in
+  the host, which waits in a nested loop like `askMessageBox` for `PageNumberDialog.qml` (a page stepper "of N"
+  as in the link dialog, Cancel / Insert). Where it cannot ask (`PAGE_NOT_SHOWN`), the first page is taken.
+- Verified in the agent display (3-page and 39-page A4 PDFs made with `gs`/`qpdf`): Import PDF from the home
+  screen (the box counting pages, the notebook opening with every page; the file's images in the rule group
+  with both classes), Insert PDF of 3 pages into a 3-page notebook (6 pages), Insert PDF one page with page 3
+  picked in the prompt (inserted, selected) and its undo, and a `PDF_IMPORT=0` build (Import PDF dimmed). Not
+  verified: Noteful's box, the prompt's Cancel, Insert Document's prompt (same function), the memory-limit
+  message.
+
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
@@ -1131,17 +1174,17 @@ name filter per extension and `defaultSuffix` from the chosen filter, so a typed
   window is gone by then, so there is no "Save changes?" prompt on quit yet.
 - The whole canvas is redrawn on every Qt frame (both panes while split); the ugui app only redraws dirty areas.
 - Every pane's `screenOrigin` is 0 (positions are pane-local); modifiers from `SDL_GetModState()` are 0.
-- No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
+- Icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
-  dialog, the message boxes, Page Setup (and layout editing), Change Margin, the theme picker, Create Link
-  and the file pickers.
+  dialog, the message boxes, Page Setup (and layout editing), Change Margin, the theme picker, Create Link,
+  the file pickers, the import busy box and the insert-page prompt.
   The canvas background and paper are still the core's.
 - New (Ctrl+N) skips the core's theme question for a new document, so it posts a "not in the Qt UI" notice
   while the untitled tab opens.
 
 ## Migration path, if Qt is chosen
 
-1. Put `SvgGui::headless` in the ugui fork; make `QT_HOST` a real build (release, LTO, MuPDF).
+1. Put `SvgGui::headless` in the ugui fork; make `QT_HOST` a real build (release, LTO; MuPDF is in).
 2. Grow `qthost_api.h` one feature at a time; replace each skipped dialog with QML as the log shows.
 3. Move core state the UI needs (pen list, page count, document list) behind the API, not into QML.
 4. Android/iOS: Qt for Android/iOS with the same RHI path, then the pen/touch mapping per platform.
