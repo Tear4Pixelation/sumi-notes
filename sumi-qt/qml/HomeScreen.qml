@@ -149,10 +149,6 @@ Rectangle {
         tags: home.tags
         onCreated: home.documentOpened()
     }
-    function toggleDocTag(doc, tagId) {
-        const ids = doc.tags.includes(tagId) ? doc.tags.filter(id => id !== tagId) : doc.tags.concat([tagId])
-        canvas.setDocumentTags(doc.path, ids)
-    }
     function renameDoc(doc) {
         textDialog.ask(qsTr("Rename Document"), doc.title, qsTr("Rename"), name => canvas.renameDocument(doc.path, name))
     }
@@ -501,7 +497,7 @@ Rectangle {
         groups: doc ? [[
             { text: qsTr("Open"), icon: "ic_menu_document", onTriggered: () => home.openDoc(docMenu.doc) },
             { text: qsTr("Rename"), icon: "ic_menu_editbox", onTriggered: () => home.renameDoc(docMenu.doc) },
-            { text: qsTr("Tags…"), icon: "ic_tag", enabled: home.tags.length > 0, onTriggered: () => {
+            { text: qsTr("Tags…"), icon: "ic_tag", onTriggered: () => {
                 docTagsMenu.doc = docMenu.doc
                 docTagsMenu.openAt(docMenu.anchorItem, docMenu.anchorPoint.x, docMenu.anchorPoint.y)
             } }
@@ -510,18 +506,15 @@ Rectangle {
         ]] : []
     }
 
-    // the document's tags as a checklist (the ugui library's tag popup), indented as the tree; each pick is
-    //  saved into the document at once, as there
-    MenuPopup {
+    // the document's tags in the tag menu (search, a short scrolling tree, create by typing); each tick is
+    //  saved into the document at once, as in the ugui library's tag popup, and the menu stays open
+    TagMenu {
         id: docTagsMenu
         canvas: home.canvas
-        minWidth: Tokens.dropdownMinWidth
         property var doc: null
-        groups: doc ? [home.tags.map(tag => ({
-            text: "\u2003".repeat(tag.depth) + tag.name,
-            checked: docTagsMenu.doc.tags.includes(tag.id),
-            onTriggered: () => home.toggleDocTag(docTagsMenu.doc, tag.id)
-        }))] : []
+        label: doc ? doc.title : ""
+        onAboutToShow: checkedIds = doc ? doc.tags.slice() : []
+        onToggled: if (doc) canvas.setDocumentTags(doc.path, checkedIds)
     }
 
     MenuPopup {

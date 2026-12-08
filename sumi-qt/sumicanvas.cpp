@@ -37,6 +37,8 @@ static QColor colorFromArgb(unsigned int argb)
 SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
 {
   setAcceptedMouseButtons(Qt::AllButtons);
+  // hover moves tags riding on the pointer (hoverMoveEvent); nothing else is sent
+  setAcceptHoverEvents(true);
   // the canvas is drawn by the core under the scene graph, not by a scene graph node
   setFlag(ItemHasContents, false);
   // SDL's queue carries the core's timers (long press, kinetic scroll, hold to snap) and wakeups from
@@ -535,6 +537,11 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
   else if(!m_penOnCanvas) {
     // hover, or a stroke that started on a control
     if(type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton && canvasIsTopmostAt(scenePos)) {
+      // a hovering pen carries tags being placed, as in the ugui app
+      if(SumiHost::pendingTagCount() > 0) {
+        SumiHost::pointer(SumiHost::POINTER_MOVE, SumiHost::SOURCE_PEN, float(pos.x()), float(pos.y()), 0, 0);
+        requestFrame();
+      }
       tablet->accept();
       return true;
     }
@@ -589,6 +596,20 @@ void SumiCanvas::mouseReleaseEvent(QMouseEvent* event)
   SumiHost::pointer(SumiHost::POINTER_RELEASE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1,
       buttonMask(event->button()));
   syncFromCore();
+  requestFrame();
+}
+
+// Buttonless motion goes to the core only while tags ride on the pointer (ScribbleArea::doMotionEvent moves
+//  them).  The ugui app sends all hover, but here every frame redraws the whole canvas, so other hover is
+//  left out until something needs it.
+void SumiCanvas::hoverMoveEvent(QHoverEvent* event)
+{
+  if(!m_ready || SumiHost::pendingTagCount() <= 0) {
+    event->ignore();
+    return;
+  }
+  const QPointF pos = event->position();
+  SumiHost::pointer(SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1, 0);
   requestFrame();
 }
 
@@ -1037,4 +1058,71 @@ bool SumiCanvas::createNotebook(const QString& name, const QStringList& tagIds, 
       tagIds.join(',').toUtf8().constData(), coverOn, coverSeed.rgba(), layout.toUtf8().constData()));
   emit libraryChanged();
   return created;
+}
+
+// --- the editor's tag button (PageTagMenu.qml; the ugui TagMenu's calls, qthost_api.h)
+
+int SumiCanvas::pendingTagCount() const
+{
+  return m_ready ? SumiHost::pendingTagCount() : 0;
+}
+
+static QStringList splitIds(const char* text, int length)
+{
+  return QString::fromUtf8(text, length).split(',', Qt::SkipEmptyParts);
+}
+
+QVariantList SumiCanvas::tagTree() const
+{
+  QVariantList tags;
+  if(!m_ready)
+    return tags;
+  QByteArray buffer(256 * 1024, '\0');
+  const int length = SumiHost::tagTree(buffer.data(), buffer.size());
+  const QStringList lines = QString::fromUtf8(buffer.constData(), length).split('\n', Qt::SkipEmptyParts);
+  for(const QString& line : lines) {
+    const int firstTab = line.indexOf('\t');
+    const int secondTab = line.indexOf('\t', firstTab + 1);
+    if(firstTab < 0 || secondTab < 0)
+      continue;
+    tags.append(QVariantMap{{"id", line.left(firstTab)},
+        {"depth", line.mid(firstTab + 1, secondTab - firstTab - 1).toInt()}, {"name", line.mid(secondTab + 1)}});
+  }
+  return tags;
+}
+
+QStringList SumiCanvas::notebookTags() const
+{
+  if(!m_ready)
+    return {};
+  QByteArray buffer(16 * 1024, '\0');
+  return splitIds(buffer.constData(), SumiHost::notebookTags(buffer.data(), buffer.size()));
+}
+
+bool SumiCanvas::setNotebookTags(const QStringList& tagIds)
+{
+  return m_ready && afterCore(SumiHost::setNotebookTags(tagIds.join(',').toUtf8().constData()));
+}
+
+QStringList SumiCanvas::pageTags(int pagenum) const
+{
+  if(!m_ready)
+    return {};
+  QByteArray buffer(16 * 1024, '\0');
+  return splitIds(buffer.constData(), SumiHost::pageTags(pagenum, buffer.data(), buffer.size()));
+}
+
+bool SumiCanvas::tagPage(int pagenum, const QStringList& removeIds, const QStringList& placeIds, bool todo)
+{
+  return m_ready && afterCore(SumiHost::tagPage(pagenum, removeIds.join(',').toUtf8().constData(),
+      placeIds.join(',').toUtf8().constData(), todo));
+}
+
+void SumiCanvas::cancelTagPlacement()
+{
+  if(!m_ready)
+    return;
+  SumiHost::cancelTagPlacement();
+  syncFromCore();
+  requestFrame();
 }

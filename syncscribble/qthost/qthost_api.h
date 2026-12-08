@@ -291,6 +291,25 @@ bool setLayerLocked(int id, bool locked);
 bool setLayerHidden(int id, bool hidden);
 bool moveLayer(int fromIdx, int toIdx);
 
+// --- tags of the open notebook and its pages: the editor's tag button (docs/agent/page-tags.md, the ugui
+//  TagMenu in tagmenu.cpp, whose calls these are)
+// the library's tag tree, depth first in sibling order, one tag per line as "id\tdepth\tname", read fresh
+//  from .write-tags (the browser may have changed it since the last look), as TagMenu reads it at each open
+int tagTree(char* out, int maxLen);
+// the active document's own tags (comma-separated ids) and setting them: Whole Notebook, applied at each
+//  tick (ScribbleDoc::setDocTags; not undoable, like the layer choice)
+int notebookTags(char* out, int maxLen);
+bool setNotebookTags(const char* tagIds);
+// the tag ids a page carries (0-based page of the active document), comma-separated
+int pageTags(int pagenum, char* out, int maxLen);
+// This Page's Done (TagMenu::State::done): removeIds come off the page as one undo step
+//  (ScribbleDoc::removePageTags), placeIds ride on the pointer until a press places them
+//  (ScribbleArea::startTagPlacement), with a to-do box when todo
+bool tagPage(int pagenum, const char* removeIds, const char* placeIds, bool todo);
+// tags riding on the pointer, 0 for none (the "Place your tag" hint shows while there are some)
+int pendingTagCount();
+void cancelTagPlacement();
+
 void shutdown();
 
 }  // namespace SumiHost

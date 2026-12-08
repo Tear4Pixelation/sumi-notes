@@ -305,7 +305,7 @@ documents.
   document glyph. Then the title and "date · tags". **ulib `Image` decodes lazily**: `extractThumbnail()`
   gives an image whose `data` is null until `bytes()`. Reading `data` directly gave every card an empty
   preview.
-- **Menus.** A card: Open, Rename, Tags… (a checklist indented as the tree; each tick is saved at once),
+- **Menus.** A card: Open, Rename, Tags… (the tag menu, "Tag menu" below; each tick is saved at once),
   Delete (asks first, `ConfirmDialog`). A tag: New Subtag, Rename, Pin/Unpin, Active by Default (pinned
   tags only; unpinning clears it). "+" on the Tags header adds a root tag.
 - **Adding: an M3 Expressive split button as the FAB** (`SplitFab.qml`, user decision), standing in for
@@ -397,13 +397,74 @@ ugui dialog has no page size, so neither has this one.
 - Cover: a picker built like a menu (`PickerPopup`, one `MenuSurface`) with the 12 preset swatches drawn
   as covers, the picked one ringed, and "Custom Color…" (QtQuick.Dialogs `ColorDialog`, made opaque).
   With the cover off the tile shows "No cover" and is disabled, keeping the color. Pages: the same
-  `PaperChooser`, grid only, `app` colors, the current layout selected. Tags: a checklist `MenuPopup` of
-  the library's tag tree plus "New Tag…" (`TextDialog`; the new tag is ticked). Popups opened from the
+  `PaperChooser`, grid only, `app` colors, the current layout selected. Tags: the tag menu
+  ("Tag menu" below; a typed name that no tag has is created and ticked). Popups opened from the
   dialog stack above it, and the text dialog above both.
 - `DocumentCard` **never showed covers**: `library()` hands QML a `QColor`, and the card ran it through an
   ARGB-number decoder (`>>> 0`), which made it transparent. It uses the color directly now. Seen with the
   first notebook this dialog made.
 - `DialogButton.qml` is the text button `TextDialog` and `ConfirmDialog` each had inline.
+
+## Tag menu (`TagMenu.qml`, `MenuSearchField.qml`, `MenuCheckRow.qml`)
+
+User: the tag list was "a very long list instead of a shorter one with scroll and search". The model is
+**Hiki's search menu, the first menu of `/embed`** (`LinkPropertyPicker` in Hiki's
+`editor/InlineFormulaPopovers.kt`), not Hiki's `TagPicker` (user correction): a normal menu on
+`MenuSurface`, at the menu's max width (280), one group holding the group label (32 high, labelLarge in
+`menuIcon`), the search field (Hiki's `LinkSearchField`: an M3 outlined field, 56 high, corners 12, outline
+`menuIcon` at 50 %, `menuText` 2 wide while focused, search icon, placeholder at 70 %) and a list capped at
+`tagMenuVisibleRows` (5) rows that scrolls, with Hiki's overlay scrollbar (4 wide, 6 hovered,
+`onSurface` 24/40/64 %, only while the list overflows).
+- **Rows** are Hiki's checkbox items (`checkboxItem`): an M3 checkbox (18, corner 2, outline 2 in
+  `menuIcon`; checked a `primary` box with an `onPrimary` check) in the icon slot, no selected fill, and
+  the menu stays open on a tick. With no query the rows are the tag tree, 16 per level; a query filters to
+  names containing it (exact, then starts-with, then the rest) and puts **Create tag "…"** first while no tag
+  has that name (Hiki's order). An empty library says "No tags yet. Type a name to create one."
+- **Keys**: Up/Down move a highlight (the hover state layer) and scroll it into view, Enter takes the
+  highlighted row, which is the create row while one shows (the ugui popup's Enter creates or picks the
+  exact name too). So typing "bio" and Enter creates "bio" rather than ticking "biology": click the match
+  or type it whole. Escape closes.
+- Creating is `canvas.addTag(name, "")` (top level, `libraryChanged`, so the home screen relists), then
+  ticked. The tree is read fresh at every open (`SumiCanvas.tagTree()` / `SumiHost::tagTree`, the `.write-tags`
+  at `tagBrowserRoot()`, as `TagMenu::State::showChoice` does).
+- One component, three uses: Create Notebook's "Add tags" (label "Notebook tags"), a card's Tags… (label
+  the document's title; each tick is `setDocumentTags`, so it is written at once as before - the old
+  `MenuPopup` checklist closed after every tick), and the editor's tag button (below). `checkedIds` is the
+  ticked set, which the menu changes itself and reports with `toggled`.
+- `choices` puts a first step in the same group (label `choiceLabel`), the way Hiki's picker steps; a second
+  group under it holds `todoOffered` (a checkbox row) and `doneText` (an item).
+- Traps: a template `T.Popup` has **no implicit size** (a style sets it), so it is set from the content;
+  and the position is clamped with `implicitHeight`, since a Popup squeezed by its `margins` reports the
+  squeezed `height` and so never moved up off the window's bottom. A template `ScrollBar` shows whatever its
+  `policy`; `visible` hides it.
+- Not verified: the mouse wheel over the list (the agent display's wheel reached nothing in that popup, on
+  the rail either); drag and keyboard scrolling were.
+
+## Page tags: the editor's `#` button (`PageTagMenu.qml`)
+
+The ugui `TagMenu` (tagmenu.cpp, [page-tags.md](page-tags.md)) as a `TagMenu`: "Add tags to" This Page /
+Whole Notebook, then the tags. It opens under the right toolbar (`toolbarMenuGap`), like Add Page.
+- **Same core calls** through `SumiHost` (`tagTree`, `notebookTags`/`setNotebookTags`, `pageTags`,
+  `tagPage`, `pendingTagCount`, `cancelTagPlacement`). Whole Notebook ticks call `ScribbleDoc::setDocTags`
+  at once (not undoable). This Page waits for Done: `tagPage` is `removePageTags` (one undo step) and
+  `startTagPlacement` (tags on the pointer, with to-do boxes when "Add it as a to-do" is on; it starts off
+  at every open). Closing without Done drops the edit; pressing `#` again drops tags still on the pointer.
+- **A removal alone needs a refresh**: `startTagPlacement` refreshes only when it has tags, and the host has
+  no ugui event loop to refresh after the popup, so `tagPage` calls `uiChanged` + `doRefresh` itself (Undo
+  stayed disabled otherwise).
+- **Placing on the pointer maps to Qt**: the canvas accepts hover and sends buttonless moves to the core
+  (`hoverMoveEvent`, and pen hover in the tablet filter) **only while tags are pending**, since every frame
+  redraws the whole canvas; the press and release are the canvas' ordinary ones, which `doPressEvent`
+  intercepts as in ugui. The hint "Place your tag: tap where it goes, or drag it there" is a `ToolbarSegment`
+  under the floating toolbar (and its quick settings) with an X; Escape is a window `Shortcut` while tags are
+  pending and the menu is closed (`ScribbleApp::keyPressEvent` never sees keys here). `pendingTagCount` is
+  in `uiStateHash`.
+- **To-do**: ticking the box on the canvas is the core's own tap handling, unchanged.
+- Verified in the agent display (scratch library of 30 tags): add a tag to a page by hover then click, a
+  to-do tag, tick it (the file has `__todo="1"` and `pagetags` drops it), undo of the tick and of the
+  placement, removing a tag through the menu (one undo step, then undone), Whole Notebook ticks written to the
+  document's `tags`, Escape and the hint. Not verified: a pen (the selected-after-placing rule needs real
+  hover hardware), a drag placement.
 
 ## Split FAB (`SplitFab.qml`)
 
@@ -498,7 +559,7 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
-- Not in the Qt UI yet (snackbar instead): the editor's tag button, every dialog except Settings and
+- Not in the Qt UI yet (snackbar instead): every dialog except Settings and
   Create Notebook, editing a page layout, split view. The canvas background and paper are still the core's.
 
 ## Migration path, if Qt is chosen
