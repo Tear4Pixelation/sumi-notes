@@ -197,6 +197,8 @@ public:
   Q_INVOKABLE QVariantList shortcuts() const;
   Q_INVOKABLE void switchToTab(int idx);
   Q_INVOKABLE void closeTab(int idx);
+  Q_INVOKABLE bool moveTab(int from, int to);  // reorders the tabs (saved as openTabs)
+  Q_INVOKABLE bool renameTab(int idx, const QString& name);  // saves the document under the new name
   Q_INVOKABLE void closeSelectionPopup();
   Q_INVOKABLE void setSelectionColor(const QColor& color);
   Q_INVOKABLE void setSelectionDashStyle(int style);

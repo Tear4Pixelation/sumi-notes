@@ -123,6 +123,8 @@ int activeTab();  // -1 for an untitled document
 int tabTitle(int idx, char* out, int maxLen);
 bool switchToTab(int idx);
 bool closeTab(int idx);
+bool moveTab(int from, int to);   // reorders the tabs; the order is saved (openTabs)
+bool renameTab(int idx, const char* name);  // the tab's file is saved under the new name (ScribbleApp::renameTabToName)
 
 // --- split view (docs/agent/qt-spike.md "Split view"): scribbleAreas[0] and [1], MainWindow::toggleSplitView.
 //  Opened and toggled by the core's actions (actionSplitView, actionSplitH12/H21/V12/V21) through

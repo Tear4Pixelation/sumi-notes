@@ -616,6 +616,25 @@ void SumiCanvas::closeTab(int idx)
   requestFrame();
 }
 
+bool SumiCanvas::moveTab(int from, int to)
+{
+  if(!coreAvailable())
+    return false;
+  const bool moved = SumiHost::moveTab(from, to);
+  syncFromCore();
+  requestFrame();
+  return moved;
+}
+
+bool SumiCanvas::renameTab(int idx, const QString& name)
+{
+  if(!coreAvailable())
+    return false;
+  const bool renamed = afterCore(SumiHost::renameTab(idx, name.toUtf8().constData()));
+  emit libraryChanged();
+  return renamed;
+}
+
 void SumiCanvas::refreshSelection()
 {
   SumiHost::SelectionState state = {};
