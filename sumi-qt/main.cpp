@@ -15,6 +15,7 @@
 #include "cropprovider.h"
 #include "pageprovider.h"
 #include "sumicanvas.h"
+#include "touchtest.h"
 
 #ifdef Q_OS_UNIX
 // SIGTERM and SIGINT quit like closing the window, so the core saves (SumiCanvas::shutdownCore).  A signal
@@ -84,5 +85,8 @@ int main(int argc, char* argv[])
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
       [](){ QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Sumi", "Main");
+#if SUMI_TOUCHTEST
+  TouchTest::startFromEnvironment(&app);
+#endif
   return app.exec();
 }

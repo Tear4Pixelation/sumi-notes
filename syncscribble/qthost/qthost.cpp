@@ -100,8 +100,8 @@ void render(const int* rects, int paneCount, int fbHeight)
 
 void pointer(int pane, int eventType, int source, float x, float y, float pressure, unsigned int buttons)
 {
-  int sdlType = eventType == POINTER_PRESS ? SDL_FINGERDOWN
-      : eventType == POINTER_RELEASE ? SDL_FINGERUP : SDL_FINGERMOTION;
+  int sdlType = eventType == POINTER_PRESS ? SDL_FINGERDOWN : eventType == POINTER_RELEASE ? SDL_FINGERUP
+      : eventType == POINTER_CANCEL ? SVGGUI_FINGERCANCEL : SDL_FINGERMOTION;
   long long touchId = source == SOURCE_PEN ? PenPointerPen
       : source == SOURCE_ERASER ? PenPointerEraser : SDL_TOUCH_MOUSEID;
   Application::hostPointer(pane, sdlType, touchId, buttons, x, y, pressure);
@@ -110,6 +110,18 @@ void pointer(int pane, int eventType, int source, float x, float y, float pressu
 void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y)
 {
   Application::hostWheel(pane, dx, dy, ctrl, shift, x, y);
+}
+
+void touch(int pane, int eventType, long long fingerId, float x, float y, float pressure, float diameter)
+{
+  int sdlType = eventType == POINTER_PRESS ? SDL_FINGERDOWN : eventType == POINTER_RELEASE ? SDL_FINGERUP
+      : eventType == POINTER_CANCEL ? SVGGUI_FINGERCANCEL : SDL_FINGERMOTION;
+  Application::hostTouch(pane, sdlType, fingerId, x, y, pressure, diameter);
+}
+
+int touchCount()
+{
+  return Application::gui ? int(Application::gui->touchPoints.size()) : 0;
 }
 
 void undo()

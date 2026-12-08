@@ -12,6 +12,8 @@ class QEventLoop;
 #include <QPointer>
 #include <QList>
 class SumiPane;
+class QTabletEvent;
+class QTouchEvent;
 class QMouseEvent;
 class QWheelEvent;
 
@@ -20,6 +22,7 @@ class QWheelEvent;
 // Input: mouse and wheel arrive as item events; pen input is taken from the window before Qt Quick
 //  delivers it (eventFilter), because an item only ever sees a tablet event as a synthesized mouse event,
 //  which has no pressure.  A pen over a QML control is left to Qt, so the toolbar works with the pen.
+//  Touch screen fingers are taken from the window too (touchInput): one gesture, one pane, all its fingers.
 // Commands are the core's own: every ugui Action by name (trigger, isChecked ...), see qthost_api.h.
 //  QML reads them in bindings that also read `revision`, which changes whenever the core's UI state may
 //  have (SumiHost::uiStateHash), so a binding is re-evaluated exactly then.
@@ -353,6 +356,10 @@ private:
   // false while the core waits for a message box's answer: nothing but rendering may call into it then
   bool coreAvailable() const { return m_ready && !m_messageBoxLoop; }
   SumiPane* paneAt(const QPointF& scenePos) const;  // the pane topmost under the point, if any
+  bool tabletInput(QTabletEvent* tablet);
+  bool penInput(int pointerEvent, const QPointF& scenePos, float pressure, bool eraser, bool barrel, bool hovering);
+  bool touchInput(QTouchEvent* touch);
+  void cancelTouch();
   SumiPane* paneItem(int pane) const;
   QPointF activePaneOffset() const;  // the active pane's top left in this item
   void requestFrame();
@@ -365,6 +372,12 @@ private:
   bool m_ready = false;
   bool m_initFailed = false;
   QPointer<SumiPane> m_penPane;  // a pen press went to this pane: its moves and release follow it there
+  // the touch gesture: its pane (every finger goes there) and the fingers the core holds - or the whole
+  //  gesture is Qt's, its first finger having landed on a QML control
+  QPointer<SumiPane> m_touchPane;
+  int m_touchPaneIndex = -1;
+  QList<int> m_touchFingers;
+  bool m_touchToQt = false;
   QList<QPointer<SumiPane>> m_panes;
   bool m_panesMoved = false;  // a pane moved or resized: positions read from the core are read again
   int m_revision = 0;

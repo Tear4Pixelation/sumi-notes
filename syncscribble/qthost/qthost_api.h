@@ -9,7 +9,9 @@
 namespace SumiHost {
 
 enum PointerSource { SOURCE_MOUSE = 0, SOURCE_PEN = 1, SOURCE_ERASER = 2 };
-enum PointerEvent { POINTER_PRESS = 0, POINTER_MOVE = 1, POINTER_RELEASE = 2 };
+// POINTER_CANCEL: the platform took the pointer away mid-gesture (QEvent::TouchCancel); the core reverts
+//  what the gesture did, as for SDL's cancel (SVGGUI_FINGERCANCEL)
+enum PointerEvent { POINTER_PRESS = 0, POINTER_MOVE = 1, POINTER_RELEASE = 2, POINTER_CANCEL = 3 };
 // mouse buttons, as SDL's masks (ScribbleInput reads the right button as the pen button)
 enum PointerButton { BUTTON_LEFT = 1, BUTTON_MIDDLE = 2, BUTTON_RIGHT = 4 };
 enum Tool { TOOL_PEN = 0, TOOL_HIGHLIGHTER, TOOL_ERASER, TOOL_SELECT, TOOL_PAN, TOOL_OTHER };
@@ -33,6 +35,17 @@ void render(const int* rects, int paneCount, int fbHeight);
 void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons);
 // dx, dy in wheel notches (120 angle units = 1); the pane under the pointer, active or not
 void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);
+// One finger of a touch screen (not a pen: that is pointer() with SOURCE_PEN), x, y as for pointer().  Every
+//  finger down goes through here, each with its own fingerId, until it lifts or is cancelled; the core keeps the
+//  set and sends it on as SvgGui::sdlTouchEvent does for the ugui app - one finger as a plain finger event, two
+//  or more (or any finger while the pen is down, or a cancel) as one MULTITOUCH event carrying all of them - so
+//  pan / draw (singleTouchMode), pinch (multiTouchMode), the two and three finger taps, palm rejection
+//  (diameter vs palmThreshold) and the touch-accept gate are ScribbleInput's.  The whole gesture must go to one
+//  pane: the one its first finger landed on (or the pen's, while the pen is down).  pressure 0..1, 1 when the
+//  screen has none; diameter is the contact's larger axis in logical px, 0 when unknown.
+void touch(int pane, int event, long long fingerId, float x, float y, float pressure, float diameter);
+// fingers currently down (the core's set; 0 once a gesture has ended)
+int touchCount();
 
 void undo();
 void redo();

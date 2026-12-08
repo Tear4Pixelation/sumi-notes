@@ -47,7 +47,17 @@ qt_add_executable(SumiQt
   cropprovider.h cropprovider.cpp
   pageprovider.h pageprovider.cpp
   materialcolors.h materialcolors.cpp
+  touchtest.h touchtest.cpp
 )
+# synthetic touch input for the agent display (touchtest.h), left out of a Release build
+#  (GuiPrivate: QWindowSystemInterface::registerInputDevice for its stylus device; skipped without it)
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+  find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+  if(TARGET Qt6::GuiPrivate)
+    target_compile_definitions(SumiQt PRIVATE SUMI_TOUCHTEST=1)
+    target_link_libraries(SumiQt PRIVATE Qt6::GuiPrivate)
+  endif()
+endif()
 
 set_source_files_properties(qml/Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 

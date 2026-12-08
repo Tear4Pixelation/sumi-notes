@@ -1052,6 +1052,32 @@ void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned
   ScribbleView* view = area;
   if(!area || !gui)
     return;
+  // SvgGui tracks whether the pen is down (sdlTouchEvent): every finger is sent as MULTITOUCH meanwhile, so a
+  //  palm landing during a stroke never starts a one finger pan or stroke of its own (hostTouch)
+  const bool isPen = touchId == PenPointerPen || touchId == PenPointerEraser;
+  if(isPen && sdlType == SVGGUI_FINGERCANCEL) {
+    // as SvgGui sends it: a cancel always goes out as MULTITOUCH, its points the fingers - ScribbleInput
+    //  recognises the pen's cancel there and drops the stroke (docs/agent/touch-input.md)
+    SDL_Event cancelEvent = {};
+    cancelEvent.type = SVGGUI_FINGERCANCEL;
+    cancelEvent.tfinger.timestamp = SDL_GetTicks();
+    cancelEvent.tfinger.touchId = touchId;
+    cancelEvent.tfinger.fingerId = buttons;
+    SDL_Event multiEvent = {};
+    multiEvent.type = SvgGui::MULTITOUCH;
+    multiEvent.user.timestamp = cancelEvent.tfinger.timestamp;
+    multiEvent.user.data1 = &cancelEvent;
+    multiEvent.user.data2 = &gui->touchPoints;
+    view->scribbleInput->sdlEvent(gui, &multiEvent);
+    gui->penDown = false;
+    gui->multiTouchActive = !gui->touchPoints.empty();
+    view->doRefresh();
+    return;
+  }
+  if(isPen && sdlType == SDL_FINGERDOWN)
+    gui->penDown = true;
+  else if(isPen && sdlType == SDL_FINGERUP)
+    gui->penDown = false;
   // a press anywhere on the canvas closes the selection popup, as an outside press closes ugui's
   if(sdlType == SDL_FINGERDOWN) {
     ScribbleApp::app->hostSelPopupOpen = false;
@@ -1071,6 +1097,87 @@ void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned
   bool handled = view->scribbleInput->sdlEvent(gui, &event);
   // a press or release can change what the UI shows (undo, the selection) whether or not the input layer
   //  reports it handled; the doc's refresh is what flushes that to MainWindow::refreshUI
+  if(handled || sdlType != SDL_FINGERMOTION)
+    view->doRefresh();
+}
+
+// A touch screen finger: SvgGui::sdlTouchEvent's bookkeeping, done here because the host never hands SvgGui
+//  an event (its hit testing needs the ugui window laid out).  Its own state is used - touchPoints,
+//  multiTouchActive, penDown - so ScribbleInput's pen cancel workaround and anything else reading it see what
+//  they would in the ugui app.  Left out of sdlTouchEvent: the long press timer (ScribbleView's
+//  doLongPressAction does nothing) and pressedWidget, whose job (keeping a gesture on one widget) the Qt side
+//  does by sending the whole gesture to one pane.
+static constexpr SDL_TouchID HOST_TOUCH_ID = 1;  // any id but SDL_TOUCH_MOUSEID and the PenPointer ones
+
+void Application::hostTouch(int pane, int sdlType, long long fingerId, float x, float y, float pressure, float diameter)
+{
+  ScribbleArea* area = hostPaneArea(pane);
+  ScribbleView* view = area;
+  if(!area || !gui)
+    return;
+  std::vector<SDL_Finger>& touchPoints = gui->touchPoints;
+  if(sdlType == SDL_FINGERDOWN) {
+    ScribbleApp::app->hostSelPopupOpen = false;
+    // the first finger makes its pane the active one, as a mouse press does (hostPointer)
+    if(touchPoints.empty() && area != ScribbleApp::app->activeArea())
+      ScribbleApp::app->setActiveArea(area);
+  }
+  SDL_Event event = {};
+  event.type = sdlType;
+  event.tfinger.timestamp = SDL_GetTicks();
+  event.tfinger.touchId = HOST_TOUCH_ID;
+  event.tfinger.fingerId = fingerId;
+  event.tfinger.x = x*gui->inputScale;
+  event.tfinger.y = y*gui->inputScale;
+  // contact size: ScribbleInput takes the larger of dx, dy as the touch width it compares with palmThreshold
+  event.tfinger.dx = diameter*gui->inputScale;
+  event.tfinger.dy = diameter*gui->inputScale;
+  event.tfinger.pressure = pressure;
+  const float posX = event.tfinger.x, posY = event.tfinger.y;  // every pane's origin is 0 (hostRender)
+
+  auto touchPoint = std::find_if(touchPoints.begin(), touchPoints.end(),
+      [fingerId](const SDL_Finger& finger) { return finger.id == fingerId; });
+  if(sdlType == SDL_FINGERDOWN) {
+    if(touchPoint != touchPoints.end())
+      touchPoints.erase(touchPoint);
+    touchPoints.push_back({ SDL_FingerID(fingerId), posX, posY, pressure });
+    touchPoint = touchPoints.end();
+  }
+  else if(sdlType == SDL_FINGERMOTION) {
+    if(touchPoint == touchPoints.end())
+      return;  // motion for a finger that is not down
+    *touchPoint = { SDL_FingerID(fingerId), posX, posY, pressure };
+  }
+  else if(sdlType == SDL_FINGERUP || sdlType == SVGGUI_FINGERCANCEL) {
+    if(touchPoint == touchPoints.end())
+      return;  // a finger we never saw go down (or already cancelled)
+    if(!gui->multiTouchActive && sdlType == SDL_FINGERUP) {
+      touchPoints.erase(touchPoint);  // a multitouch event still needs it: erased after sending
+      touchPoint = touchPoints.end();
+    }
+  }
+  // every finger goes out as MULTITOUCH while the pen is down, once a second finger has landed and until the
+  //  last one lifts, and for any cancel
+  const bool wasMultiTouch = gui->multiTouchActive || gui->penDown;
+  gui->multiTouchActive = wasMultiTouch || touchPoints.size() > 1 || sdlType == SVGGUI_FINGERCANCEL;
+  bool handled;
+  if(gui->multiTouchActive) {
+    SDL_Event multiEvent = {};
+    multiEvent.type = SvgGui::MULTITOUCH;
+    multiEvent.user.timestamp = event.tfinger.timestamp;
+    multiEvent.user.data1 = &event;
+    multiEvent.user.data2 = &touchPoints;
+    handled = view->scribbleInput->sdlEvent(gui, &multiEvent);
+    if((sdlType == SDL_FINGERUP || sdlType == SVGGUI_FINGERCANCEL) && touchPoint != touchPoints.end())
+      touchPoints.erase(touchPoint);
+    if(touchPoints.empty())
+      gui->multiTouchActive = false;
+  }
+  else {
+    // one finger is the primary pointer, like the left mouse button
+    event.tfinger.fingerId = SDL_BUTTON_LMASK;
+    handled = view->scribbleInput->sdlEvent(gui, &event);
+  }
   if(handled || sdlType != SDL_FINGERMOTION)
     view->doRefresh();
 }
