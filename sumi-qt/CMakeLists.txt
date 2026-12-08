@@ -44,6 +44,7 @@ qt_add_executable(SumiQt
   thumbnailprovider.h thumbnailprovider.cpp
   paperprovider.h paperprovider.cpp
   cropprovider.h cropprovider.cpp
+  pageprovider.h pageprovider.cpp
   materialcolors.h materialcolors.cpp
 )
 
@@ -98,6 +99,10 @@ qt_add_qml_module(SumiQt
     qml/PageTagMenu.qml
     qml/CropDialog.qml
     qml/ToolbarSlider.qml
+    qml/PagesView.qml
+    qml/PageThumbnail.qml
+    qml/PageSelectBar.qml
+    qml/PagesController.qml
     qml/Symbols.js
 )
 

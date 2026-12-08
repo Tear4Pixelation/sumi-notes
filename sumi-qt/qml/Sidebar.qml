@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Effects
 import Sumi
 
-// The sidebar (docs/agent/sidebar.md; Hiki's sidebar, hiki/docs/ui-sidebar.md): the document's outline or
-//  its layers.  Pinned, it is a column on the window surface beside the canvas pane (Main.qml); floating,
+// The sidebar (docs/agent/sidebar.md; Hiki's sidebar, hiki/docs/ui-sidebar.md): the document's outline, its
+//  layers or its pages (PagesView: thumbnails, select mode, drag to move, exports).  Pinned, it is a column on the window surface beside the canvas pane (Main.qml); floating,
 //  an elevated panel over the canvas.  The top row picks the view (a connected button group, the whole
 //  width: Pages joins it later); a section header names the view with its "+"; the rows are Hiki's tree
 //  rows (SidebarRow); the bottom row has pin and side at one end and close (an x) at the other (user
@@ -16,9 +16,11 @@ Item {
 
     required property SumiCanvas canvas
     required property TextDialog textDialog
+    // the Pages view's select mode and actions, shared by the pinned and the floating sidebar
+    required property PagesController pagesController
     property bool pinned: true
     property bool onLeft: true
-    property string view: "outline"   // "outline" | "layers"
+    property string view: "outline"   // "outline" | "layers" | "pages"
     signal viewPicked(string view)
     signal pinToggled()
     signal sideToggled()
@@ -65,7 +67,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Tokens.segmentGap
-                readonly property real segmentWidth: (width - spacing) / 2
+                readonly property real segmentWidth: (width - 2 * spacing) / 3
                 ViewSegment {
                     width: views.segmentWidth
                     text: qsTr("Outline")
@@ -80,7 +82,16 @@ Item {
                     icon: "ic_menu_pagesel"
                     active: sidebar.view === "layers"
                     joinLeft: true
+                    joinRight: true
                     onClicked: sidebar.viewPicked("layers")
+                }
+                ViewSegment {
+                    width: views.segmentWidth
+                    text: qsTr("Pages")
+                    icon: "ic_menu_pages"
+                    active: sidebar.view === "pages"
+                    joinLeft: true
+                    onClicked: sidebar.viewPicked("pages")
                 }
             }
         }
@@ -124,7 +135,8 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: Tokens.sectionHeaderPaddingStart
                 anchors.verticalCenter: addButton.verticalCenter
-                text: sidebar.view === "outline" ? qsTr("Outline") : qsTr("Layers")
+                text: sidebar.view === "outline" ? qsTr("Outline") : sidebar.view === "layers" ? qsTr("Layers")
+                    : qsTr("Pages")
                 color: Tokens.sectionHeaderText
                 font.family: Tokens.fontFamily
                 font.pixelSize: Tokens.labelLargeSize
@@ -137,23 +149,41 @@ Item {
                 y: Tokens.sectionHeaderPaddingTop
                 width: Tokens.sectionHeaderButtonSize
                 height: width
+                // Pages: Select in Add's place (a page is added from the canvas), filled while select mode is on
+                readonly property bool selecting: sidebar.view === "pages" && sidebar.pagesController.active
+                readonly property color contentColor: selecting ? Tokens.iconOnSelected : Tokens.sectionHeaderText
                 Rectangle {
                     anchors.fill: parent
                     radius: width / 2
-                    color: Tokens.sectionHeaderText
+                    color: Tokens.selectedContainer
+                    visible: addButton.selecting
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: addButton.contentColor
                     opacity: addMouse.pressed ? Tokens.pressedStateOpacity : addMouse.containsMouse ? Tokens.hoverStateOpacity : 0
                 }
                 Icon {
                     anchors.centerIn: parent
-                    name: "ic_menu_plus"
+                    name: sidebar.view === "pages" ? "ic_menu_multiselect" : "ic_menu_plus"
                     size: Tokens.sectionHeaderIconSize
-                    color: Tokens.sectionHeaderText
+                    color: addButton.contentColor
                 }
                 MouseArea {
                     id: addMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: sidebar.view === "outline" ? sidebar.addOutlineEntry() : sidebar.canvas.addLayer()
+                    onClicked: {
+                        if (sidebar.view === "outline")
+                            sidebar.addOutlineEntry()
+                        else if (sidebar.view === "layers")
+                            sidebar.canvas.addLayer()
+                        else if (sidebar.pagesController.active)
+                            sidebar.pagesController.exit()
+                        else
+                            sidebar.pagesController.enter()
+                    }
                 }
             }
         }
@@ -161,6 +191,7 @@ Item {
         // --- the list ---
         ListView {
             id: list
+            visible: sidebar.view !== "pages"
             anchors.top: header.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -168,8 +199,21 @@ Item {
             anchors.bottomMargin: Tokens.sidebarPaddingH
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: sidebar.view === "outline" ? sidebar.canvas.outline : sidebar.canvas.layers
+            model: sidebar.view === "outline" ? sidebar.canvas.outline : sidebar.view === "layers" ? sidebar.canvas.layers : []
             delegate: sidebar.view === "outline" ? outlineRow : layerRow
+        }
+
+        PagesView {
+            visible: sidebar.view === "pages"
+            anchors.top: header.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: bottomRow.top
+            anchors.bottomMargin: Tokens.sidebarPaddingH
+            canvas: sidebar.canvas
+            controller: sidebar.pagesController
+            active: sidebar.visible && sidebar.view === "pages"
+            onNavigated: sidebar.navigated()
         }
 
         Text {

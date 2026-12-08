@@ -11,6 +11,8 @@
 #include <cmath>
 #include <vector>
 #include "qthost_api.h"
+#include "pageprovider.h"
+#include <vector>
 
 static int commandLineArgc = 0;
 static char** commandLineArgv = nullptr;
@@ -747,10 +749,20 @@ void SumiCanvas::rebuildLists()
   }
   const QVariantList layers = layerList();
   const int currentLayer = SumiHost::currentLayerId();
-  if(outline != m_outline || layers != m_layers || currentLayer != m_currentLayer) {
+  QVariantList pages;
+  SumiHost::PageInfo info;
+  for(int i = 0; SumiHost::pageInfo(i, &info); ++i) {
+    pages.append(QVariantMap{
+      {"uid", int(info.uid)},
+      {"revision", int(info.revision)},
+      {"aspect", info.width > 0 ? qreal(info.height / info.width) : qreal(1)},
+      {"paper", colorFromArgb(info.paperColor)}});
+  }
+  if(outline != m_outline || layers != m_layers || currentLayer != m_currentLayer || pages != m_pages) {
     m_outline = outline;
     m_layers = layers;
     m_currentLayer = currentLayer;
+    m_pages = pages;
     emit listsChanged();
   }
 }
@@ -793,6 +805,57 @@ bool SumiCanvas::renameLayer(int id, const QString& name)
 bool SumiCanvas::setLayerLocked(int id, bool locked) { return m_ready && afterCore(SumiHost::setLayerLocked(id, locked)); }
 bool SumiCanvas::setLayerHidden(int id, bool hidden) { return m_ready && afterCore(SumiHost::setLayerHidden(id, hidden)); }
 bool SumiCanvas::moveLayer(int fromIdx, int toIdx) { return m_ready && afterCore(SumiHost::moveLayer(fromIdx, toIdx)); }
+
+// --- the Pages view ---
+
+static std::vector<int> pageNumbers(const QVariantList& pages)
+{
+  std::vector<int> numbers;
+  numbers.reserve(pages.size());
+  for(const QVariant& page : pages)
+    numbers.push_back(page.toInt());
+  return numbers;
+}
+
+int SumiCanvas::movePages(const QVariantList& pages, int after)
+{
+  const std::vector<int> numbers = pageNumbers(pages);
+  int dest = -1;
+  if(!m_ready || numbers.empty() || !SumiHost::movePages(numbers.data(), int(numbers.size()), after, &dest))
+    return -1;
+  return afterCore(dest);
+}
+
+bool SumiCanvas::deletePages(const QVariantList& pages)
+{
+  const std::vector<int> numbers = pageNumbers(pages);
+  return m_ready && !numbers.empty() && afterCore(SumiHost::deletePages(numbers.data(), int(numbers.size())));
+}
+
+bool SumiCanvas::exportPages(int kind, const QVariantList& pages, const QUrl& file)
+{
+  const std::vector<int> numbers = pageNumbers(pages);
+  const QString path = file.isLocalFile() ? file.toLocalFile() : file.toString();
+  const bool written = m_ready && !numbers.empty() && !path.isEmpty()
+      && SumiHost::exportPages(kind, numbers.data(), int(numbers.size()), path.toUtf8().constData());
+  if(!written)
+    qWarning("Pages export (kind %d, %d pages) to '%s' failed", kind, int(numbers.size()), qPrintable(path));
+  return written;
+}
+
+QString SumiCanvas::pagesExportName(const QVariantList& pages) const
+{
+  const std::vector<int> numbers = pageNumbers(pages);
+  char name[512];
+  if(!m_ready || numbers.empty() || SumiHost::pagesExportName(numbers.data(), int(numbers.size()), name, sizeof(name)) <= 0)
+    return QString();
+  return QString::fromUtf8(name);
+}
+
+bool SumiCanvas::pageThumbnailCached(int uid, int revision, int widthPx) const
+{
+  return PageProvider::isCached(unsigned(uid), unsigned(revision), widthPx);
+}
 
 // --- Settings ---
 

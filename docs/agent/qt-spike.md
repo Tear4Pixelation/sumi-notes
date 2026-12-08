@@ -302,8 +302,8 @@ kept in the Qt-only config key `quickSettingsShown`. A toolbar button's press sp
 `pressedCorner` 16, `pressSpring`/`pressDamping`, `minSpringMs` 80) is smaller and faster than the shared
 `spatialSpring`, which the sidebar, tabs and switches still use (user: the press was too big and slow).
 
-Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline and layer table (user decisions
-2026-12-08: Hiki pane + floating; Outline and Layers first, Pages later).
+Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline, layer table and pages (user decisions
+2026-12-08: Hiki pane + floating; Outline and Layers first, Pages later - now there, "Pages view" below).
 
 - **Pinned is Hiki's frame**: the window turns `surfaceContainer` (the bar shows it, having no
   container), the sidebar is a 288 column on it, and the canvas becomes a pane with `paneMargin` on the
@@ -311,8 +311,7 @@ Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline and layer tab
   `PaneCorners` paints the window colour back over the four corners. **Floating** is the same panel,
   elevated, below the toolbar row; a press elsewhere over the canvas closes it and still reaches the canvas.
   Open, pinned, side and view are the ugui sidebar's config keys (`sidebarVisible/Pinned/Left/View`).
-- Top row: Outline/Layers as a connected button group across the whole width (the tabs' look; Pages
-  joins it as a third segment). The bottom row has pin and side at the start and close (an x) at the end
+- Top row: Outline/Layers/Pages as a connected button group across the whole width (the tabs' look). The bottom row has pin and side at the start and close (an x) at the end
   (user decisions). A section header
   with "+" (outline: an entry for the current page, or rename it if it has one; layers: a new layer).
 - **Rows are Hiki's tree rows**: split buttons, 40 high, 16 per level, the current entry/layer in
@@ -325,7 +324,70 @@ Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline and layer tab
 - Lists come from `SumiCanvas.outline/layers`, rebuilt on a UI-state change while `listsWanted` (the
   outline loads every page once, so not while no sidebar shows it). The state hash takes
   `outline(false)`, the serialized layer table and the current layer.
-- Not yet: Pages view, row drag (nesting, reordering), resizing the width, search.
+- Not yet: row drag (nesting, reordering), resizing the width, search.
+
+## Pages view (`PagesView.qml`, `PageThumbnail.qml`, `PageSelectBar.qml`, `PagesController.qml`)
+
+The ugui Pages view ([page-management.md](page-management.md)) as the sidebar's third view: a two-column
+thumbnail grid, tap to go to a page, select mode with a bar, drag to move, delete, PDF/SVGZ/PNG export.
+`sidebarView` 2 is Pages, as in ugui.
+- **Same core calls as ugui**, through `SumiHost`: `movePages` (`ScribbleDoc::movePages` + `gotoPage`, as
+  `Sidebar::dropPages`), `deletePages` (`deletePageList`), `exportPages` (`writePDF(path, pages)`,
+  `ScribbleApp::savePagesDocument`, `writePagesPNG`), `pagesExportName`. The last two were split out of
+  `sharePagesDocument`/`exportPagesPNG`'s save-dialog lambdas, which call them now, and `writePDF` /
+  `pagesExportName` became public. So undo is the same: a move or a delete is one step. Like
+  `addPageWithLayout`, the host's move and delete end with `uiChanged` + `doRefresh` (no ugui event loop).
+- **Thumbnails**: `image://page/<uid>?<revision>` (`PageProvider`, `pageprovider.cpp`) draws
+  `ScribbleDoc::renderPageThumbnail` at the Image's `sourceSize` width (device px). `Page::uid`/`revision`
+  are in the URL, so a stroke (new revision) or a move (clones, new uids) asks again; the page list
+  (`SumiCanvas.pages`: uid, revision, aspect, paper colour) is built with the other sidebar lists while
+  `listsWanted`, and `uiStateHash` mixes every page's uid and revision. **Lazy**: the grid's model is the
+  page *count* (a stroke changes the list but not its length, so the cells stay and only one thumbnail
+  reloads) and 0 while the view is not shown (the hidden pinned/floating twin makes no cells); a GridView
+  makes only the cells on screen and its cache buffer, and those get their URL one per event loop turn
+  (`requestThumbnail`, a 1 ms timer) unless `pageThumbnailCached` says the provider has it. **Cached** in
+  the provider by uid + revision + width, one version per page, LRU past 48 MB of pixels; the Images have
+  `cache: false` so Qt does not hold a second copy. Synchronous on the GUI thread (the core is single
+  threaded): never `asynchronous: true`, which would call the core from Qt's loader thread.
+- **Cells**: the page fitted into a 1:√2 frame, bottom aligned, its paper colour as the placeholder; the
+  page you are on has its cell in `currentContainer` (where you are). Select mode: a check badge on each page
+  (`primary` with an `onPrimary` check when ticked), a `primary` ring on the selected ones.
+- **Select mode** lives in `PagesController` in `Main.qml`, not in a `Sidebar`: the pinned and floating
+  sidebars are two instances, and select mode survives pin, side and close (verified across unpinning).
+  Leaving the Pages view, switching documents or Escape ends it. The section header's "+" becomes Select
+  (`ic_menu_multiselect`, filled while on), the ugui "Select in Add's place". Selection is by uid, in
+  document order for the actions; after a move it follows the clones by position; a page that disappears
+  leaves it (so undoing a move, which brings back the original pages, empties the selection).
+- **Select bar** (`PageSelectBar`): Hiki's connected toolbars (the floating bar's contents as segments):
+  the count at a fixed `pageSelectLabelWidth`, then Delete (`danger`: `BarButton` grew it, icon in `error`),
+  Export PDF, Export Notebook (svgz), Export PNG - disabled with nothing selected - then Done. It floats
+  over the canvas at the bottom beside the panel (it is wider than the sidebar), above the page indicator
+  when the sidebar is on the right, and the snackbar moves up over it while it shows.
+- **Drag**: a press that moves sideways first picks the page up (the ugui rule; vertical drags scroll the
+  grid, `preventStealing` is set only then). A selected page carries the whole selection; a ghost with the
+  count follows the pointer, the carried cells dim, and a `primary` bar marks the landing edge: the target's
+  trailing edge, or page 1's leading edge over its left half (the front). A drop onto a carried page is
+  refused. Near the grid's top or bottom it autoscrolls (ugui does not).
+- **Row menu** (right click / long press, not in select mode): Export PDF, Export Notebook, Export PNG,
+  Delete Page for that page.
+- **Following**: centered when the view is shown or the document changes; on a page change the current cell
+  is centered if not fully visible, but not within `pageFollowPauseMs` of a user scroll.
+- **Exports** pick the file with QtQuick.Dialogs `FileDialog` (SaveFile, `defaultSuffix`), then run the
+  core writer; the snackbar says what was written or that it failed. The suggested name is set as
+  `selectedFile`, but **Qt's own fallback dialog (no portal, the agent display) leaves the name field empty**;
+  a portal dialog should show it.
+- Verified in the agent display (a generated 8-page notebook, each page its number in big ink): thumbnails, a stroke updating page
+  1's thumbnail, tap to page 6 (indicator and centering), select 3 and 5 and drag them after 6
+  (1 2 4 6 3 5 7 8, canvas on the moved block, selection on the clones), one Ctrl+Z back to 1..8, Delete of
+  page 4 and its undo, Export PDF of pages 2-3 (`pdfinfo`: 2 pages, blue then green), Export PNG from the
+  row menu (768x1024), Export Notebook of pages 1 and 3 (2 `write-page`s, red and green ink), Escape,
+  floating mode.
+- **Agent display trap**: Xwayland segfaulted (inside Xwayland, the app only saw the X connection break)
+  a few seconds after a file dialog closed, three times out of four; restarting the session was the only way
+  on. The first key after an xcb launch is also dropped (a typed file name lost its first letter).
+- Not done: touch drag (only the mouse path was driven), thumbnails in night mode (drawn unmapped, as ugui),
+  keeping the grid's scroll position when the page count changes (the int model resets the view; the
+  follow logic centers the current page again), Select All (ugui has none either), tooltips.
 
 ## Settings (`SettingsDialog.qml`, `SettingRow.qml`, `SettingsCatalog.js`)
 

@@ -413,6 +413,11 @@ unsigned long long uiStateHash()
     }
     mix(hash, std::hash<std::string>()(doc->layers().serialize()));
     mix(hash, doc->currentLayer());
+    // the Pages view: the page order and every page's revision, so a thumbnail follows a stroke
+    for(const Page* page : doc->document->pages) {
+      mix(hash, page->uid);
+      mix(hash, page->revision);
+    }
   }
   mix(hash, lightTheme());
   mix(hash, pendingTagCount());
@@ -1380,6 +1385,107 @@ bool renameLayer(int id, const char* name)
 bool setLayerLocked(int id, bool locked) { ScribbleDoc* doc = activeDoc();  return doc && doc->setLayerLocked(id, locked); }
 bool setLayerHidden(int id, bool hidden) { ScribbleDoc* doc = activeDoc();  return doc && doc->setLayerHidden(id, hidden); }
 bool moveLayer(int fromIdx, int toIdx) { ScribbleDoc* doc = activeDoc();  return doc && doc->moveLayer(fromIdx, toIdx); }
+
+// --- Pages view (docs/agent/page-management.md; the ugui side is Sidebar's "Pages view" section)
+
+bool pageInfo(int pagenum, PageInfo* out)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!validPage(doc, pagenum) || !out)
+    return false;
+  const Page* page = doc->document->pages[pagenum];
+  out->uid = page->uid;
+  out->revision = page->revision;
+  out->width = page->width();
+  out->height = page->height();
+  out->paperColor = page->props.color.argb();
+  return true;
+}
+
+static Page* pageByUid(unsigned int uid)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc)
+    return NULL;
+  for(Page* page : doc->document->pages) {
+    if(page->uid == uid)
+      return page;
+  }
+  return NULL;
+}
+
+bool renderPageThumbnail(unsigned int uid, int widthPx, ThumbnailSink sink, void* context)
+{
+  Page* page = pageByUid(uid);
+  if(!page || widthPx < 1)
+    return false;
+  Image image = ScribbleDoc::renderPageThumbnail(page, widthPx);
+  const unsigned char* pixels = image.isNull() ? NULL : image.bytes();
+  if(!pixels)
+    return false;
+  sink(image.width, image.height, pixels, context);
+  return true;
+}
+
+static std::vector<int> pageList(const int* pages, int count)
+{
+  return pages && count > 0 ? std::vector<int>(pages, pages + count) : std::vector<int>();
+}
+
+// what the ugui event loop does after a sidebar action (the host has none, see addPageWithLayout)
+static void refreshAfterEdit(ScribbleDoc* doc)
+{
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
+bool movePages(const int* pages, int count, int after, int* destOut)
+{
+  ScribbleDoc* doc = activeDoc();
+  std::vector<int> moving = pageList(pages, count);
+  int dest = 0;
+  if(!doc || moving.empty() || !doc->movePages(moving, after, &dest))
+    return false;
+  // as Sidebar::dropPages: movePages shows the moved pages, gotoPage also refreshes the page number
+  doc->gotoPage(dest);
+  refreshAfterEdit(doc);
+  if(destOut)
+    *destOut = dest;
+  return true;
+}
+
+bool deletePages(const int* pages, int count)
+{
+  ScribbleDoc* doc = activeDoc();
+  std::vector<int> doomed = pageList(pages, count);
+  if(!doc || doomed.empty())
+    return false;
+  doc->deletePageList(doomed);
+  refreshAfterEdit(doc);
+  return true;
+}
+
+bool exportPages(int kind, const int* pages, int count, const char* path)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  std::vector<int> exported = pageList(pages, count);
+  if(!app || !activeDoc() || exported.empty() || !path || !path[0])
+    return false;
+  if(kind == EXPORT_PDF)
+    return app->writePDF(std::string(path), exported);
+  if(kind == EXPORT_DOCUMENT)
+    return app->savePagesDocument(exported, path);
+  if(kind == EXPORT_PNG)
+    return app->writePagesPNG(exported, path);
+  return false;
+}
+
+int pagesExportName(const int* pages, int count, char* out, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  std::vector<int> exported = pageList(pages, count);
+  return app && activeDoc() && !exported.empty() ? copyOut(app->pagesExportName(exported), out, maxLen) : 0;
+}
 
 bool openDocument(const char* path)
 {
