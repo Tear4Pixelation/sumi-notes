@@ -62,6 +62,10 @@ class SumiCanvas : public QQuickItem
   // tags riding on the pointer after the tag menu's Done (This Page), 0 for none: the "Place your tag"
   //  hint shows while there are some, and hover reaches the core only then
   Q_PROPERTY(int pendingTagCount READ pendingTagCount NOTIFY uiChanged)
+  // the crop dialog the core wants (CropDialog.qml, SumiHost::cropState): 0 none, 1 Screenshot, 2 Edit Image;
+  //  cropRevision changes with every new image (image://crop/<revision>), a layer change included
+  Q_PROPERTY(int cropKind READ cropKind NOTIFY uiChanged)
+  Q_PROPERTY(int cropRevision READ cropRevision NOTIFY uiChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -206,6 +210,20 @@ public:
   Q_INVOKABLE bool tagPage(int pagenum, const QStringList& removeIds, const QStringList& placeIds, bool todo);
   Q_INVOKABLE void cancelTagPlacement();
 
+  // the crop dialog (docs/agent/screenshot.md; qthost_api.h "the crop dialog"): what it starts from,
+  //  {kind, width, height, revision, hasBackground, layers, shapeKind (0 rect, 1 polygon), rect (QRectF),
+  //  radius, points [QPointF]}, all in image pixels; the rounded outline of a shape, as the core cuts it
+  //  ([QPointF], empty while it encloses nothing); and the accept, which runs ImageCropDialog's own
+  //  (choice: 1 Copy, 2 Add to page, 3 Share, 4 Apply)
+  int cropKind() const { return m_cropKind; }
+  int cropRevision() const { return m_cropRevision; }
+  Q_INVOKABLE QVariantMap cropState() const;
+  Q_INVOKABLE void setCropLayers(int layers);
+  Q_INVOKABLE QVariantList cropOutline(int shapeKind, const QRectF& rect, const QVariantList& points,
+      qreal radius, qreal maxSegLen) const;
+  Q_INVOKABLE bool finishCrop(int choice, int shapeKind, const QRectF& rect, const QVariantList& points, qreal radius);
+  Q_INVOKABLE void cancelCrop();
+
 signals:
   void readyChanged();
   void uiChanged();
@@ -272,4 +290,6 @@ private:
   QVariantList m_layers;
   int m_currentLayer = -1;
   QString m_lastCommandTitle;  // names a dialog the core skipped while running it
+  int m_cropKind = 0;
+  int m_cropRevision = 0;
 };

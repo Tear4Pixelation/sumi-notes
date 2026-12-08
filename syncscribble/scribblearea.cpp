@@ -10,6 +10,9 @@
 #include "shaperec.h"
 #include "erasegeom.h"
 #include <fstream>
+#if SUMI_QT_HOST
+#include "qthost/qthost_core.h"
+#endif
 
 
 const Dim ScribbleArea::ERASESTROKE_RADIUS = 7;
@@ -3056,12 +3059,15 @@ static constexpr Dim SCREENSHOT_MARGIN_MAX = 300;
 void ScribbleArea::screenshotSelection()
 {
   captureScreenshot();
-  // an area marked with nothing selected existed only to be captured; its popup is gone now too
+#if !SUMI_QT_HOST
+  // an area marked with nothing selected existed only to be captured; its popup is gone now too.  (The Qt
+  //  host's dialog does not block here: SumiHost clears the area when that dialog closes.)
   if(!currSelection)
     clearShotRegion();
+#endif
 }
 
-void ScribbleArea::captureScreenshot()
+bool ScribbleArea::prepareScreenshot(ScreenshotCapture* out) const
 {
   int pagenum = !shotRegion.empty() ? shotRegionPage : currSelection ? currSelPageNum : -1;
   // A ruled or path selection has no outline of its own, only the ink it caught, whose bbox runs right up
@@ -3070,10 +3076,10 @@ void ScribbleArea::captureScreenshot()
       : currSelection ? currSelection->getBBox().pad(SCREENSHOT_INK_PADDING) : Rect();
   Page* srcPage = pagenum >= 0 && pagenum < numPages() ? page(pagenum) : NULL;
   if(!srcPage || !selected.isValid())
-    return;
+    return false;
   selected = selected.rectIntersect(srcPage->rect());
   if(!selected.isValid() || selected.width() < 1 || selected.height() < 1)
-    return;
+    return false;
   Dim margin = std::min(SCREENSHOT_MARGIN_MAX,
       std::max(SCREENSHOT_MARGIN_MIN, std::max(selected.width(), selected.height())/2));
   Rect region = Rect(selected).pad(margin).rectIntersect(srcPage->rect());
@@ -3083,20 +3089,47 @@ void ScribbleArea::captureScreenshot()
     for(SvgNode* child : srcPage->ruleNode->children())
       hasBackground = hasBackground || child->type() == SvgNode::IMAGE;
   }
+  out->pagenum = pagenum;
+  out->page = srcPage;
+  out->region = region;
+  out->scale = scale;
+  out->hasBackground = hasBackground;
   // the selection in pixels of the capture: where the crop starts
-  Rect initialCrop = Rect::ltrb((selected.left - region.left)*scale, (selected.top - region.top)*scale,
+  out->initialCrop = Rect::ltrb((selected.left - region.left)*scale, (selected.top - region.top)*scale,
       (selected.right - region.left)*scale, (selected.bottom - region.top)*scale);
+  return true;
+}
+
+void ScribbleArea::captureScreenshot()
+{
+  ScreenshotCapture capture;
+  if(!prepareScreenshot(&capture))
+    return;
+#if SUMI_QT_HOST
+  SumiHost::openScreenshotCrop(this, capture);  // the QML dialog; it ends in finishScreenshot when accepted
+#else
+  Page* srcPage = capture.page;
+  Rect region = capture.region;
+  Dim scale = capture.scale;
   ImageCropDialog dialog([srcPage, region, scale](int layers){
     return renderPageRegion(srcPage, region, scale, layers);
-  }, hasBackground, initialCrop);
+  }, capture.hasBackground, capture.initialCrop);
   if(Application::execDialog(&dialog) != Dialog::ACCEPTED)
     return;
-  CropShape shape = dialog.cropShape();
+  finishScreenshot(capture, dialog.sourceImage(), dialog.cropShape(), dialog.choice);
+#endif
+}
+
+void ScribbleArea::finishScreenshot(const ScreenshotCapture& capture, const Image& source, const CropShape& shape,
+    int choice)
+{
+  const Rect& region = capture.region;
+  Dim scale = capture.scale;
   Rect crop;
-  Image shot = dialog.takeCropped(&crop);
+  Image shot = cropToShape(source, shape, &crop);
   if(shot.width <= 0 || shot.height <= 0)
     return;
-  if(dialog.choice == ImageCropDialog::CHOICE_SHARE) {
+  if(choice == ImageCropDialog::CHOICE_SHARE) {
     app->shareImage(shot, "Screenshot");  // the PNG only; nothing is added to the document
     return;
   }
@@ -3105,11 +3138,11 @@ void ScribbleArea::captureScreenshot()
       crop.width()/scale, crop.height()/scale);
   SvgImage* shotNode = new SvgImage(std::move(shot), bbox);
   // the whole capture goes along, so Edit image can widen the crop later
-  setImageOriginal(shotNode, dialog.sourceImage(), shape);
-  if(dialog.choice == ImageCropDialog::CHOICE_COPY) {
+  setImageOriginal(shotNode, source, shape);
+  if(choice == ImageCropDialog::CHOICE_COPY) {
     Clipboard* clip = new Clipboard;
     clip->addStroke(new Element(shotNode));
-    app->setClipboard(clip, srcPage, 0);
+    app->setClipboard(clip, capture.page, 0);
     app->refreshUI(scribbleDoc, UIState::ClipboardChange);  // enables Paste, which may have had nothing to paste
     return;
   }
@@ -3140,11 +3173,11 @@ Element* ScribbleArea::selectedImage() const
 //  edit, or else the image itself with any crop its handles made (srcRect) as the starting rectangle.  The
 //  result replaces the image as one undo step, positioned so the original's pixels stay where they were on
 //  the page: shrinking the crop leaves the rest in place, widening it brings back what was cut away.
-void ScribbleArea::editSelectedImage()
+bool ScribbleArea::prepareImageEdit(ImageEditRequest* out) const
 {
   Element* target = selectedImage();
   if(!target)
-    return;
+    return false;
   SvgImage* imageNode = static_cast<SvgImage*>(target->node);
   Image original(0, 0);
   CropShape shape;
@@ -3161,11 +3194,30 @@ void ScribbleArea::editSelectedImage()
     shownPx = shape.rect;
   }
   if(original.width <= 0 || original.height <= 0 || !shownPx.isValid() || shownPx.width() <= 0 || shownPx.height() <= 0)
+    return false;
+  out->target = target;
+  out->original = std::move(original);
+  out->shape = shape;
+  out->shownPx = shownPx;
+  out->keptOrig = keptOrig;
+  return true;
+}
+
+void ScribbleArea::editSelectedImage()
+{
+  ImageEditRequest request;
+  if(!prepareImageEdit(&request))
     return;
-  ImageCropDialog dialog(std::move(original), shape);
+#if SUMI_QT_HOST
+  // the QML dialog; its Apply re-checks the selection and calls applyImageEdit, as below
+  SumiHost::openImageEditCrop(this, std::move(request));
+#else
+  Element* target = request.target;
+  ImageCropDialog dialog(std::move(request.original), request.shape);
   if(Application::execDialog(&dialog) != Dialog::ACCEPTED || selectedImage() != target)
     return;
-  applyImageEdit(dialog.sourceImage(), dialog.cropShape(), shownPx, keptOrig);
+  applyImageEdit(dialog.sourceImage(), dialog.cropShape(), request.shownPx, request.keptOrig);
+#endif
 }
 
 // The selected image (selectedImage()) becomes `original` cut to `result`; `shownPx` is the part of the

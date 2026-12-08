@@ -160,7 +160,7 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
     alone only displays it.
   - Resize Handwriting's checked state is bound to the selection state: its action's checked flag is only
     set by ugui's `refreshSelPopup`.
-  - Not verified here: Move to Layer with several layers, Edit Image.
+  - Not verified here: Move to Layer with several layers. Screenshot and Edit Image: "Crop dialog" below.
   - Testing: select with `agent-display.sh drag` (a rectangle). The select tool ignored `stroke` and taps.
 - **Paper Patch panel** (`RegionPanel.qml`): patches were made and selected all along (Insert menu's Patch,
   the "..." chip with the select tool), but the ugui region panel is never visible in the host, so a
@@ -187,6 +187,45 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
     Delete, undo of each as one step, the over-the-patch placement. Not checked: tooltips (none yet), a
     patch on a locked layer, the Coordinate System's "+" menu entry with the panel.
 - **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
+
+## Crop dialog (`CropDialog.qml`, `cropprovider.*`; [screenshot.md](screenshot.md))
+
+The selection bar's Screenshot (Copy, Share, Add to page) and Edit Image (Apply) open a QML port of the
+ugui `ImageCropDialog`. The core still does everything but the interaction, so the result, the kept
+original (`__crop`/`__croporig`) and the single undo step are ImageCropDialog's.
+- **Split around the dialog**: `captureScreenshot` and `editSelectedImage` became
+  `prepareScreenshot`/`finishScreenshot` and `prepareImageEdit` (+ the existing `applyImageEdit`). The ugui
+  build runs prepare, the modal dialog, then finish, as before. The host build calls
+  `SumiHost::openScreenshotCrop`/`openImageEditCrop` (`qthost/qthost_core.h`, the core-only half of the
+  boundary), which keep a `CropSession` (area, capture or edit request, the pixels, the layers). The start
+  and accept rules (`screenshotStartShape`, `editStartShape`, `cropStartRect`, `acceptedCropShape`) moved out
+  of the ugui classes into `screenshot.cpp` functions both dialogs call.
+- **Opening is polled**: the session's kind and revision are in `uiStateHash`; `SumiCanvas.cropKind` /
+  `cropRevision` follow it and the dialog opens itself when `cropKind` turns non-zero (no signal from the core).
+  `finishCrop` re-checks what ugui re-checks after its modal loop: the area is still active, the screenshot's
+  page is still at its number (`screenshotSourcePage`), the image is still the selection. A screenshot of an
+  area with nothing selected clears the dashed area when the dialog closes, either way (ugui did it in
+  `screenshotSelection` after the blocking dialog).
+- **Image**: `image://crop/<revision>` (`CropProvider`, the `PaperProvider` pattern) is the session's RGBA at
+  full size; QML scales it. A layer toggle is `setCropLayers`, which renders again at the same size and bumps
+  the revision, so the crop (in image pixels) stays.
+- **Interaction in QML**, the `ImageCropWidget` rules: four corner handles that may not cross the opposite
+  edges (`minCropPx` from the core's `CROP_MIN_PX`); polygon presses add a point, or insert into an edge
+  within `cropEdgeTouchRadius`, and the new point is dragged; handles hit within `cropTouchRadius`. The
+  rounded outline comes from the core (`cropOutline` = `roundedOutline`), so the preview is the cut. The
+  shade is a `Shape` with two `PathPolyline` subpaths, odd-even (a `PathMultiline` reported a binding loop).
+- **Look**: header (close, title, text-button choices), the image on its own `surfaceContainerLowest`
+  surface, then the shape bar as three connected `ToolbarSegment`s (hint + Rectangle/Polygon, rounded icon +
+  radius slider, Remove last point) and the layer toggles as a connected button group (Settings' choice
+  look, a check while on). `ToolbarSlider.qml` is the Paper Patch panel's slider, now shared. Enter =
+  Add to page / Apply, Escape and X cancel.
+- Verified in the agent display: rectangle widened past the selection, Ruling toggle re-render, Add to page
+  (image at the view's centre, selected), undo and redo of it as one step each, Cancel (selection kept),
+  Copy (Paste enabled), Edit Image reopening the kept original with its crop, a rounded polygon applied
+  (pixels kept in place), reopened with its polygon and radius, uncropped back to the whole capture, and
+  undo of that. Screenshots of a convex and a concave rounded polygon.
+- Not verified: Share (no portal in the agent display), Keep white (no PDF background: `PDF_IMPORT=0`),
+  a pen on the handles, the mouse wheel. The ugui build's dialog was only compile-checked after the split.
 
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
 
@@ -562,8 +601,9 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - The whole canvas is redrawn on every Qt frame; the ugui app only redraws dirty areas.
 - The canvas must fill the window (`screenOrigin` is 0); modifiers from `SDL_GetModState()` are 0.
 - No MuPDF (`PDF_IMPORT=0`), icons read from the source tree, no mobile build.
-- Not in the Qt UI yet (snackbar instead): every dialog except Settings and
-  Create Notebook, editing a page layout, split view. The canvas background and paper are still the core's.
+- Not in the Qt UI yet (snackbar instead): every dialog except Settings, Create Notebook and the crop
+  dialog, editing a page layout, split view. Among them the selection bar's Create Link (`LinkDialog`:
+  colour, Outline / Page / URL, another document's page with a file picker, keeping an unchanged link). The canvas background and paper are still the core's.
 
 ## Migration path, if Qt is chosen
 

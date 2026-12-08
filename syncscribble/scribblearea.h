@@ -8,6 +8,8 @@
 #include "nightmode.h"
 #include "smartscale.h"
 #include "strokebuilder.h"  // StrokePoint, for the Draw Lines samples
+#include "cropshape.h"
+#include "ulib/image.h"
 #include <unordered_map>
 #include <unordered_set>
 
@@ -46,7 +48,6 @@ class ScribbleDoc;
 class ScribbleApp;
 struct SDL_Cursor;
 struct SDL_Cursor_Deleter;
-struct CropShape;
 
 class ScribbleArea : public ScribbleView
 {
@@ -93,6 +94,36 @@ public:
   void editSelectedImage();
   Element* applyImageEdit(const Image& original, const CropShape& result, const Rect& shownPx,
       const std::string& keptOrig = "");
+  // Both flows in two halves around the crop dialog, so the Qt host's QML dialog (docs/agent/qt-spike.md
+  //  "Crop dialog") ends in exactly the code ImageCropDialog's accept runs.  prepare* returns false when
+  //  there is nothing to open the dialog on.
+  struct ScreenshotCapture {
+    int pagenum = -1;
+    Page* page = NULL;
+    Rect region;        // page units: the selection widened by the margin, clamped to the page
+    Dim scale = 1;      // capture pixels per page unit
+    bool hasBackground = false;  // the page has a PDF or scan image: Keep white is offered
+    Rect initialCrop;   // the selection, in capture pixels
+  };
+  bool prepareScreenshot(ScreenshotCapture* out) const;
+  // the capture's page while this view still has it at the same number, else NULL (a dialog that does not
+  //  block, the Qt host's, checks before it renders again or accepts)
+  Page* screenshotSourcePage(const ScreenshotCapture& capture) const
+  {
+    return capture.pagenum >= 0 && capture.pagenum < numPages() && page(capture.pagenum) == capture.page
+        ? capture.page : NULL;
+  }
+  // after the dialog: `source` as rendered with the chosen layers, `shape` in its pixels, `choice` an
+  //  ImageCropDialog::Choice (Copy, Share, Add to page)
+  void finishScreenshot(const ScreenshotCapture& capture, const Image& source, const CropShape& shape, int choice);
+  struct ImageEditRequest {
+    Element* target = NULL;
+    Image original = Image(0, 0);  // the kept original, or the image itself
+    CropShape shape;    // the shape it is cut to now, in the original's pixels
+    Rect shownPx;       // the original's pixels the image's bounds show now
+    std::string keptOrig;  // the original's attribute, reused as is rather than re-encoded
+  };
+  bool prepareImageEdit(ImageEditRequest* out) const;
 
   // some of these need to be made private
   DocPosition getPos() const;

@@ -45,6 +45,11 @@ One class, two constructors: a screenshot (`RenderFn`, layer checkboxes, Copy / 
 an image (its original pixels and current shape, Apply). Everything else - the crop widget, the shape bar,
 the header row - is shared, not copied.
 
+The Qt host has a QML port (qt-spike.md "Crop dialog"). Both end in the same code: the flows are split
+into `prepareScreenshot`/`finishScreenshot` and `prepareImageEdit`/`applyImageEdit`, and the start and
+accept rules are free functions (`screenshotStartShape`, `editStartShape`, `cropStartRect`,
+`acceptedCropShape`). A change to those rules belongs there, not in either dialog.
+
 - **Header row** built in the body: X (cancel) and the title top left, the choices (Copy, Share, Add to page) top right. The popup
   dialog's own button row and title are hidden, and its vertical padding trimmed to `HEADER_PADDING`. The
   pushbuttons get `box-anchor="vfill"`: `#pushbutton` is `fill`, which in a row makes them share the free

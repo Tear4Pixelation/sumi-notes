@@ -8,6 +8,7 @@
 #include <QXmlStreamReader>
 #include <QFileInfo>
 #include <cmath>
+#include <vector>
 #include "qthost_api.h"
 
 static int commandLineArgc = 0;
@@ -169,6 +170,10 @@ void SumiCanvas::syncFromCore()
       m_regionOutline = region.outline;
       m_regionAngled = region.angled;
     }
+    SumiHost::CropState crop;
+    const bool cropWanted = SumiHost::cropState(&crop);
+    m_cropKind = cropWanted ? crop.kind : 0;
+    m_cropRevision = cropWanted ? int(crop.revision) : 0;
     ++m_revision;
     if(m_listsWanted)
       rebuildLists();
@@ -1123,6 +1128,103 @@ void SumiCanvas::cancelTagPlacement()
   if(!m_ready)
     return;
   SumiHost::cancelTagPlacement();
+  syncFromCore();
+  requestFrame();
+}
+
+// --- the crop dialog (CropDialog.qml)
+
+static std::vector<float> flatPoints(const QVariantList& points)
+{
+  std::vector<float> flat;
+  flat.reserve(points.size() * 2);
+  for(const QVariant& point : points) {
+    const QPointF position = point.toPointF();
+    flat.push_back(float(position.x()));
+    flat.push_back(float(position.y()));
+  }
+  return flat;
+}
+
+static void rectToArray(const QRectF& rect, float* out)
+{
+  out[0] = float(rect.left());
+  out[1] = float(rect.top());
+  out[2] = float(rect.right());
+  out[3] = float(rect.bottom());
+}
+
+QVariantMap SumiCanvas::cropState() const
+{
+  QVariantMap state;
+  SumiHost::CropState crop;
+  if(!m_ready || !SumiHost::cropState(&crop))
+    return state;
+  state["kind"] = crop.kind;
+  state["width"] = crop.imageWidth;
+  state["height"] = crop.imageHeight;
+  state["revision"] = int(crop.revision);
+  state["hasBackground"] = crop.hasBackground;
+  state["layers"] = crop.layers;
+  state["shapeKind"] = crop.shapeKind;
+  state["rect"] = QRectF(QPointF(crop.rect[0], crop.rect[1]), QPointF(crop.rect[2], crop.rect[3]));
+  state["radius"] = crop.radius;
+  state["minCropPx"] = crop.minCropPx;
+  std::vector<float> flat(std::max(0, crop.pointCount) * 2);
+  SumiHost::cropPoints(flat.data(), crop.pointCount);
+  QVariantList points;
+  for(int i = 0; i < crop.pointCount; ++i)
+    points.append(QPointF(flat[2 * i], flat[2 * i + 1]));
+  state["points"] = points;
+  return state;
+}
+
+void SumiCanvas::setCropLayers(int layers)
+{
+  if(!m_ready)
+    return;
+  SumiHost::setCropLayers(layers);
+  syncFromCore();
+}
+
+QVariantList SumiCanvas::cropOutline(int shapeKind, const QRectF& rect, const QVariantList& points,
+    qreal radius, qreal maxSegLen) const
+{
+  QVariantList outline;
+  if(!m_ready)
+    return outline;
+  const std::vector<float> flat = flatPoints(points);
+  float rectValues[4];
+  rectToArray(rect, rectValues);
+  std::vector<float> outlineXY(2 * 512);
+  int count = SumiHost::cropOutline(shapeKind, rectValues, flat.data(), int(points.size()), float(radius),
+      float(maxSegLen), outlineXY.data(), int(outlineXY.size() / 2));
+  if(count > int(outlineXY.size() / 2)) {
+    outlineXY.resize(2 * count);
+    count = SumiHost::cropOutline(shapeKind, rectValues, flat.data(), int(points.size()), float(radius),
+        float(maxSegLen), outlineXY.data(), count);
+  }
+  outline.reserve(count);
+  for(int i = 0; i < count; ++i)
+    outline.append(QPointF(outlineXY[2 * i], outlineXY[2 * i + 1]));
+  return outline;
+}
+
+bool SumiCanvas::finishCrop(int choice, int shapeKind, const QRectF& rect, const QVariantList& points, qreal radius)
+{
+  if(!m_ready)
+    return false;
+  const std::vector<float> flat = flatPoints(points);
+  float rectValues[4];
+  rectToArray(rect, rectValues);
+  return afterCore(SumiHost::finishCrop(choice, shapeKind, rectValues, flat.data(), int(points.size()), float(radius)));
+}
+
+void SumiCanvas::cancelCrop()
+{
+  if(!m_ready)
+    return;
+  SumiHost::cancelCrop();
   syncFromCore();
   requestFrame();
 }

@@ -31,6 +31,20 @@ void whiteToAlpha(unsigned char* rgba, int w, int h);
 //  A plain rectangle keeps the source's encoding, so a cropped photo stays a JPEG.
 Image cropToShape(const Image& src, const CropShape& shape, Rect* pixelBounds);
 
+// The crop dialog's rules, shared by ImageCropDialog and the Qt host's QML dialog (qt-spike.md "Crop dialog"):
+// where a screenshot's crop starts: the selection (initialCrop, capture pixels), or the whole capture when
+//  that is missing or smaller than MIN_CROP_PX
+CropShape screenshotStartShape(const Rect& initialCrop, int w, int h);
+// an image edit's start: its current shape, or the whole image when that encloses nothing
+CropShape editStartShape(const CropShape& current, int w, int h);
+// the rectangle the dialog's Rectangle shape starts from: the shape's own, or a polygon's bounds (so
+//  switching to the rectangle keeps what was traced), else the whole image
+Rect cropStartRect(const CropShape& initial, int w, int h);
+// the shape as accepted: a rectangle snapped out to whole pixels, so the result is exactly the pixels under it
+CropShape acceptedCropShape(const CropShape& shape);
+// a rectangle corner may not come closer than this to the opposite edges (pixels of the image)
+extern const int CROP_MIN_PX;
+
 // Edited images keep their original pixels so a later edit can uncrop (screenshot.md, "Original pixels"):
 //  IMAGE_CROP_ATTR holds the CropShape (in the original's pixels), IMAGE_ORIG_ATTR the original as a data
 //  URI.  Both go when an edit returns the image to the whole original.

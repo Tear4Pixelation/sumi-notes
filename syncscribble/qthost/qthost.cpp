@@ -20,6 +20,8 @@
 #include "addpagemenu.h"
 #include "newdocdialog.h"
 #include "tagdoclist.h"
+#include "screenshot.h"
+#include "qthost_core.h"
 #include "usvg/svgparser.h"
 #include "usvg/svgpainter.h"
 #include <algorithm>
@@ -47,6 +49,20 @@ static ScribbleDoc* activeDoc()
 {
   return ScribbleApp::app ? ScribbleApp::app->activeDoc() : NULL;
 }
+
+// The crop dialog's core half while the QML dialog is open (openScreenshotCrop / openImageEditCrop):
+//  what ImageCropDialog holds in the ugui app, and what its accept needs afterwards
+struct CropSession {
+  int kind = CROP_NONE;
+  ScribbleArea* area = NULL;
+  ScribbleArea::ScreenshotCapture capture;
+  ScribbleArea::ImageEditRequest edit;
+  Image source = Image(0, 0);
+  CropShape initial;
+  int layers = SHOT_DEFAULT;
+  unsigned int revision = 0;
+};
+static CropSession cropSession;
 
 bool init(int argc, char** argv, void* (*glGetProcAddress)(const char*), float devicePixelRatio,
     int screenWidth, int screenHeight)
@@ -359,6 +375,7 @@ unsigned long long uiStateHash()
     mix(hash, 0x5e1ec7ed);
   mix(hash, notices.size());
   mix(hash, editorTabBar());
+  mix(hash, cropSession.kind | (cropSession.revision << 2));
   // what the sidebar lists: outline(false) loads nothing (Sidebar::docState), the layer table serialized
   if(ScribbleDoc* doc = activeDoc()) {
     for(const OutlineEntry& entry : doc->outline(false)) {
@@ -1430,6 +1447,163 @@ void cancelTagPlacement()
 {
   if(ScribbleArea* area = activeArea())
     area->cancelTagPlacement();
+}
+
+// --- the crop dialog
+
+static unsigned int nextCropRevision()
+{
+  static unsigned int counter = 0;
+  return ++counter;
+}
+
+// the page a screenshot was opened on, if the session's area still shows it
+static Page* cropSourcePage()
+{
+  ScribbleArea* area = cropSession.area;
+  return area && area == activeArea() ? area->screenshotSourcePage(cropSession.capture) : NULL;
+}
+
+void openScreenshotCrop(ScribbleArea* area, const ScribbleArea::ScreenshotCapture& capture)
+{
+  cropSession = CropSession();
+  cropSession.kind = CROP_SCREENSHOT;
+  cropSession.area = area;
+  cropSession.capture = capture;
+  cropSession.layers = SHOT_DEFAULT;
+  cropSession.source = renderPageRegion(capture.page, capture.region, capture.scale, cropSession.layers);
+  cropSession.initial = screenshotStartShape(capture.initialCrop, cropSession.source.width, cropSession.source.height);
+  cropSession.revision = nextCropRevision();
+}
+
+void openImageEditCrop(ScribbleArea* area, ScribbleArea::ImageEditRequest&& request)
+{
+  cropSession = CropSession();
+  cropSession.kind = CROP_EDIT;
+  cropSession.area = area;
+  cropSession.source = std::move(request.original);
+  cropSession.initial = editStartShape(request.shape, cropSession.source.width, cropSession.source.height);
+  cropSession.edit = std::move(request);
+  cropSession.revision = nextCropRevision();
+}
+
+bool cropState(CropState* out)
+{
+  if(cropSession.kind == CROP_NONE)
+    return false;
+  const Image& source = cropSession.source;
+  const CropShape& initial = cropSession.initial;
+  out->kind = cropSession.kind;
+  out->imageWidth = source.width;
+  out->imageHeight = source.height;
+  out->revision = cropSession.revision;
+  out->hasBackground = cropSession.kind == CROP_SCREENSHOT && cropSession.capture.hasBackground;
+  out->layers = cropSession.layers;
+  out->shapeKind = initial.kind == CropShape::POLYGON ? CROP_POLYGON : CROP_RECT;
+  Rect startRect = cropStartRect(initial, source.width, source.height);
+  out->rect[0] = float(startRect.left);
+  out->rect[1] = float(startRect.top);
+  out->rect[2] = float(startRect.right);
+  out->rect[3] = float(startRect.bottom);
+  out->radius = float(initial.radius);
+  out->pointCount = int(initial.points.size());
+  out->minCropPx = CROP_MIN_PX;
+  return true;
+}
+
+int cropPoints(float* xyOut, int maxPoints)
+{
+  const std::vector<Point>& points = cropSession.initial.points;
+  for(int i = 0; i < int(points.size()) && i < maxPoints; ++i) {
+    xyOut[2*i] = float(points[i].x);
+    xyOut[2*i + 1] = float(points[i].y);
+  }
+  return int(points.size());
+}
+
+bool cropImage(ThumbnailSink sink, void* context)
+{
+  if(cropSession.kind == CROP_NONE)
+    return false;
+  const unsigned char* pixels = cropSession.source.constBytes();  // an edited image may still be encoded
+  if(!pixels || cropSession.source.width <= 0 || cropSession.source.height <= 0)
+    return false;
+  sink(cropSession.source.width, cropSession.source.height, pixels, context);
+  return true;
+}
+
+void setCropLayers(int layers)
+{
+  Page* srcPage = cropSession.kind == CROP_SCREENSHOT ? cropSourcePage() : NULL;
+  if(!srcPage || layers == cropSession.layers)
+    return;
+  const ScribbleArea::ScreenshotCapture& capture = cropSession.capture;
+  // same region and scale, so the same size: the crop, which is in pixels, stays where it was
+  cropSession.layers = layers;
+  cropSession.source = renderPageRegion(srcPage, capture.region, capture.scale, layers);
+  cropSession.revision = nextCropRevision();
+}
+
+static CropShape cropShapeFrom(int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius)
+{
+  CropShape shape;
+  shape.kind = shapeKind == CROP_POLYGON ? CropShape::POLYGON : CropShape::RECT;
+  if(rect)
+    shape.rect = Rect::ltrb(rect[0], rect[1], rect[2], rect[3]);
+  for(int i = 0; i < pointCount && pointsXY; ++i)
+    shape.points.push_back(Point(pointsXY[2*i], pointsXY[2*i + 1]));
+  shape.radius = radius;
+  return shape;
+}
+
+int cropOutline(int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius,
+    float maxSegLen, float* xyOut, int maxPoints)
+{
+  CropShape shape = cropShapeFrom(shapeKind, rect, pointsXY, pointCount, radius);
+  std::vector<Point> corners = shape.corners();
+  if(corners.size() < 3)
+    return 0;
+  std::vector<Point> outline = roundedOutline(corners, std::max(real(0), shape.radius), std::max(0.25f, maxSegLen));
+  for(int i = 0; i < int(outline.size()) && i < maxPoints; ++i) {
+    xyOut[2*i] = float(outline[i].x);
+    xyOut[2*i + 1] = float(outline[i].y);
+  }
+  return int(outline.size());
+}
+
+// an area marked with nothing selected existed only to be captured (ScribbleArea::screenshotSelection)
+static void endCropSession()
+{
+  ScribbleArea* area = cropSession.area;
+  bool screenshot = cropSession.kind == CROP_SCREENSHOT;
+  cropSession = CropSession();
+  if(screenshot && area && area == activeArea() && !area->hasSelection() && area->hasShotRegion())
+    area->clearShotRegion();
+}
+
+bool finishCrop(int choice, int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius)
+{
+  ScribbleArea* area = cropSession.area;
+  CropShape shape = acceptedCropShape(cropShapeFrom(shapeKind, rect, pointsXY, pointCount, radius));
+  bool done = false;
+  if(shape.isValid() && area && area == activeArea()) {
+    if(cropSession.kind == CROP_SCREENSHOT && cropSourcePage()
+        && (choice == CROP_COPY || choice == CROP_ADD || choice == CROP_SHARE)) {
+      area->finishScreenshot(cropSession.capture, cropSession.source, shape, choice);
+      done = true;
+    }
+    // as editSelectedImage after its dialog: the image must still be the selection
+    else if(cropSession.kind == CROP_EDIT && choice == CROP_APPLY && area->selectedImage() == cropSession.edit.target) {
+      done = area->applyImageEdit(cropSession.source, shape, cropSession.edit.shownPx, cropSession.edit.keptOrig) != NULL;
+    }
+  }
+  endCropSession();
+  return done;
+}
+
+void cancelCrop()
+{
+  endCropSession();
 }
 
 void shutdown()

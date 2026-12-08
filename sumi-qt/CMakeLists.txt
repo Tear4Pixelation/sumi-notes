@@ -43,6 +43,7 @@ qt_add_executable(SumiQt
   iconprovider.h iconprovider.cpp
   thumbnailprovider.h thumbnailprovider.cpp
   paperprovider.h paperprovider.cpp
+  cropprovider.h cropprovider.cpp
   materialcolors.h materialcolors.cpp
 )
 
@@ -94,6 +95,8 @@ qt_add_qml_module(SumiQt
     qml/MenuCheckRow.qml
     qml/TagMenu.qml
     qml/PageTagMenu.qml
+    qml/CropDialog.qml
+    qml/ToolbarSlider.qml
     qml/Symbols.js
 )
 

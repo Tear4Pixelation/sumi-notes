@@ -462,6 +462,38 @@ QtObject {
     readonly property int regionSpacingLabelWidth: 32  // the spacing's number, at most three digits
     readonly property color toolbarSliderActive: selectedContainer
     readonly property color toolbarSliderInactive: MaterialColors.secondaryContainer
+    readonly property int toolbarSliderHandleGap: 4    // the track stops this far from each side of the handle
+
+    // --- crop dialog (CropDialog.qml, the ugui ImageCropDialog; docs/agent/screenshot.md) ---
+    readonly property int cropDialogMaxWidth: 820      // ugui's size, less cropDialogInset from the window
+    readonly property int cropDialogMaxHeight: 720
+    readonly property int cropDialogInset: 20
+    readonly property int cropDialogPadding: 16        // the image area is wide; dialogPadding's 24 wastes it
+    readonly property int cropSectionGap: 12           // header, image, shape bar, layer toggles
+    readonly property int cropImageInset: 24           // a corner handle sits wholly inside the image area
+    readonly property int cropImageCorner: 16          // the image area's surface
+    readonly property real cropMaxZoom: 2              // a small capture is never blown up past 2x
+    readonly property int cropHandleRadius: 11
+    readonly property int cropHandleBorder: 2
+    readonly property int cropOutlineWidth: 2
+    readonly property int cropTouchRadius: 30          // a press this close to a handle drags it
+    readonly property int cropEdgeTouchRadius: 14      // this close to a polygon edge inserts a point there
+    readonly property int cropHintWidth: 190           // fixed, so the shape bar never changes width
+    readonly property int cropRadiusSliderWidth: 120
+    readonly property real cropShadeOpacity: 0.7       // the backdrop over what the shape cuts away
+    readonly property real cropHandleRestOpacity: 0.75
+    // the image area (its own surface on the dialog), and the shade over the cut-away part
+    readonly property color cropBackdrop: MaterialColors.surfaceContainerLowest
+    readonly property color cropOutline: selectedContainer
+    readonly property color cropHandle: vibrant ? MaterialColors.onTertiary : MaterialColors.onPrimary
+    // paper, not UI: the capture is transparent where its paper was, shown on white as it looks on light paper
+    readonly property color cropPaper: Qt.rgba(1, 1, 1, 1)
+    readonly property color cropHint: iconOnToolbar
+    // the layer toggles: a connected button group like Settings' choices
+    readonly property color cropToggle: settingsChoice
+    readonly property color textOnCropToggle: settingsText
+    readonly property color cropToggleSelected: settingsChoiceSelected
+    readonly property color textOnCropToggleSelected: textOnSettingsChoiceSelected
 
     // --- snackbar, page indicator ---
     readonly property int snackbarHeight: 48
