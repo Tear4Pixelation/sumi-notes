@@ -98,8 +98,10 @@ component color onto a role, Hiki's way: vibrant (default) = `tertiaryContainer`
 selected, standard = `surfaceContainerLow` with `tertiaryContainer` selected. No hex value in QML.
 
 - The library builds as the `materialcolor` static target: cam, contrast, dislike, dynamiccolor,
-  palettes, scheme, temperature, plus `quantize/lab.cc` (LabFromInt). `utils.cc` needs **abseil** for
-  `HexFromArgb` (system abseil now; mobile builds need it or a shim). `temperature_cache.h` lacks
+  palettes, scheme, temperature, plus `quantize/lab.cc` (LabFromInt). `utils.cc` includes **abseil** for one
+  call (`HexFromArgb`); `sumi-qt/absl-shim/` provides exactly that, on the target's include path only, so
+  no platform needs abseil. Arch has abseil headers in `/usr/include` - the shim wins because `-I` comes
+  first; `g++ -H` on `utils.cc` shows which one is used. `temperature_cache.h` lacks
   `#include <optional>` upstream, so the target force-includes it instead of patching the submodule.
 - The "on" roles keep their Material names on the C++ side: QML **reads** a C++ property called `onX`
   fine; only a property **declared** in QML with that name is taken for a signal handler (and fails to

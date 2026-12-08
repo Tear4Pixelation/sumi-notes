@@ -20,9 +20,8 @@ set(SUMI_CORE_LIB "${SUMI_ROOT}/syncscribble/QtHostDebug/libsumicore.a" CACHE FI
 
 # Material color roles: Google's material-color-utilities (submodule), C++ port - the scheme code and what
 #  it needs (temperature, and the quantizer's lab.cc for LabFromInt).  Its includes are "cpp/...", so the
-#  include root is the submodule.  utils.cc needs abseil for one function (HexFromArgb): system abseil for
-#  now, a portability item for mobile builds.
-find_package(absl REQUIRED)
+#  include root is the submodule.  utils.cc includes abseil for one function (HexFromArgb); absl-shim/
+#  provides just that, so no platform needs abseil.
 set(MCU_DIR "${SUMI_ROOT}/material-color-utilities")
 file(GLOB MCU_SOURCES
   "${MCU_DIR}/cpp/cam/*.cc" "${MCU_DIR}/cpp/contrast/*.cc" "${MCU_DIR}/cpp/dislike/*.cc"
@@ -32,7 +31,7 @@ file(GLOB MCU_SOURCES
 list(FILTER MCU_SOURCES EXCLUDE REGEX "_test\\.cc$")
 add_library(materialcolor STATIC ${MCU_SOURCES})
 target_include_directories(materialcolor PUBLIC "${MCU_DIR}")
-target_link_libraries(materialcolor PUBLIC absl::strings)
+target_include_directories(materialcolor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/absl-shim")
 # temperature_cache.h uses std::optional without including <optional> (upstream; it compiles there by
 #  luck of include order), so it is force-included rather than patching the submodule
 target_compile_options(materialcolor PRIVATE -include optional)
