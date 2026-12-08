@@ -160,6 +160,30 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
     set by ugui's `refreshSelPopup`.
   - Not verified here: Move to Layer with several layers, Edit Image.
   - Testing: select with `agent-display.sh drag` (a rectangle). The select tool ignored `stroke` and taps.
+- **Paper Patch panel** (`RegionPanel.qml`): patches were made and selected all along (Insert menu's Patch,
+  the "..." chip with the select tool), but the ugui region panel is never visible in the host, so a
+  selected patch looked like nothing happened. The QML panel shows while `canvas.regionSelected`:
+  connected toolbars, the five kinds as a segmented choice (Lined, Squared, Dotted, Music, Coordinate
+  System; ugui has a dropdown, five buttons fit) beside Background, Outline, Level (enabled only when
+  `regionAngled`) and Delete, with the spacing slider stacked under both. The frame and handles stay
+  core-drawn.
+  - **Same code as ugui**: the kind pick, the slider step and the end of a drag were moved out of
+    `buildRegionPanel()`'s lambdas into `MainWindow::setSelRegionKind`, `slideSelRegionSpacing` and
+    `endSelRegionSlide`, which both panels call; toggles, Level and Delete use `editSelRegion` / `ID_DELSEL`
+    as the ugui buttons do. So undo is the same: one step per tap, one per slider drag (the drag previews,
+    and `endRegionSlide` on release puts the start back and records the result - see ruling-regions.md).
+    The keyboard's slider steps are each a drag of their own.
+  - **State**: `SumiHost::selectedRegion` (outline bounds and view in canvas px, kind, spacing, slider
+    position, toggles, angled, sliding). It is mixed into `uiStateHash`, rect included, so the panel follows
+    pan, zoom, rotate and resize. The slider's value is a `Binding` with `when: !pressed`, so the core's
+    value (undo, kind change) never fights a drag.
+  - **Placement** as ugui's `RegionPanel::calcOffset`: below the patch, else above, right, left, else over
+    it at its bottom left (the "..." chip and the size handle are bottom right), clamped into the canvas.
+    The gap is `Tokens.regionPanelGap` 32, not the selection bar's 12: at 12 the panel sat on the size
+    handle (about 16 past the corner, hit radius ~13) and the rotate grip (24 above).
+  - Verified in agent-display: create, every kind, spacing drag, Background/Outline, rotate then Level,
+    Delete, undo of each as one step, the over-the-patch placement. Not checked: tooltips (none yet), a
+    patch on a locked layer, the Coordinate System's "+" menu entry with the panel.
 - **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
 
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)

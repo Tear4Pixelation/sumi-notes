@@ -250,6 +250,17 @@ public:
   void buildRegionPanel();
   void syncRegionRow();
   void editSelRegion(const std::function<void(RulingRegionParams&)>& change);
+  // what the panel's controls do, shared by the ugui panel and the Qt host's (qthost.cpp): the kind menu's
+  //  pick (REGION_LINED ... REGION_AXES in mainwindow.cpp), a spacing slider step (pos 0..1, previewed;
+  //  returns the spacing) and the end of the drag (records it as one undo step)
+  void setSelRegionKind(int kind);
+  Dim slideSelRegionSpacing(real pos);
+  void endSelRegionSlide();
+  bool selRegionSliding() const { return bool(regionSlideStart); }
+  // the panel's readouts: kind of a region's ruling, its title, the slider position of a spacing
+  static int regionKindOf(const RulingRegionParams& params);
+  static const char* regionKindName(int kind);
+  static real regionSliderPos(Dim spacing, bool staff);
   // "Place your tag" under the toolbar while page tags ride on the pointer (docs/agent/page-tags.md)
   Toolbar* tagPlaceHint = NULL;
   TextBox* tagPlaceHintText = NULL;

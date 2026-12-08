@@ -83,6 +83,7 @@ qt_add_qml_module(SumiQt
     qml/MenuItemDelegate.qml
     qml/OptionsRow.qml
     qml/SelectionBar.qml
+    qml/RegionPanel.qml
     qml/Snackbar.qml
     qml/PageIndicator.qml
     qml/EditorMenus.qml

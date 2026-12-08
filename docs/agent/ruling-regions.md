@@ -114,7 +114,10 @@ selection in `RegionSelector` (`selection.cpp`), the UI in `ScribbleArea` and th
   `SDL_FINGERUP` puts the old parameters back and commits the result with `setSelRegionParams()` - the
   `RegionChangedItem` records whatever is on the region when it is made, so skipping the restore would
   make undo a no-op. Both call `doRefresh()`: panel clicks are not canvas input, which is what normally
-  repaints, so without it edits only showed after the next pointer event.
+  repaints, so without it edits only showed after the next pointer event. The kind pick and the slider's
+  step / release live in `MainWindow::setSelRegionKind`, `slideSelRegionSpacing` and `endSelRegionSlide`,
+  shared with the Qt host's panel (`RegionPanel.qml`, qt-spike.md), so change them there, not in the
+  ugui widgets' callbacks.
 - **A stroke begun in a region stays in it** (`RulingRegionParams::clampInside()` in `doMoveEvent`'s
   `MODE_STROKE`): each point outside is moved to the nearest point on the outline, so the pen slides along
   the edge like a ruler. Without it, a stroke running past the edge belonged to the region (by its centre)

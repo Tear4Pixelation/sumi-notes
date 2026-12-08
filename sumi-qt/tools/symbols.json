@@ -105,6 +105,14 @@
   "extra": [
     "folder_zip",
     "group_add",
-    "check"
+    "check",
+    "density_medium",
+    "grid_4x4",
+    "background_dot_small",
+    "music_note",
+    "line_axis",
+    "format_color_fill",
+    "border_outer",
+    "straighten"
   ]
 }

@@ -155,6 +155,18 @@ void SumiCanvas::syncFromCore()
     m_selectionPopupOpen = SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly);
     m_selectionPopupPos = QPointF(popupX, popupY);
     m_selectionPopupPasteOnly = pasteOnly;
+    SumiHost::RegionState region;
+    m_regionSelected = SumiHost::selectedRegion(&region);
+    if(m_regionSelected) {
+      m_regionRect = QRectF(QPointF(region.rect[0], region.rect[1]), QPointF(region.rect[2], region.rect[3]));
+      m_regionView = QRectF(QPointF(region.view[0], region.view[1]), QPointF(region.view[2], region.view[3]));
+      m_regionKind = region.kind;
+      m_regionSpacing = region.spacing;
+      m_regionSliderPos = region.sliderPos;
+      m_regionOpaque = region.opaque;
+      m_regionOutline = region.outline;
+      m_regionAngled = region.angled;
+    }
     ++m_revision;
     if(m_listsWanted)
       rebuildLists();
@@ -363,6 +375,74 @@ void SumiCanvas::closeSelectionPopup()
     return;
   SumiHost::closeSelectionPopup();
   syncFromCore();
+}
+
+QString SumiCanvas::regionKindTitle(int kind) const
+{
+  if(!m_ready)
+    return QString();
+  char title[256];
+  return SumiHost::regionKindTitle(kind, title, sizeof(title)) > 0 ? QString::fromUtf8(title) : QString();
+}
+
+// each edits the document: the canvas redraws, and syncFromCore reads the new params back
+void SumiCanvas::setRegionKind(int kind)
+{
+  if(!m_ready)
+    return;
+  SumiHost::setRegionKind(kind);
+  syncFromCore();
+  requestFrame();
+}
+
+qreal SumiCanvas::slideRegionSpacing(qreal sliderPos)
+{
+  return m_ready ? afterCore(qreal(SumiHost::slideRegionSpacing(float(sliderPos)))) : 0;
+}
+
+void SumiCanvas::endRegionSlide()
+{
+  if(!m_ready)
+    return;
+  SumiHost::endRegionSlide();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::toggleRegionOpaque()
+{
+  if(!m_ready)
+    return;
+  SumiHost::toggleRegionOpaque();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::toggleRegionOutline()
+{
+  if(!m_ready)
+    return;
+  SumiHost::toggleRegionOutline();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::levelRegion()
+{
+  if(!m_ready)
+    return;
+  SumiHost::levelRegion();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::deleteRegion()
+{
+  if(!m_ready)
+    return;
+  SumiHost::deleteRegion();
+  syncFromCore();
+  requestFrame();
 }
 
 void SumiCanvas::setTool(int tool)
