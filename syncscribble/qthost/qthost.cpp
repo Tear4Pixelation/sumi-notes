@@ -462,6 +462,8 @@ unsigned long long uiStateHash()
   mix(hash, std::hash<std::string>()(std::string(reinterpret_cast<const char*>(&pen), sizeof(pen))));
   mix(hash, currentPage());
   mix(hash, pageCount());
+  // the navigation bar's readout shows whole percent; finer steps would re-read the UI on every wheel tick
+  mix(hash, int(zoomLevel()*100 + 0.5f));
   mix(hash, app->hostSelPopupOpen);
   mix(hash, app->hostSelPopupPasteOnly);
   mix(hash, std::hash<double>()(app->hostSelPopupPos.x) ^ std::hash<double>()(app->hostSelPopupPos.y));
@@ -546,6 +548,32 @@ int pageCount()
 {
   ScribbleArea* area = activeArea();
   return area && area->scribbleDoc ? area->scribbleDoc->document->numPages() : 0;
+}
+
+// --- navigation bar
+
+void goToLastPage()
+{
+  // as the ugui status bar's button: SLOT(doCommand(ID_LASTPAGE)) -> ScribbleDoc -> ScribbleArea::jumpToPage
+  if(ScribbleApp::app && activeDoc())
+    ScribbleApp::app->doCommand(ID_LASTPAGE);
+}
+
+float zoomLevel()
+{
+  ScribbleArea* area = activeArea();
+  return area ? float(area->getZoom()) : 1;
+}
+
+float minZoom() { return ScribbleApp::cfg ? ScribbleApp::cfg->Float("MIN_ZOOM") : 0.1f; }
+float maxZoom() { return ScribbleApp::cfg ? ScribbleApp::cfg->Float("MAX_ZOOM") : 10.0f; }
+
+void setZoom(float zoom, bool snap)
+{
+  ScribbleArea* area = activeArea();
+  if(!area || !(zoom > 0))
+    return;
+  area->zoomCenter(std::min(std::max(zoom, minZoom()), maxZoom()), snap);
 }
 
 // --- selection popup

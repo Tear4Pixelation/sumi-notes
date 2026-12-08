@@ -125,6 +125,21 @@ bool closeTab(int idx);
 int currentPage();
 int pageCount();
 
+// --- the navigation bar (the ugui status bar, MainWindow::createScribbleAreaWidget): what its buttons do
+//  that no Action does.  Back/forward, previous/next page and Reset Zoom are Actions (actionPrevious_View,
+//  actionNext_View, action_Previous_Page, action_Next_Page, actionReset_Zoom).
+// the status bar's Last Page button: ID_LASTPAGE (a jump, so Back returns from it)
+void goToLastPage();
+// the active pane's zoom, 1 = 100%; mixed into uiStateHash
+float zoomLevel();
+// cfg MIN_ZOOM / MAX_ZOOM, which the zoom field clamps to
+float minZoom();
+float maxZoom();
+// ScribbleArea::zoomCenter about the view's centre, clamped to the range: the zoom button's drag (snap false
+//  while dragging, true at the end, as ugui snaps on release) and a typed percent (never snapped, so a
+//  deliberate 105% is not pulled to fit width)
+void setZoom(float zoom, bool snap);
+
 // --- the selection popup: the core asks for it where ugui would open its own (ScribbleApp::showSelToolbar);
 //  x, y is the corner it is anchored at, in canvas logical pixels.  pasteOnly: a tap on empty space offering
 //  only Paste.  It closes on the next press on the canvas, or when the host closes it.

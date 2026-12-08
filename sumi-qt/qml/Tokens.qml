@@ -117,9 +117,10 @@ QtObject {
     // snackbar (M3): inverse surface
     readonly property color snackbarContainer: MaterialColors.inverseSurface
     readonly property color textOnSnackbar: MaterialColors.inverseOnSurface
-    // page indicator: a quiet chip over the canvas
-    readonly property color chipContainer: MaterialColors.surfaceContainerHighest
-    readonly property color textOnChip: MaterialColors.onSurfaceVariant
+    // navigation bar (NavigationBar.qml): its readouts in the toolbar's content color, a field being typed
+    //  in outlined like a focused text field
+    readonly property color navReadoutText: iconOnToolbar
+    readonly property color navFieldOutline: fieldOutlineFocused
     // elevation level 3 (Hiki: shadow 6 dp): the shadow role, at the selection popup's softness
     readonly property color shadow: Qt.alpha(MaterialColors.shadow, 0.45)
     readonly property int shadowOffsetY: 3
@@ -164,7 +165,7 @@ QtObject {
     readonly property int labelLargeSize: 14           // menu items, tabs, snackbar action
     readonly property int labelLargeWeight: Font.Medium
     readonly property int bodyMediumSize: 14           // snackbar text
-    readonly property int labelMediumSize: 12          // page indicator
+    readonly property int labelMediumSize: 12
 
     // --- menus (Hiki's HikiMenu, M3 Expressive vertical menu) ---
     readonly property int menuMinWidth: 112
@@ -577,15 +578,19 @@ QtObject {
     readonly property int menuChoiceHeight: choiceHeight
     readonly property int menuChoiceInnerCorner: choiceInnerCorner
 
-    // --- snackbar, page indicator ---
+    // --- snackbar ---
     readonly property int snackbarHeight: 48
     readonly property int snackbarCorner: 4
     readonly property int snackbarPaddingH: 16
     readonly property int snackbarMargin: 24
     readonly property int snackbarDurationMs: 4000
-    readonly property int chipHeight: 32
-    readonly property int chipCorner: 8
-    readonly property int chipPaddingH: 12
+
+    // --- navigation bar (NavigationBar.qml; the ugui status bar): bottom left, toolbarMargin from the edges ---
+    readonly property int navReadoutPaddingH: 8       // a readout's text from its 40 high slot's ends
+    readonly property int navFieldOutlineWidth: 2     // a readout being typed in (M3 focused text field)
+    // the zoom button's horizontal drag, ugui's numbers: zoom * zoomDragBase ^ (zoomDragRate * dx px)
+    readonly property real zoomDragBase: 1.25
+    readonly property real zoomDragRate: 0.05
 
     // --- motion (M3 Expressive fast spatial spring; effects as short tweens) ---
     readonly property real spatialSpring: 5.0      // SpringAnimation.spring

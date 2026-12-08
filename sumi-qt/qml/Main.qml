@@ -268,16 +268,17 @@ Window {
             onNavigated: window.sidebarOpen = false
         }
 
-        PageIndicator {
-            id: pageIndicator
+        // back/forward, the page stepper and the zoom (the ugui status bar), bottom left; below the floating
+        //  sidebar, which covers it while open on the left
+        NavigationBar {
+            id: navigationBar
             canvas: canvas
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: Tokens.toolbarMargin
+            x: Tokens.toolbarMargin
+            y: parent.height - height - Tokens.toolbarMargin
         }
 
         // the Pages view's select bar: over the canvas beside the sidebar's panel (it is wider than the
-        //  panel), at the bottom; on the right it stays above the page indicator
+        //  panel), at the bottom; it stays above the navigation bar where the two would overlap
         PageSelectBar {
             id: pageSelectBar
             controller: pagesController
@@ -285,8 +286,9 @@ Window {
             readonly property real panelEdge: window.sidebarPinned ? Tokens.toolbarMargin
                 : Tokens.toolbarMargin + Tokens.sidebarWidth + Tokens.sidebarFloatingGap
             x: window.sidebarOnLeft ? panelEdge : parent.width - width - panelEdge
+            readonly property bool overNavigation: navigationBar.visible && x < navigationBar.x + navigationBar.width
             y: parent.height - height - Tokens.toolbarMargin
-                - (window.sidebarOnLeft ? 0 : pageIndicator.height + Tokens.sidebarFloatingGap)
+                - (overNavigation ? navigationBar.height + Tokens.sidebarFloatingGap : 0)
         }
 
         Snackbar {
