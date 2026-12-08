@@ -12,6 +12,7 @@
 #include "pentoolbar.h"
 #include "mainwindow.h"
 #include "scribbleconfig.h"
+#include "resources.h"
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -21,6 +22,9 @@
 #include "ugui/svggui.h"
 #include "ugui/svggui_platform.h"
 #include "ulib/platformutil.h"
+
+// res_ui.cpp: the Preferences dialog's <pref> list, which the Qt Settings are built from too
+extern const char* prefInfoXML;
 
 namespace SumiHost {
 
@@ -439,6 +443,157 @@ void setConfigInt(const char* name, int value)
 {
   if(ScribbleApp::cfg)
     ScribbleApp::cfg->set(name, value);
+}
+
+// --- Settings ---
+
+const char* prefInfoXml() { return prefInfoXML; }
+const char* platformName() { return PLATFORM_NAME; }
+const char* platformType() { return PLATFORM_TYPE; }
+
+float configFloat(const char* name, float fallback)
+{
+  return ScribbleApp::cfg ? ScribbleApp::cfg->Float(name, fallback) : fallback;
+}
+
+int configString(const char* name, char* out, int maxLen)
+{
+  const char* value = ScribbleApp::cfg ? ScribbleApp::cfg->String(name, "") : "";
+  return copyOut(value ? value : "", out, maxLen);
+}
+
+float configDefault(const char* name)
+{
+  static ScribbleConfig* defaults = NULL;
+  if(!defaults)
+    defaults = new ScribbleConfig();  // the constructor runs init()
+  if(defaults->isInt(name))
+    return float(defaults->Int(name));
+  if(defaults->isFloat(name))
+    return defaults->Float(name);
+  return NAN;
+}
+
+// ScribbleConfig keys on the name pointer it was first given, so a write goes through the stored key
+//  (isInt() and the others return it) and never makes a new entry pointing at the host's temporary string
+static std::string prefsLibraryPath;  // libraryPath before the write, for hostPrefsChanged
+static void applyPrefs()
+{
+  if(ScribbleApp::app)
+    ScribbleApp::app->hostPrefsChanged(prefsLibraryPath);
+}
+
+bool setPrefInt(const char* name, int value)
+{
+  const char* key = ScribbleApp::cfg ? ScribbleApp::cfg->isInt(name) : NULL;
+  if(!key)
+    return false;
+  prefsLibraryPath = ScribbleApp::cfg->String("libraryPath", "");
+  ScribbleApp::cfg->set(key, value);
+  applyPrefs();
+  return true;
+}
+
+bool setPrefFloat(const char* name, float value)
+{
+  const char* key = ScribbleApp::cfg ? ScribbleApp::cfg->isFloat(name) : NULL;
+  if(!key)
+    return false;
+  prefsLibraryPath = ScribbleApp::cfg->String("libraryPath", "");
+  ScribbleApp::cfg->set(key, value);
+  applyPrefs();
+  return true;
+}
+
+bool setPrefString(const char* name, const char* value)
+{
+  const char* key = ScribbleApp::cfg ? ScribbleApp::cfg->isString(name) : NULL;
+  if(!key)
+    return false;
+  prefsLibraryPath = ScribbleApp::cfg->String("libraryPath", "");
+  ScribbleApp::cfg->set(key, value);
+  applyPrefs();
+  return true;
+}
+
+int pageSizePresetCount() { return int(ScribbleApp::pageSizePresets().size()); }
+
+int pageSizePresetTitle(int idx, char* out, int maxLen)
+{
+  auto presets = ScribbleApp::pageSizePresets();
+  return idx >= 0 && idx < int(presets.size()) ? copyOut(presets[idx].title, out, maxLen) : 0;
+}
+
+int pageSizePresetWidth(int idx)
+{
+  auto presets = ScribbleApp::pageSizePresets();
+  return idx >= 0 && idx < int(presets.size()) ? presets[idx].width : 0;
+}
+
+int pageSizePresetHeight(int idx)
+{
+  auto presets = ScribbleApp::pageSizePresets();
+  return idx >= 0 && idx < int(presets.size()) ? presets[idx].height : 0;
+}
+
+void resetPrefs()
+{
+  if(!ScribbleApp::cfg)
+    return;
+  prefsLibraryPath = ScribbleApp::cfg->String("libraryPath", "");
+  ScribbleApp::cfg->init();
+  // the library stays where it is: init() empties libraryPath, which is not a request to move it
+  ScribbleApp::cfg->set("libraryPath", prefsLibraryPath.c_str());
+  applyPrefs();
+}
+
+void clearDocPrefs()
+{
+  if(ScribbleApp::app && activeDoc())
+    ScribbleApp::app->resetDocPrefs();
+}
+
+int buildInfo(char* out, int maxLen)
+{
+  std::string info = std::string("Build ") + PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER) + ", " + __DATE__
+      + (IS_DEBUG ? " (debug)" : "");
+  return copyOut(info, out, maxLen);
+}
+
+int translate(const char* text, char* out, int maxLen)
+{
+  return copyOut(_(text), out, maxLen);
+}
+
+bool openHelp()
+{
+  return ScribbleApp::app && ScribbleApp::app->openHelp();
+}
+
+int configValueText(const char* name, char* out, int maxLen)
+{
+  ScribbleConfig* cfg = ScribbleApp::cfg;
+  if(!cfg)
+    return -1;
+  if(cfg->isInt(name))
+    return copyOut(std::to_string(cfg->Int(name)), out, maxLen);
+  if(cfg->isFloat(name))
+    return copyOut(fstring("%g", cfg->Float(name)), out, maxLen);
+  if(cfg->isString(name))
+    return copyOut(cfg->String(name, ""), out, maxLen);
+  return -1;
+}
+
+bool setConfigValue(const char* name, const char* value)
+{
+  ScribbleConfig* cfg = ScribbleApp::cfg;
+  if(!cfg)
+    return false;
+  prefsLibraryPath = cfg->String("libraryPath", "");
+  if(!cfg->setConfigValue(name, value))
+    return false;
+  applyPrefs();
+  return true;
 }
 
 static std::vector<OutlineEntry> listedOutline;

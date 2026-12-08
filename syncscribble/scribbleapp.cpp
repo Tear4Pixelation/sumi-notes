@@ -3822,6 +3822,22 @@ void ScribbleApp::openPreferences()
   });
 }
 
+#if SUMI_QT_HOST
+void ScribbleApp::hostPrefsChanged(const std::string& prevLibraryPath)
+{
+  reloadConfig();
+  if(activeDoc())
+    activeDoc()->updateGhostPage();
+  std::string newLibraryPath = StringRef(cfg->String("libraryPath")).trimmed().toString();
+  if(libraryManaged() && newLibraryPath != prevLibraryPath) {
+    cfg->set("libraryPath", prevLibraryPath.c_str());
+    if(!newLibraryPath.empty())
+      relocateLibrary(newLibraryPath);
+  }
+  writeConfigFile();
+}
+#endif
+
 // pick up config changes and persist them; the Preferences dialog defers its writes until OK, but the
 //  tools' settings popups write each change as it is made, so they call this straight away
 void ScribbleApp::applyConfigChanges()

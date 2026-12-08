@@ -5,6 +5,8 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QTabletEvent>
+#include <QXmlStreamReader>
+#include <cmath>
 #include "qthost_api.h"
 
 static int commandLineArgc = 0;
@@ -545,4 +547,167 @@ bool SumiCanvas::renameLayer(int id, const QString& name)
 bool SumiCanvas::setLayerLocked(int id, bool locked) { return m_ready && afterCore(SumiHost::setLayerLocked(id, locked)); }
 bool SumiCanvas::setLayerHidden(int id, bool hidden) { return m_ready && afterCore(SumiHost::setLayerHidden(id, hidden)); }
 bool SumiCanvas::moveLayer(int fromIdx, int toIdx) { return m_ready && afterCore(SumiHost::moveLayer(fromIdx, toIdx)); }
+
+// --- Settings ---
+
+// the core's translation (keyed by the English text, as every ugui label is)
+static QString translated(const QString& text)
+{
+  if(text.isEmpty())
+    return text;
+  char out[1024];
+  return SumiHost::translate(text.toUtf8().constData(), out, sizeof(out)) > 0 ? QString::fromUtf8(out) : text;
+}
+
+QVariantList SumiCanvas::preferences() const
+{
+  QVariantList result;
+  const QString platformName = QString::fromLatin1(SumiHost::platformName());
+  const QString platformType = QString::fromLatin1(SumiHost::platformType());
+  // trimmed: the raw string starts with a newline, and an XML declaration must come first
+  QXmlStreamReader xml(QByteArray(SumiHost::prefInfoXml()).trimmed());
+  while(!xml.atEnd()) {
+    if(xml.readNext() != QXmlStreamReader::StartElement || xml.name() != QLatin1String("pref"))
+      continue;
+    const QXmlStreamAttributes attrs = xml.attributes();
+    const QStringList excluded = attrs.value("exclude").toString().split(',', Qt::SkipEmptyParts);
+    if(excluded.contains(platformName) || excluded.contains(platformType))
+      continue;
+    const QString type = attrs.value("type").toString();
+    QVariantMap pref{
+      {"name", attrs.value("name").toString()},
+      {"type", type},
+      {"group", attrs.value("group").toString()},
+      {"level", attrs.value("level").toInt()},
+      {"title", translated(attrs.value("title").toString())},
+      {"description", translated(attrs.value("description").toString())},
+    };
+    if(attrs.hasAttribute("min")) pref["min"] = attrs.value("min").toDouble();
+    if(attrs.hasAttribute("max")) pref["max"] = attrs.value("max").toDouble();
+    pref["step"] = attrs.hasAttribute("step") ? attrs.value("step").toDouble() : 1.0;
+    if(attrs.hasAttribute("enum")) {
+      const QStringList labels = attrs.value("enum").toString().split(';', Qt::SkipEmptyParts);
+      const QStringList values = attrs.value("enumvals").toString().split(';', Qt::SkipEmptyParts);
+      QVariantList choices;
+      for(int i = 0; i < labels.size(); ++i) {
+        // a string pref (docFileExt) stores the label itself; an int one the index or its enumvals entry
+        QVariant value = type == QLatin1String("string") ? QVariant(labels[i])
+            : QVariant(i < values.size() ? values[i].toInt() : i);
+        // file extensions are not words to translate (the ugui dialog leaves docFileExt alone too)
+        const QString label = type == QLatin1String("string") ? labels[i] : translated(labels[i]);
+        choices.append(QVariantMap{{"label", label}, {"value", value}});
+      }
+      pref["choices"] = choices;
+    }
+    result.append(pref);
+  }
+  return result;
+}
+
+QVariant SumiCanvas::prefValue(const QString& name, const QString& type) const
+{
+  if(!m_ready)
+    return QVariant();
+  const QByteArray key = name.toUtf8();
+  if(type == QLatin1String("bool"))
+    return SumiHost::configInt(key.constData(), 0) != 0;
+  if(type == QLatin1String("int"))
+    return SumiHost::configInt(key.constData(), 0);
+  if(type == QLatin1String("float"))
+    return double(SumiHost::configFloat(key.constData(), 0));
+  if(type == QLatin1String("string")) {
+    char text[1024];
+    SumiHost::configString(key.constData(), text, sizeof(text));
+    return QString::fromUtf8(text);
+  }
+  if(type == QLatin1String("pagesize"))
+    return QVariantMap{{"width", int(SumiHost::configFloat("pageWidth", 0) + 0.5f)},
+        {"height", int(SumiHost::configFloat("pageHeight", 0) + 0.5f)}};
+  return QVariant();
+}
+
+QVariant SumiCanvas::prefDefault(const QString& name) const
+{
+  const float value = SumiHost::configDefault(name.toUtf8().constData());
+  return std::isnan(value) ? QVariant() : QVariant(double(value));
+}
+
+bool SumiCanvas::setPref(const QString& name, const QString& type, const QVariant& value)
+{
+  if(!m_ready)
+    return false;
+  const QByteArray key = name.toUtf8();
+  bool written = false;
+  if(type == QLatin1String("bool"))
+    written = SumiHost::setPrefInt(key.constData(), value.toBool() ? 1 : 0);
+  else if(type == QLatin1String("int"))
+    written = SumiHost::setPrefInt(key.constData(), value.toInt());
+  else if(type == QLatin1String("float"))
+    written = SumiHost::setPrefFloat(key.constData(), value.toFloat());
+  else if(type == QLatin1String("string"))
+    written = SumiHost::setPrefString(key.constData(), value.toString().toUtf8().constData());
+  else if(type == QLatin1String("pagesize")) {
+    const QVariantMap size = value.toMap();
+    written = SumiHost::setPrefFloat("pageWidth", size.value("width").toFloat())
+        && SumiHost::setPrefFloat("pageHeight", size.value("height").toFloat());
+  }
+  syncFromCore();
+  requestFrame();
+  emit prefsChanged();
+  return written;
+}
+
+QVariantList SumiCanvas::pageSizes() const
+{
+  QVariantList result;
+  char title[256];
+  for(int i = 0; i < SumiHost::pageSizePresetCount(); ++i) {
+    SumiHost::pageSizePresetTitle(i, title, sizeof(title));
+    result.append(QVariantMap{{"label", QString::fromUtf8(title)},
+        {"width", SumiHost::pageSizePresetWidth(i)}, {"height", SumiHost::pageSizePresetHeight(i)}});
+  }
+  return result;
+}
+
+void SumiCanvas::resetPrefs()
+{
+  SumiHost::resetPrefs();
+  syncFromCore();
+  requestFrame();
+  emit prefsChanged();
+}
+
+void SumiCanvas::clearDocPrefs()
+{
+  SumiHost::clearDocPrefs();
+  syncFromCore();
+  requestFrame();
+}
+
+QString SumiCanvas::buildInfo() const
+{
+  char text[256];
+  return SumiHost::buildInfo(text, sizeof(text)) > 0 ? QString::fromUtf8(text) : QString();
+}
+
+bool SumiCanvas::openHelp()
+{
+  return afterCore(SumiHost::openHelp());
+}
+
+QVariant SumiCanvas::configValueText(const QString& name) const
+{
+  char text[1024];
+  const int length = SumiHost::configValueText(name.toUtf8().constData(), text, sizeof(text));
+  return length < 0 ? QVariant() : QVariant(QString::fromUtf8(text));
+}
+
+bool SumiCanvas::setConfigValue(const QString& name, const QString& value)
+{
+  const bool written = SumiHost::setConfigValue(name.toUtf8().constData(), value.toUtf8().constData());
+  syncFromCore();
+  requestFrame();
+  emit prefsChanged();
+  return written;
+}
 

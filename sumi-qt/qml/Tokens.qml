@@ -51,6 +51,29 @@ QtObject {
     readonly property color fieldOutline: MaterialColors.outline
     readonly property color fieldOutlineFocused: MaterialColors.primary
     readonly property color scrim: Qt.alpha(MaterialColors.scrim, 0.32)
+    // settings (Hiki's Settings dialog, hiki/docs/ui-settings.md): the dialog is the window surface, its
+    //  categories a connected list on it, the page a pane with connected lists of rows
+    readonly property color settingsContainer: MaterialColors.surfaceContainer
+    readonly property color settingsTitle: MaterialColors.onSurface
+    readonly property color settingsText: MaterialColors.onSurface
+    readonly property color settingsSubtle: MaterialColors.onSurfaceVariant      // supporting text, headers
+    readonly property color settingsCategory: MaterialColors.surfaceBright        // a category item at rest
+    readonly property color settingsCategorySelected: MaterialColors.secondaryContainer
+    readonly property color textOnSettingsCategorySelected: MaterialColors.onSecondaryContainer
+    readonly property color settingsSearchField: MaterialColors.surfaceContainerHighest
+    readonly property color settingsPane: MaterialColors.dark ? MaterialColors.surfaceContainerHigh : MaterialColors.surfaceContainerLowest
+    readonly property color settingsItem: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainerLow
+    readonly property color settingsMatch: MaterialColors.tertiaryContainer      // a row the search found
+    readonly property color textOnSettingsMatch: MaterialColors.onTertiaryContainer
+    readonly property color settingsControl: MaterialColors.primary               // switch on, slider
+    readonly property color textOnSettingsControl: MaterialColors.onPrimary
+    readonly property color settingsTrack: MaterialColors.surfaceContainerHighest // switch off, slider rest
+    readonly property color settingsTrackOutline: MaterialColors.outline
+    readonly property color settingsSliderInactive: MaterialColors.secondaryContainer // M3 slider, past the handle
+    readonly property color settingsChoice: MaterialColors.secondaryContainer     // an unselected choice (tonal)
+    readonly property color settingsChoiceSelected: MaterialColors.secondary
+    readonly property color textOnSettingsChoiceSelected: MaterialColors.onSecondary
+    readonly property color settingsDanger: MaterialColors.error
     // snackbar (M3): inverse surface
     readonly property color snackbarContainer: MaterialColors.inverseSurface
     readonly property color textOnSnackbar: MaterialColors.inverseOnSurface
@@ -98,6 +121,7 @@ QtObject {
     // --- menus (Hiki's HikiMenu, M3 Expressive vertical menu) ---
     readonly property int menuMinWidth: 112
     readonly property int menuMaxWidth: 280
+    readonly property int dropdownMinWidth: 200       // a menu field's menu (user decision 2026-12-08)
     readonly property int menuItemHeight: 48
     readonly property int menuGroupPadding: 4         // all sides (Hiki, user decision 2026-11-14)
     readonly property int menuItemPaddingH: 12
@@ -169,6 +193,72 @@ QtObject {
     readonly property int textButtonHeight: 40
     readonly property int textButtonPaddingH: 12
 
+    // --- settings (Hiki: ui-settings.md, SettingsDialog.kt) ---
+    readonly property int settingsWideWindow: 840      // from here a dialog, below it full screen
+    readonly property int settingsWindowInset: 80      // the dialog: the window less this, up to the caps
+    readonly property int settingsMaxWidth: 1120
+    readonly property int settingsMaxHeight: 840
+    readonly property int settingsSplitWidth: 760      // below it the list and the page take turns
+    readonly property int settingsSidebarWidth: 304
+    readonly property int settingsSidebarWidthFullScreen: 280
+    readonly property int settingsSidebarPaddingH: 12
+    readonly property int settingsSidebarPaddingTop: 12
+    readonly property int settingsSidebarPaddingBottom: 16
+    readonly property int settingsHeaderHeight: 56
+    readonly property int settingsHeaderSize: 28       // headlineMedium
+    readonly property int searchFieldHeight: 48
+    readonly property int searchFieldIconInset: 16
+    readonly property int searchFieldTextInset: 52     // icon 20 at 16, then 16
+    readonly property int searchFieldAbove: 4
+    readonly property int searchFieldBelow: 8
+    readonly property int settingsGroupLabelPaddingStart: 16
+    readonly property int settingsGroupLabelPaddingTop: 16
+    readonly property int settingsGroupLabelPaddingBottom: 6
+    readonly property int settingsCategoryHeight: 48
+    readonly property int settingsResultHeight: 40
+    readonly property int settingsResultIndent: 48     // a result's label under its category's label
+    readonly property int settingsListGap: 2
+    readonly property int settingsListOuterCorner: 16
+    readonly property int settingsListInnerCorner: 4
+    readonly property int settingsCategoryIconInset: 16
+    readonly property int settingsCategoryLabelInset: 48
+    readonly property int settingsPaneMargin: 8        // top, end and bottom
+    readonly property int settingsPaneCorner: 20       // concentric with the dialog's 28
+    readonly property int settingsPageMaxWidth: 720
+    readonly property int settingsPagePaddingTop: 32
+    readonly property int settingsPagePaddingH: 40
+    readonly property int settingsPagePaddingHNarrow: 16
+    readonly property int settingsPagePaddingBottom: 64
+    readonly property int settingsTitleSize: 32
+    readonly property int settingsTitleLineHeight: 40
+    readonly property int settingsSectionGap: 24
+    readonly property int settingsTextInset: 16        // every text starts this far inside the content edge
+    readonly property int settingsCloseInset: 12       // the close button from the pane's top and end
+    readonly property int settingRowMinHeight: 56
+    readonly property int settingRowPaddingV: 8
+    readonly property int settingRowPaddingH: 16
+    readonly property int settingRowGap: 16            // between the texts and the control
+    readonly property int settingHeadlineSize: 16
+    readonly property int settingHeadlineLineHeight: 24
+    readonly property int settingSupportingSize: 14
+    readonly property int settingSupportingLineHeight: 20
+    readonly property int switchWidth: 52
+    readonly property int switchHeight: 32
+    readonly property int switchHandleOff: 16
+    readonly property int switchHandleOn: 24
+    readonly property int switchHandlePressed: 28
+    readonly property int choiceHeight: 40
+    readonly property int choicePaddingH: 16
+    readonly property int choiceInnerCorner: 8
+    readonly property int settingTextMinWidth: 240     // a control that leaves the texts less goes below them
+    readonly property int settingLongTextChars: 90     // a slider goes below a description longer than this
+    readonly property int sliderTrackHeight: 16
+    readonly property int sliderHandleWidth: 4
+    readonly property int sliderHandleHeight: 44
+    readonly property int sliderWidth: 240
+    readonly property int maxSearchResults: 5          // per category in the sidebar, then "N more"
+    readonly property int matchPulseMs: 600
+    readonly property real matchPulseOpacity: 0.16
     // --- floating row below the top bar ---
     readonly property int toolbarTopMargin: 12        // below the top bar
     readonly property int selectionBarOffset: 12      // from the selection's corner

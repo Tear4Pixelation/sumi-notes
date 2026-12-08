@@ -100,6 +100,41 @@ bool editorTabBar();
 int configInt(const char* name, int fallback);
 void setConfigInt(const char* name, int value);
 
+// --- Settings (docs/agent/qt-spike.md, "Settings"): the Preferences dialog's data ---
+// prefInfoXml is res_ui.cpp's prefInfoXML, the <pref> list the ugui dialog is built from; a pref whose
+//  exclude names platformName() or platformType() is not offered.
+const char* prefInfoXml();
+const char* platformName();
+const char* platformType();
+// typed reads of the global config; a name the config does not have reads as the fallback
+float configFloat(const char* name, float fallback);
+int configString(const char* name, char* out, int maxLen);
+// the value a fresh config has (ScribbleConfig::init), for a setting's Reset; NAN if it is not a number
+float configDefault(const char* name);
+// writes a pref and applies it at once, as the ugui tool popups do (ScribbleApp::applyConfigChanges):
+//  there is no Save.  False when the config has no such key of that type.
+bool setPrefInt(const char* name, int value);
+bool setPrefFloat(const char* name, float value);
+bool setPrefString(const char* name, const char* value);
+// the Default page size choices (ScribbleApp::pageSizePresets); a pick sets pageWidth and pageHeight
+int pageSizePresetCount();
+int pageSizePresetTitle(int idx, char* out, int maxLen);
+int pageSizePresetWidth(int idx);
+int pageSizePresetHeight(int idx);
+// the Advanced page's buttons: Reset Preferences (every pref back to its default) and Clear Doc. Config.
+void resetPrefs();
+void clearDocPrefs();
+// "Sumi 3, build <rev> <date>" for the About section
+int buildInfo(char* out, int maxLen);
+// the app's translation of an English UI text (resources.cpp _(), keyed by the English text)
+int translate(const char* text, char* out, int maxLen);
+// opens the help document (ScribbleApp::openHelp), the About page's Help
+bool openHelp();
+// any config key as text, for the Advanced page's config editor (the ugui dialog's Config Edit): -1 when
+//  the config has no such key.  setConfigValue parses the text by the key's type and applies it.
+int configValueText(const char* name, char* out, int maxLen);
+bool setConfigValue(const char* name, const char* value);
+
 // --- the sidebar's lists (docs/agent/sidebar.md), of the active document ---
 // The outline: outlineCount() rebuilds the list (loading pages not yet loaded, once per document, as the
 //  ugui sidebar does) and the others read entry `idx` of it.  Levels are the displayed (normalized) ones.

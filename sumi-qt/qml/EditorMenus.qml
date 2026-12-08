@@ -69,7 +69,7 @@ Item {
               { action: "actionConvert_Subpage", icon: "ic_menu_pages" },
               { action: "actionChange_Margin", icon: "ic_menu_stretch" } ],
             [ { action: "actionTheme", icon: "ic_menu_add_color" },
-              { action: "actionPreferences", icon: "ic_menu_settings" } ],
+              { action: "actionPreferences", icon: "ic_menu_settings", onTriggered: () => menus.hostWindow.openSettings() } ],
             [ { action: "actionDelete_Page", icon: "ic_menu_discard", danger: true } ]
         ]
     }

@@ -263,6 +263,9 @@ public:
   bool hostSelPopupOpen = false;
   bool hostSelPopupPasteOnly = false;
   Point hostSelPopupPos;
+  // the Qt Settings wrote a pref: what the Preferences dialog's OK does, at once (the ghost page for the
+  //  default page size, a new libraryPath moving the documents), then the config is saved
+  void hostPrefsChanged(const std::string& prevLibraryPath);
 #endif
   void doCommand(int cmd);
   void setClipboard(Clipboard* cb, const Page* srcpage, int flags);

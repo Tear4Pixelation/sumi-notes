@@ -15,6 +15,9 @@ T.Popup {
 
     required property SumiCanvas canvas
     property var groups: []
+    // narrowest the menu gets: M3's 112, more for a drop-down (a settings menu field), which looks lost
+    //  when it is much narrower than the field it opens from
+    property int minWidth: Tokens.menuMinWidth
 
     property var openSubmenuEntry: null
     // which item's submenu is open, by key: an entry reaches a delegate as a copy (a Repeater's modelData),
@@ -130,7 +133,7 @@ T.Popup {
         property bool inSubmenu: false
         spacing: Tokens.menuGroupGap
         width: {
-            let widest = Tokens.menuMinWidth
+            let widest = column.popup.minWidth
             for (let i = 0; i < children.length; ++i)
                 widest = Math.max(widest, children[i].contentWidth || 0)
             return Math.min(Tokens.menuMaxWidth, widest)

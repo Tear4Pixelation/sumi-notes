@@ -211,6 +211,14 @@ Window {
 
     TextDialog { id: textDialog }
 
+    // the core's Preferences dialog is ugui's; the Qt UI has its own (Ctrl+P, the overflow menu)
+    SettingsDialog {
+        id: settingsDialog
+        canvas: canvas
+        textDialog: textDialog
+    }
+    function openSettings() { settingsDialog.openSettings() }
+
     EditorMenus {
         id: menus
         canvas: canvas
@@ -222,7 +230,8 @@ Window {
     readonly property var shortcutOverrides: ({
         actionFullscreen: () => menus.toggleFullscreen(),
         actionExit: () => Qt.quit(),
-        actionShow_Sidebar: () => window.toggleSidebar()
+        actionShow_Sidebar: () => window.toggleSidebar(),
+        actionPreferences: () => window.openSettings()
     })
     readonly property var coreShortcuts: canvas.ready ? canvas.shortcuts() : []
     Instantiator {

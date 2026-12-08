@@ -106,6 +106,20 @@ public:
   Q_INVOKABLE bool setLayerLocked(int id, bool locked);
   Q_INVOKABLE bool setLayerHidden(int id, bool hidden);
   Q_INVOKABLE bool moveLayer(int fromIdx, int toIdx);
+  // Settings (SettingsDialog.qml): the Preferences dialog's <pref> list as {name, type, group, level, title,
+  //  description, min, max, step, choices: [{label, value}]}, this platform's only.  A write applies at
+  //  once and is saved (there is no OK), then prefsChanged fires so every row reads its value again.
+  Q_INVOKABLE QVariantList preferences() const;
+  Q_INVOKABLE QVariant prefValue(const QString& name, const QString& type) const;
+  Q_INVOKABLE QVariant prefDefault(const QString& name) const;  // undefined when it has no number default
+  Q_INVOKABLE bool setPref(const QString& name, const QString& type, const QVariant& value);
+  Q_INVOKABLE QVariantList pageSizes() const;  // {label, width, height}
+  Q_INVOKABLE void resetPrefs();
+  Q_INVOKABLE void clearDocPrefs();
+  Q_INVOKABLE QString buildInfo() const;
+  Q_INVOKABLE bool openHelp();
+  Q_INVOKABLE QVariant configValueText(const QString& name) const;  // undefined: no such key
+  Q_INVOKABLE bool setConfigValue(const QString& name, const QString& value);
 
 signals:
   void readyChanged();
@@ -115,6 +129,7 @@ signals:
   void swatchesChanged();
   void listsWantedChanged();
   void listsChanged();
+  void prefsChanged();
   // something the core would have shown in a ugui window the Qt UI has no version of yet
   void notice(const QString& text);
 

@@ -173,6 +173,53 @@ Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline and layer tab
   `outline(false)`, the serialized layer table and the current layer.
 - Not yet: Pages view, row drag (nesting, reordering), resizing the width, search.
 
+## Settings (`SettingsDialog.qml`, `SettingRow.qml`, `SettingsCatalog.js`)
+
+Hiki's Settings dialog (`hiki/docs/ui-settings.md`) in place of ugui's Preferences: Ctrl+P and the overflow
+menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`).
+
+- **Data.** The rows come from the same `prefInfoXML` (`res_ui.cpp`) the ugui dialog is built from, read
+  through `SumiHost::prefInfoXml()` and parsed on the Qt side (`SumiCanvas::preferences()`, platform
+  `exclude` applied). The raw string starts with a newline, so it is trimmed: `QXmlStreamReader` rejects an
+  XML declaration that is not first, and the list came back empty.
+- **Catalog.** `SettingsCatalog.js` (Hiki's `SettingsCatalog.kt`) places each pref on a page and section and
+  gives it aliases (`keywords`). Pages: Pages, Pen & Touch, Ruled Tools, Shapes (Writing); Interface,
+  Library, Advanced, About (App). A pref the catalog does not list still shows, on its `group`'s page under
+  Other, found by its own texts. `showAdvPrefs` is hidden (everything shows). The ugui buttons became rows:
+  Reset Prefs is Reset preferences and Clear document settings, Config Edit is "Edit a config value"
+  (key, then value, via `configValueText`/`setConfigValue`), About Sumi is the About page, which also has
+  Help (`openHelp`; CMake copies `Intro.svg` beside the executable, where `appDir` points).
+- **Dependencies:** a catalog entry's `requires` lists prefs that must be non-zero; while one is off the
+  row is at 38%, not interactive, and its supporting text says what it needs. Listed: the shape snaps and
+  scratch-out under Snap to shape after holding, Scratch-out eagerness also under Scratch out without
+  holding, Minimum reflow word break under Insert space reflow.
+- **Translation:** pref titles, descriptions and choice labels go through the core's `_()`
+  (`SumiHost::translate`), except `docFileExt`'s extensions. The catalog's own texts are English only.
+- **Writing applies at once** (no OK, as the ugui tool popups): `setPrefInt/Float/String` write through
+  the config's stored key (it keys on the name pointer) and call `ScribbleApp::hostPrefsChanged`, the
+  Preferences OK path: `reloadConfig`, the ghost page for the page size, a changed `libraryPath` moving the
+  library (`relocateLibrary`), then the config file. `prefsChanged` makes every row read its value again.
+  Sliders write when let go, since each write reloads the config and rebuilds the document list. Reset
+  Preferences keeps `libraryPath` (init() empties it, which is not a request to move the library).
+- **Controls:** bool a switch (whole row), 2 to 4 choices a connected button group (tonal
+  `secondaryContainer`, selected a `secondary` pill), more choices and the page size a menu field
+  (`MenuPopup` with `minWidth` 200, `dropdownMinWidth`: at M3's 112 the page size menu looked lost under
+  the field, user 2026-12-08), numbers a slider with value and Reset (default from a fresh `ScribbleConfig`),
+  strings their value edited in `TextDialog`. A control goes below the texts when it would leave them under
+  240, and a slider also below a description over 90 characters.
+- **Search** over title, description, choice labels and aliases plus the page's label and aliases; every
+  word must match, case and accents ignored, and at least one must be in the row's own texts (else a page
+  alias such as About's "help" lit every row of the page). Matched letters are bold (Hiki's 600 is not a
+  weight the UI font has). Categories filter, with up to 5 matching settings under each
+  and "N more"; the open page stays if it has matches; matching rows are `tertiaryContainer`; a result
+  scrolls its row to the middle and pulses it. Ctrl+F or `/` focuses the field, Enter takes the first result.
+  Escape closes the text dialog or menu first, then Settings.
+- Sizes are Hiki's (dialog = window less 80 up to 1120 x 840; full screen below 840 with a 280 sidebar;
+  list and page take turns below 760, the page with a back arrow). The agent display is fixed at
+  1280 x 720, so the narrow modes were checked by raising the two thresholds in a throwaway build.
+- Left out: a "Check for update now" row (the result comes as a message box the host skips, and the check
+  still asks styluslabs.com), and translating the catalog's texts. The help document is still Write's.
+
 ## Traps found
 
 - **Uninitialized `SDL_Rect` in `getScreenPageDims()`** with no video subsystem gave a garbage page
