@@ -9,11 +9,12 @@ import Sumi
 //  editor/FormattingBar.kt): M3 Expressive floating toolbars, 48 high instead of 64, joined like
 //  segmented buttons where they meet.
 QtObject {
-    // Hiki's two color styles for toolbars and menus: vibrant (default) and standard
-    property bool vibrant: true
+    // Hiki's two color styles for toolbars and menus: vibrant and standard (default: user 2026-12-08, the
+    //  toolbars a plain surface like the tab row, not tertiary)
+    property bool vibrant: false
 
     // --- color roles: toolbar and its menus share one style (Hiki, user decision 2026-11-14) ---
-    readonly property color toolbarContainer: vibrant ? MaterialColors.tertiaryContainer : MaterialColors.surfaceContainerLow
+    readonly property color toolbarContainer: vibrant ? MaterialColors.tertiaryContainer : MaterialColors.surfaceContainerHighest
     readonly property color iconOnToolbar: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface  // content and state layer
     readonly property color selectedContainer: vibrant ? MaterialColors.tertiary : MaterialColors.tertiaryContainer
     readonly property color iconOnSelected: vibrant ? MaterialColors.onTertiary : MaterialColors.onTertiaryContainer
@@ -32,8 +33,9 @@ QtObject {
     // tabs are joined surfaces like the toolbars: the open ones quiet, the active one in the toolbar's color
     readonly property color tabContainer: MaterialColors.surfaceContainerHighest
     readonly property color tabText: MaterialColors.onSurfaceVariant
-    readonly property color activeTabContainer: toolbarContainer
-    readonly property color textOnActiveTab: iconOnToolbar
+    //  (standard style: the toolbar is the tab row's color, so the active tab keeps the tertiary container)
+    readonly property color activeTabContainer: MaterialColors.tertiaryContainer
+    readonly property color textOnActiveTab: MaterialColors.onTertiaryContainer
     // sidebar (Hiki's sidebar, hiki/docs/ui-sidebar.md).  Pinned it is Hiki's frame: the window surface
     //  around the sidebar and the bar, the canvas a rounded pane; floating, an elevated panel over the canvas.
     readonly property color windowFrame: MaterialColors.surfaceContainer
@@ -403,7 +405,7 @@ QtObject {
     readonly property int tagChipSpacing: 8
 
     // --- floating row below the top bar ---
-    readonly property int toolbarTopMargin: 12        // below the top bar
+    readonly property int toolbarTopMargin: 8         // below the top bar (user: 12 was large)
     readonly property int selectionBarOffset: 12      // from the selection's corner
 
     // --- snackbar, page indicator ---

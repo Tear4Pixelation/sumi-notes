@@ -100,8 +100,11 @@ material-color-utilities (submodule `material-color-utilities/`, C++ port, **202
 port has no 2025 spec; that port is the separate low-priority roadmap item, and it changes values, not
 role names). Inputs: seed (Sumi's accent `#2EA3CF` until the seed is decided), dark (true; not yet tied
 to the core's uiTheme), variant (TonalSpot), contrast (0). `Tokens.qml` holds every size and maps each
-component color onto a role, Hiki's way: vibrant (default) = `tertiaryContainer` bar with `tertiary`
-selected, standard = `surfaceContainerLow` with `tertiaryContainer` selected. No hex value in QML.
+component color onto a role, Hiki's way: vibrant = `tertiaryContainer` bar with `tertiary` selected,
+standard (default since 2026-12-08, user: the toolbars a plain surface like the tab row) =
+`surfaceContainerHighest`, the tabs' color, with `tertiaryContainer` selected. The active tab keeps
+`tertiaryContainer` in both, or it would vanish into the row. The toolbars sit `toolbarTopMargin` 8 below
+the top bar. No hex value in QML.
 
 - The library builds as the `materialcolor` static target: cam, contrast, dislike, dynamiccolor,
   palettes, scheme, temperature, plus `quantize/lab.cc` (LabFromInt). `utils.cc` includes **abseil** for one
