@@ -175,7 +175,8 @@ T.Popup {
             }
             Loader {
                 id: leadingLoader
-                x: Tokens.menuGroupPadding
+                // centred when narrower than the menu (user: the paper tiles centred, not left-aligned)
+                x: Math.max(Tokens.menuGroupPadding, (parent.width - leadingLoader.implicitWidth) / 2)
                 y: Tokens.menuGroupPadding
                 sourceComponent: column.leading
                 onLoaded: column.popup.leadingItem = item

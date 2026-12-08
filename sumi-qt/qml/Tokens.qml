@@ -449,6 +449,7 @@ QtObject {
     readonly property int paperMoreWidth: 64          // the recent row's "More" tile, which has no preview
     readonly property int paperTilePadding: 4
     readonly property int paperTileCorner: menuItemActiveCorner
+    readonly property int paperPreviewCorner: paperTileCorner - paperTilePadding  // concentric: previews and More's frame (user)
     readonly property int paperTileGap: menuItemGap
     readonly property int paperLabelGap: 2            // preview to label
     readonly property int paperLabelSize: labelMediumSize

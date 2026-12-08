@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Effects
 import Sumi
 
 // One paper layout in a chooser (the ugui Add Page tiles, addpagemenu.cpp): its preview, drawn by the core
@@ -53,6 +54,26 @@ Item {
             : "image://paper/" + tile.kind + "/" + tile.colors + "/" + tile.previewWidth + "x" + tile.previewHeight
               + "/" + encodeURIComponent(tile.layout) + "?" + tile.revision
         cache: true
+        // rounded like More's frame, concentric with the tile (user)
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: previewMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+    }
+    Item {
+        id: previewMask
+        width: tile.previewWidth
+        height: tile.previewHeight
+        layer.enabled: true
+        visible: false
+        Rectangle {
+            anchors.fill: parent
+            radius: Tokens.paperPreviewCorner
+            color: "black"
+        }
     }
     Text {
         visible: !tile.more && tile.kind === "tile"
@@ -73,7 +94,7 @@ Item {
         y: Tokens.paperTilePadding
         width: tile.previewWidth
         height: tile.previewHeight
-        radius: Tokens.paperTileCorner - Tokens.paperTilePadding
+        radius: Tokens.paperPreviewCorner
         color: "transparent"
         border.width: 1
         border.color: Tokens.paperMoreOutline
