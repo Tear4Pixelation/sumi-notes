@@ -88,7 +88,7 @@ qt_add_qml_module(SumiQt
     qml/SelectionBar.qml
     qml/RegionPanel.qml
     qml/Snackbar.qml
-    qml/PageIndicator.qml
+    qml/NavigationBar.qml
     qml/EditorMenus.qml
     qml/PaperChooser.qml
     qml/PaperTile.qml

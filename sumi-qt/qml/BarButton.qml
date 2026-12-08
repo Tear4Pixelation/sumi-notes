@@ -22,6 +22,13 @@ Item {
     //  then takes the place of the click
     signal secondaryClicked()
     property bool hasSecondary: false
+    // a sideways drag from the button (the navigation bar's zoom), only where something listens: once the
+    //  press moves past the drag threshold it is a drag, reported as dx from the press in px, and neither a
+    //  click nor a long press
+    property bool hasDrag: false
+    signal dragStarted()
+    signal dragged(real dx)
+    signal dragEnded()
 
     property bool springing: false
     property real widening: springing ? Tokens.pressWidening : 0
@@ -116,10 +123,42 @@ Item {
         enabled: button.enabled
         acceptedButtons: button.hasSecondary ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
         property bool longPressed: false
-        onPressed: { longPressed = false; button.springing = true; springHold.stop() }
-        onReleased: springHold.restart()
-        onCanceled: springHold.restart()
+        property bool dragging: false
+        property real pressSceneX: 0
+        // keeps the press when the pointer leaves the button sideways
+        preventStealing: button.hasDrag
+        onPressed: mouseEvent => {
+            longPressed = false
+            dragging = false
+            pressSceneX = mapToItem(null, mouseEvent.x, mouseEvent.y).x
+            button.springing = true
+            springHold.stop()
+        }
+        onPositionChanged: mouseEvent => {
+            if (!button.hasDrag || !pressed || longPressed)
+                return
+            const dx = mapToItem(null, mouseEvent.x, mouseEvent.y).x - pressSceneX
+            if (!dragging && Math.abs(dx) >= Qt.styleHints.startDragDistance) {
+                dragging = true
+                button.dragStarted()
+            }
+            if (dragging)
+                button.dragged(dx)
+        }
+        onReleased: {
+            springHold.restart()
+            if (dragging)
+                button.dragEnded()
+        }
+        onCanceled: {
+            springHold.restart()
+            if (dragging)
+                button.dragEnded()
+            dragging = false
+        }
         onPressAndHold: mouseEvent => {
+            if (dragging)
+                return
             if (button.hasSecondary) {
                 longPressed = true
                 button.secondaryClicked()
@@ -128,7 +167,7 @@ Item {
         onClicked: mouseEvent => {
             if (mouseEvent.button === Qt.RightButton)
                 button.secondaryClicked()
-            else if (!longPressed)
+            else if (!longPressed && !dragging)
                 button.clicked()
         }
     }

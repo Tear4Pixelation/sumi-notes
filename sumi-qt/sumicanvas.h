@@ -37,6 +37,10 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int activeTab READ activeTab NOTIFY uiChanged)
   Q_PROPERTY(int currentPage READ currentPage NOTIFY uiChanged)
   Q_PROPERTY(int pageCount READ pageCount NOTIFY uiChanged)
+  // the navigation bar's zoom readout and its field's range (1 = 100%)
+  Q_PROPERTY(qreal zoom READ zoom NOTIFY uiChanged)
+  Q_PROPERTY(qreal minZoom READ minZoom NOTIFY readyChanged)
+  Q_PROPERTY(qreal maxZoom READ maxZoom NOTIFY readyChanged)
   Q_PROPERTY(bool selectionPopupOpen READ selectionPopupOpen NOTIFY uiChanged)
   Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY uiChanged)  // in this item's coordinates
   Q_PROPERTY(bool selectionPopupPasteOnly READ selectionPopupPasteOnly NOTIFY uiChanged)
@@ -117,6 +121,9 @@ public:
   int activeTab() const;
   int currentPage() const;
   int pageCount() const;
+  qreal zoom() const;
+  qreal minZoom() const;
+  qreal maxZoom() const;
   bool selectionPopupOpen() const { return m_selectionPopupOpen; }
   QPointF selectionPopupPos() const { return m_selectionPopupPos; }
   bool selectionPopupPasteOnly() const { return m_selectionPopupPasteOnly; }
@@ -175,6 +182,8 @@ public:
   Q_INVOKABLE void setConfigInt(const QString& name, int value);
   // the sidebar's actions, each one undo step in the core where it is an edit (qthost_api.h)
   Q_INVOKABLE void jumpToPage(int pagenum);
+  Q_INVOKABLE void goToLastPage();                  // the status bar's Last Page (ID_LASTPAGE)
+  Q_INVOKABLE void setZoom(qreal zoom, bool snap);  // about the view's centre, clamped
   Q_INVOKABLE bool setOutlineTitle(int pagenum, const QString& title);
   Q_INVOKABLE bool removeOutlineEntry(int pagenum);
   Q_INVOKABLE bool outlineToTopLevel(int pagenum);

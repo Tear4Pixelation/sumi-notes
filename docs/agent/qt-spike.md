@@ -189,7 +189,8 @@ sharing the width equally - the active one a full pill in the toolbar's color wi
 View and overflow menus; the tabs show when `topTabBar` is 2, the default, via `SumiHost::editorTabBar()` -
 with it off only the strip goes, the bar stays), then the canvas with QML over it: left segment (sidebar, paste), the
 `FloatingToolbar` centred 12 below the bar (top is the default position), right segment (tag, Add Page
-menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar bottom centre.
+menu, Insert menu, save), `SelectionBar`, the navigation bar bottom left (next section), snackbar bottom
+centre.
 
 - **Every command goes through the core by name**: `SumiHost::triggerAction("actionUndo")` runs the ugui
   `Action` found by `MainWindow::findAction`; options-row toggles are `toggle:<name>` (`findToggle()`
@@ -248,6 +249,58 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
     Delete, undo of each as one step, the over-the-patch placement. Not checked: tooltips (none yet), a
     patch on a locked layer, the Coordinate System's "+" menu entry with the panel.
 - **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
+
+## Navigation bar (`NavigationBar.qml`): the ugui status bar
+
+![page 1 (back, forward, previous disabled); typing a page; the last page (append icon, Last Page disabled); typing a zoom](images/qt-navigation-bar.png)
+
+The ugui status bar (`MainWindow::createScribbleAreaWidget`, bottom left) brought back as three connected
+`ToolbarSegment`s, 2 apart, `toolbarMargin` from the canvas' bottom left corner, the same split as ugui's
+separators. It replaced the read-only page indicator chip (bottom right, `PageIndicator.qml`, deleted with
+its `chip*` tokens): one control, as ugui had.
+
+| segment | contents | core |
+|---|---|---|
+| history | Back, Forward | `actionPrevious_View` / `actionNext_View` (ID_PREVVIEW/NEXTVIEW; a jump = two or more pages, jumphistory.h) |
+| pages | Previous Page, readout "3 / 12", Next Page, Last Page | `action_Previous_Page`, `SumiCanvas::jumpToPage`, `action_Next_Page` (ID_NEXTPAGENEW), `SumiHost::goToLastPage` (ID_LASTPAGE) |
+| zoom | zoom button, readout "125%" | tap `actionReset_Zoom`; drag and typed: `SumiHost::setZoom` (`ScribbleArea::zoomCenter`) |
+
+- **Same actions as ugui**, so behaviour matches: enabled states are the actions' own, set in
+  `MainWindow::refreshCommonUI` (Back/Forward by the jump history, Previous off on page 1). Next Page on the
+  last page *appends* one, shown with `ic_menu_append_page`, enabled only when that page has ink (ugui's
+  rule); Last Page is disabled on the last page, as ugui's button. Last Page and the zoom had no Action, hence
+  the new API: `goToLastPage()`, `zoomLevel()` (mixed into `uiStateHash` in whole percent, so a wheel tick
+  re-reads only when the readout changes), `minZoom()`/`maxZoom()` (cfg MIN_ZOOM/MAX_ZOOM), `setZoom(zoom, snap)`
+  (clamped). `SumiCanvas`: `zoom`, `minZoom`, `maxZoom`, `goToLastPage()`, `setZoom()`.
+- **Readouts** (`Readout`, inline component): text in the toolbar's content colour (`navReadoutText`), tabular
+  figures, a state layer like a button's; **tapped they become a field** holding the bare number, selected
+  (M3 focused outline, `navFieldOutline`, a stadium). Enter applies, Escape or a press anywhere else over the
+  canvas drops it (a reparented `MouseArea`, the floating sidebar's pattern: the press still reaches the
+  canvas). Digits only; out of range is clamped, not refused (page 1..count; zoom to the cfg range, never
+  snapped - ugui's typed zoom). Their width is fixed to the widest text ("88 / 88" for a two-digit count,
+  "8888%"), so the buttons never slide (ui-floating-bar.md).
+- **Zoom button** as ugui's: tap = Reset Zoom; a sideways drag zooms by `zoomDragBase ^ (zoomDragRate * dx)`
+  (ugui's 1.25 and 0.05) about the view centre, snapping on release (fit width when close: a drag from 100%
+  landed on 167%, the 1280 px window's fit); right click or long press opens the zoom readout's field (ugui:
+  a popup with a percent field). `BarButton` grew `hasDrag` + `dragStarted`/`dragged(dx)`/`dragEnded`: past the
+  drag threshold the press is a drag, and neither a click nor a long press (`preventStealing` keeps it when
+  the pointer leaves the button).
+- **Keys while typing**: Backspace and Left/Right are the shortcuts for Previous View and Previous Page, but a
+  focused `TextField` takes them first (ShortcutOverride) - verified: Backspace in the field edited it, the view
+  did not move.
+- Hidden without a document (`pageCount` 0). The floating sidebar, opened on the left, covers it (drawn later);
+  a pinned one moves the canvas and the bar with it.
+- **Not ported**: ugui's **time range** button and label (clock icon; first-last stroke time, Shift for page
+  size and stroke count) - not asked for; it would be a fourth segment. `showStatusBar` does **not** map: it is
+  the OS status bar strip (top-tab-bar.md "Status bar"), not this bar, which ugui always shows. No tooltips
+  (no `BarButton` has them yet).
+- Verified in the agent display (scratch library, a 6-page notebook, `QT_QPA_PLATFORM=xcb`): page 1 with
+  Back/Forward/Previous disabled; Next twice (3 / 6), Previous (2 / 6); typed 5 + Enter (5 / 6, Back enabled);
+  Back (2 / 6, Forward enabled), Forward (5 / 6); Last Page (6 / 6, append icon, Last Page disabled); zoom drag
+  (167%, no reset click); typed 150 (150%); right click -> field, Backspace, Escape (still 150%, page 6);
+  tap (100%); a canvas press while typing dropped the field. `agent-display.sh type 5` did not reach the field,
+  `key 5` did. Not verified: long press (no touch here), the Pages select bar's lift over the bar, a document
+  with 10+ pages (readout widening by a digit), the light theme.
 
 ## Crop dialog (`CropDialog.qml`, `cropprovider.*`; [screenshot.md](screenshot.md))
 
@@ -361,8 +414,8 @@ thumbnail grid, tap to go to a page, select mode with a bar, drag to move, delet
 - **Select bar** (`PageSelectBar`): Hiki's connected toolbars (the floating bar's contents as segments):
   the count at a fixed `pageSelectLabelWidth`, then Delete (`danger`: `BarButton` grew it, icon in `error`),
   Export PDF, Export Notebook (svgz), Export PNG - disabled with nothing selected - then Done. It floats
-  over the canvas at the bottom beside the panel (it is wider than the sidebar), above the page indicator
-  when the sidebar is on the right, and the snackbar moves up over it while it shows.
+  over the canvas at the bottom beside the panel (it is wider than the sidebar), above the navigation bar
+  wherever the two would overlap (`overNavigation`), and the snackbar moves up over it while it shows.
 - **Drag**: a press that moves sideways first picks the page up (the ugui rule; vertical drags scroll the
   grid, `preventStealing` is set only then). A selected page carries the whole selection; a ghost with the
   count follows the pointer, the carried cells dim, and a `primary` bar marks the landing edge: the target's

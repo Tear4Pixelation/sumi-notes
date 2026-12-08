@@ -386,6 +386,9 @@ int SumiCanvas::penWidthSelected() const { return m_ready ? SumiHost::penWidthSe
 int SumiCanvas::activeTab() const { return m_ready ? SumiHost::activeTab() : -1; }
 int SumiCanvas::currentPage() const { return m_ready ? SumiHost::currentPage() : 0; }
 int SumiCanvas::pageCount() const { return m_ready ? SumiHost::pageCount() : 0; }
+qreal SumiCanvas::zoom() const { return m_ready ? SumiHost::zoomLevel() : 1; }
+qreal SumiCanvas::minZoom() const { return m_ready ? SumiHost::minZoom() : 0.1; }
+qreal SumiCanvas::maxZoom() const { return m_ready ? SumiHost::maxZoom() : 10; }
 bool SumiCanvas::lightTheme() const { return m_ready && SumiHost::lightTheme(); }
 // on by default (topTabBar 2); before the core is up the bar keeps its default rather than flickering
 bool SumiCanvas::editorTabBar() const { return !m_ready || SumiHost::editorTabBar(); }
@@ -860,6 +863,24 @@ void SumiCanvas::jumpToPage(int pagenum)
   if(!coreAvailable())
     return;
   SumiHost::jumpToPage(pagenum);
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::goToLastPage()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::goToLastPage();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::setZoom(qreal zoom, bool snap)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setZoom(float(zoom), snap);
   syncFromCore();
   requestFrame();
 }
