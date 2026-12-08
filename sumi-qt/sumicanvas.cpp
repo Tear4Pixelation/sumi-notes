@@ -216,7 +216,84 @@ void SumiCanvas::syncFromCore()
     m_swatches = swatches;
     emit swatchesChanged();
   }
+  refreshPen();
 }
+
+void SumiCanvas::refreshPen()
+{
+  SumiHost::PenState state;
+  if(!SumiHost::penState(&state))
+    return;
+  QVariantList presets;
+  for(int i = 0; i < SumiHost::penWidthCount() && i < 8; ++i)
+    presets.append(QVariantMap{{"width", state.presetWidths[i]},
+        {"text", QString::fromUtf8(state.presetTexts[i])}, {"preview", state.presetPreviews[i]}});
+  const QVariantMap pen{
+    {"penMode", state.penMode}, {"relative", state.relative}, {"width", state.width},
+    {"widthText", QString::fromUtf8(state.widthText)}, {"widthLabel", QString::fromUtf8(state.widthLabel)},
+    {"presets", presets}, {"widthPreview", state.widthPreview}, {"tip", state.tip},
+    {"pressure", state.pressure}, {"centerOffered", state.centerOffered}, {"centerOnLine", state.centerOnLine},
+    {"centerOffset", state.centerOffset}, {"snapToGrid", state.snapToGrid}, {"drawLines", state.drawLines},
+    {"dashStyle", state.dashStyle}};
+  if(pen != m_pen) {
+    m_pen = pen;
+    emit penChanged();
+  }
+}
+
+void SumiCanvas::afterPenEdit()
+{
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::pickSwatch(int idx) { if(!m_ready) return; SumiHost::pickPenSwatch(idx); afterPenEdit(); }
+
+int SumiCanvas::addSwatch(const QColor& color)
+{
+  if(!m_ready)
+    return -1;
+  const int idx = SumiHost::addPenSwatch(color.rgba());
+  afterPenEdit();
+  return idx;
+}
+
+void SumiCanvas::setSwatch(int idx, const QColor& color) { if(!m_ready) return; SumiHost::setPenSwatch(idx, color.rgba()); afterPenEdit(); }
+void SumiCanvas::deleteSwatch(int idx) { if(!m_ready) return; SumiHost::deletePenSwatch(idx); afterPenEdit(); }
+void SumiCanvas::insertCurrentSwatch(int idx) { if(!m_ready) return; SumiHost::insertCurrentPenSwatch(idx); afterPenEdit(); }
+void SumiCanvas::pickPenColor(const QColor& color) { if(!m_ready) return; SumiHost::setPenColorPicked(color.rgba()); afterPenEdit(); }
+
+QVariantList SumiCanvas::themeColors() const
+{
+  QVariantList colors;
+  if(!m_ready)
+    return colors;
+  unsigned int raw[64], shown[64];
+  const int count = SumiHost::penThemeColors(raw, shown, 64);
+  for(int i = 0; i < count; ++i)
+    colors.append(QVariantMap{{"raw", colorFromArgb(raw[i])}, {"shown", colorFromArgb(shown[i])}});
+  return colors;
+}
+
+void SumiCanvas::setPenWidth(qreal width, int presetIdx) { if(!m_ready) return; SumiHost::setPenWidth(float(width), presetIdx); afterPenEdit(); }
+
+void SumiCanvas::setPenWidthText(const QString& text, int presetIdx)
+{
+  if(!m_ready)
+    return;
+  SumiHost::setPenWidthText(text.toUtf8().constData(), presetIdx);
+  afterPenEdit();
+}
+
+void SumiCanvas::stepPenWidth(int steps, int presetIdx) { if(!m_ready) return; SumiHost::stepPenWidth(steps, presetIdx); afterPenEdit(); }
+void SumiCanvas::setPenWidthRelative(bool relative) { if(!m_ready) return; SumiHost::setPenWidthRelative(relative); afterPenEdit(); }
+void SumiCanvas::setPenTip(int tip) { if(!m_ready) return; SumiHost::setPenTip(tip); afterPenEdit(); }
+void SumiCanvas::setPenPressure(int percent) { if(!m_ready) return; SumiHost::setPenPressure(percent); afterPenEdit(); }
+void SumiCanvas::setPenCenterOnLine(bool on) { if(!m_ready) return; SumiHost::setPenCenterOnLine(on); afterPenEdit(); }
+void SumiCanvas::setPenCenterOffset(int percent) { if(!m_ready) return; SumiHost::setPenCenterOffset(percent); afterPenEdit(); }
+void SumiCanvas::setPenSnapToGrid(bool on) { if(!m_ready) return; SumiHost::setPenSnapToGrid(on); afterPenEdit(); }
+void SumiCanvas::setPenDrawLines(bool on) { if(!m_ready) return; SumiHost::setPenDrawLines(on); afterPenEdit(); }
+void SumiCanvas::setPenDashStyle(int style) { if(!m_ready) return; SumiHost::setPenDashStyle(style); afterPenEdit(); }
 
 void SumiCanvas::takeNotices()
 {

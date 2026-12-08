@@ -47,10 +47,13 @@ T.Popup {
     property bool pageShown: false    // narrow: the page instead of the list
     readonly property bool split: width >= Tokens.settingsSplitWidth
 
-    function openSettings() {
+    // pageId: open on that page (SettingsCatalog's ids), as the pen's "Pen settings…" does
+    function openSettings(pageId) {
         buildPages()
         searchField.text = ""
-        pageShown = false
+        pageShown = !!pageId
+        if (pageId)
+            currentPageId = pageId
         open()
     }
 

@@ -29,6 +29,10 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(QVariantList swatches READ swatches NOTIFY swatchesChanged)  // QColor each, the pen toolbar's row
   Q_PROPERTY(int penWidthCount READ penWidthCount NOTIFY uiChanged)
   Q_PROPERTY(int penWidthSelected READ penWidthSelected WRITE selectPenWidth NOTIFY uiChanged)
+  // the pen's quick settings (SumiHost::PenState): penMode, relative, width, widthText, widthLabel, presets
+  //  [{width, text, preview}], widthPreview, tip, pressure, centerOffered, centerOnLine, centerOffset,
+  //  snapToGrid, drawLines, dashStyle
+  Q_PROPERTY(QVariantMap pen READ pen NOTIFY penChanged)
   Q_PROPERTY(QStringList tabs READ tabs NOTIFY uiChanged)
   Q_PROPERTY(int activeTab READ activeTab NOTIFY uiChanged)
   Q_PROPERTY(int currentPage READ currentPage NOTIFY uiChanged)
@@ -89,6 +93,26 @@ public:
   int penWidthCount() const;
   int penWidthSelected() const;
   void selectPenWidth(int idx);
+  QVariantMap pen() const { return m_pen; }
+  // the pen quick settings' edits (qthost_api.h, "the pen's quick settings"); presetIdx >= 0 redefines it
+  Q_INVOKABLE void pickSwatch(int idx);
+  Q_INVOKABLE int addSwatch(const QColor& color);
+  Q_INVOKABLE void setSwatch(int idx, const QColor& color);
+  Q_INVOKABLE void deleteSwatch(int idx);
+  Q_INVOKABLE void insertCurrentSwatch(int idx);
+  Q_INVOKABLE void pickPenColor(const QColor& color);
+  Q_INVOKABLE QVariantList themeColors() const;   // [{raw, shown}] QColors, empty without a theme
+  Q_INVOKABLE void setPenWidth(qreal width, int presetIdx);
+  Q_INVOKABLE void setPenWidthText(const QString& text, int presetIdx);
+  Q_INVOKABLE void stepPenWidth(int steps, int presetIdx);
+  Q_INVOKABLE void setPenWidthRelative(bool relative);
+  Q_INVOKABLE void setPenTip(int tip);
+  Q_INVOKABLE void setPenPressure(int percent);
+  Q_INVOKABLE void setPenCenterOnLine(bool on);
+  Q_INVOKABLE void setPenCenterOffset(int percent);
+  Q_INVOKABLE void setPenSnapToGrid(bool on);
+  Q_INVOKABLE void setPenDrawLines(bool on);
+  Q_INVOKABLE void setPenDashStyle(int style);
   QStringList tabs() const { return m_tabs; }
   int activeTab() const;
   int currentPage() const;
@@ -250,6 +274,7 @@ signals:
   void toolChanged();
   void penColorChanged();
   void swatchesChanged();
+  void penChanged();
   void listsWantedChanged();
   void listsChanged();
   void prefsChanged();
@@ -300,6 +325,10 @@ private:
   int m_tool = Other;
   QColor m_penColor;
   QVariantList m_swatches;
+  QVariantMap m_pen;
+  void refreshPen();
+  // after a pen edit: read everything back, redraw (a width or colour change shows in the canvas' cursor)
+  void afterPenEdit();
   QStringList m_tabs;
   bool m_selectionPopupOpen = false;
   bool m_selectionPopupPasteOnly = false;

@@ -13,6 +13,7 @@ Item {
     required property SumiCanvas canvas
 
     property bool quickSettingsOpen: true   // shown by default, hidden by choice (user 2026-12-08)
+    signal settingsRequested(string pageId)  // the pen's "Pen settings…": a page of the Settings dialog
 
     readonly property var tools: [
         { action: "actionPan", icon: "ic_menu_pan", mode: "" },
@@ -47,7 +48,9 @@ Item {
     onQuickSettingsOpenChanged: if (canvas.ready) canvas.setConfigInt("quickSettingsShown", quickSettingsOpen ? 1 : 0)
     readonly property bool quickSettingsShown: quickSettingsOpen && mode !== ""
 
-    implicitWidth: column.width
+    // the bar's width, so the bar stays centred where the toolbar is placed; quick settings wider than the
+    //  bar (a long swatch row) reach out on both sides of it
+    implicitWidth: bar.width
     implicitHeight: column.height
 
     function pickTool(tool) {
@@ -104,6 +107,7 @@ Item {
             id: quickSettings
             canvas: toolbar.canvas
             mode: toolbar.mode
+            onSettingsRequested: pageId => toolbar.settingsRequested(pageId)
             joinTop: true
             minimumWidth: bar.width
             // as wide as the bar, and centred under it when wider

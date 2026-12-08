@@ -200,6 +200,80 @@ void selectPenWidth(int idx)
     app->penToolbar->hostSelectWidth(idx);
 }
 
+static PenToolbar* penToolbar()
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app ? app->penToolbar : NULL;
+}
+
+bool penState(PenState* out)
+{
+  memset(out, 0, sizeof(*out));
+  PenToolbar* toolbar = penToolbar();
+  if(!toolbar)
+    return false;
+  const ScribblePen& pen = toolbar->pen;
+  out->penMode = toolbar->mode == PenToolbar::PEN_MODE;
+  out->relative = pen.hasFlag(ScribblePen::WIDTH_RELATIVE);
+  out->width = pen.width;
+  strncpy(out->widthText, toolbar->hostWidthText(pen.width).c_str(), sizeof(out->widthText) - 1);
+  strncpy(out->widthLabel, toolbar->hostWidthLabel(), sizeof(out->widthLabel) - 1);
+  for(int i = 0; i < WidthPresets::COUNT && i < 8; ++i) {
+    out->presetWidths[i] = toolbar->hostPresetWidth(i);
+    strncpy(out->presetTexts[i], toolbar->hostWidthText(toolbar->hostPresetWidth(i)).c_str(), sizeof(out->presetTexts[i]) - 1);
+    out->presetPreviews[i] = toolbar->hostPresetPreview(i);
+  }
+  out->widthPreview = toolbar->hostPenPreview();
+  out->tip = toolbar->hostPenTip();
+  out->pressure = int(std::lround(100*pen.pressureSensitivity()));
+  out->centerOffered = toolbar->hostCenterOffered();
+  out->centerOnLine = pen.hasFlag(ScribblePen::CENTER_ON_LINE);
+  out->centerOffset = int(std::lround(100*pen.centerOffset()));
+  out->snapToGrid = pen.hasFlag(ScribblePen::SNAP_TO_GRID);
+  out->drawLines = pen.hasFlag(ScribblePen::LINE_DRAWING);
+  out->dashStyle = toolbar->dashStyle;
+  return true;
+}
+
+void pickPenSwatch(int idx) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostPickSwatch(idx); }
+
+int addPenSwatch(unsigned int argb)
+{
+  PenToolbar* toolbar = penToolbar();
+  return toolbar ? toolbar->hostAddSwatch(Color::fromArgb(argb)) : -1;
+}
+
+void setPenSwatch(int idx, unsigned int argb) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetSwatch(idx, Color::fromArgb(argb)); }
+void deletePenSwatch(int idx) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostDeleteSwatch(idx); }
+void insertCurrentPenSwatch(int idx) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostInsertCurrent(idx); }
+void setPenColorPicked(unsigned int argb) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetColor(Color::fromArgb(argb)); }
+
+int penThemeColors(unsigned int* rawOut, unsigned int* shownOut, int maxCount)
+{
+  PenToolbar* toolbar = penToolbar();
+  if(!toolbar)
+    return 0;
+  std::vector<Color> offer = toolbar->hostThemeColors();
+  int count = std::min(int(offer.size()), maxCount);
+  for(int i = 0; i < count; ++i) {
+    rawOut[i] = offer[i].argb();
+    shownOut[i] = toolbar->hostToolColor(offer[i]).argb();
+  }
+  return count;
+}
+
+void setPenWidth(float width, int presetIdx) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetWidth(width, presetIdx); }
+void setPenWidthText(const char* text, int presetIdx) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetWidthText(text, presetIdx); }
+void stepPenWidth(int steps, int presetIdx) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostStepWidth(steps, presetIdx); }
+void setPenWidthRelative(bool relative) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetRelative(relative); }
+void setPenTip(int tip) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetPenTip(tip); }
+void setPenPressure(int percent) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetPressure(std::max(0, std::min(100, percent))); }
+void setPenCenterOnLine(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetCenterOnLine(on); }
+void setPenCenterOffset(int percent) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetCenterOffset(std::max(-100, std::min(100, percent))); }
+void setPenSnapToGrid(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetSnapToGrid(on); }
+void setPenDrawLines(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetDrawLines(on); }
+void setPenDashStyle(int style) { if(PenToolbar* toolbar = penToolbar()) toolbar->setDashStyle(style); }
+
 // --- commands
 
 // the options rows' toggles: plain buttons in MainWindow, named here as the host calls them
@@ -382,6 +456,10 @@ unsigned long long uiStateHash()
     mix(hash, std::hash<std::string>()(tab.path));
   mix(hash, penColor());
   mix(hash, penWidthSelected());
+  // the quick settings' pen: every field, the padding zeroed by penState
+  PenState pen;
+  penState(&pen);
+  mix(hash, std::hash<std::string>()(std::string(reinterpret_cast<const char*>(&pen), sizeof(pen))));
   mix(hash, currentPage());
   mix(hash, pageCount());
   mix(hash, app->hostSelPopupOpen);
