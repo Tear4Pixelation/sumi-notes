@@ -29,6 +29,14 @@ Item {
         else
             menu.openBelow(button, alignRight)
     }
+    // a menu from a floating toolbar's button: under the toolbar, not the button (which sits inside its
+    //  padding, so the menu touched the toolbar's edge), right edges aligned, the floating sidebar's gap below
+    function toggleBelowToolbar(menu, toolbar) {
+        if (menu.visible)
+            menu.close()
+        else
+            menu.openBelow(toolbar, true, Tokens.toolbarMenuGap)
+    }
 
     MenuPopup {
         id: viewMenu

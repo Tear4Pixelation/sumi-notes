@@ -42,7 +42,8 @@ Rectangle {
         id: strip
         anchors.left: home.right
         anchors.leftMargin: Tokens.topBarSpacing
-        anchors.right: viewButton.left
+        // on the home screen View is hidden, and the strip takes its place rather than leaving a gap
+        anchors.right: viewButton.visible ? viewButton.left : overflowButton.left
         anchors.rightMargin: Tokens.topBarSpacing
         anchors.top: parent.top
         anchors.bottom: parent.bottom

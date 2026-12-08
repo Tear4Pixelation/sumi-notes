@@ -119,6 +119,7 @@ Window {
             anchors.leftMargin: Tokens.toolbarMargin
             y: Tokens.toolbarTopMargin
             BarButton {
+                id: sidebarButton
                 // names the side the sidebar opens on (docs/agent/sidebar.md)
                 icon: window.sidebarOnLeft ? "ic_menu_sidebar_left" : "ic_menu_sidebar_right"
                 selected: window.sidebarOpen
@@ -140,6 +141,7 @@ Window {
 
         // adding and keeping: tags, Add Page, the "+" menu, Save
         ToolbarSegment {
+            id: addingToolbar
             anchors.right: parent.right
             anchors.rightMargin: Tokens.toolbarMargin
             y: Tokens.toolbarTopMargin
@@ -151,13 +153,13 @@ Window {
                 id: addPageButton
                 icon: "ic_menu_file_plus"
                 selected: menus.addPage.visible
-                onClicked: menus.toggle(menus.addPage, addPageButton, true)
+                onClicked: menus.toggleBelowToolbar(menus.addPage, addingToolbar)
             }
             BarButton {
                 id: insertButton
                 icon: "ic_menu_plus"
                 selected: menus.insert.visible
-                onClicked: menus.toggle(menus.insert, insertButton, true)
+                onClicked: menus.toggleBelowToolbar(menus.insert, addingToolbar)
             }
             BarButton {
                 icon: "ic_menu_save"
@@ -171,12 +173,15 @@ Window {
             canvas: canvas
         }
 
-        // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas
+        // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas.  Not on
+        //  the sidebar button: that press closing it first made the button's click open it again
         MouseArea {
             anchors.fill: parent
             enabled: window.sidebarOpen && !window.sidebarPinned
             onPressed: mouse => {
-                window.sidebarOpen = false
+                const onButton = sidebarButton.contains(sidebarButton.mapFromItem(this, mouse.x, mouse.y))
+                if (!onButton)
+                    window.sidebarOpen = false
                 mouse.accepted = false
             }
         }

@@ -161,6 +161,7 @@ QtObject {
     readonly property int menuItemInnerCorner: 4
     readonly property int menuItemActiveCorner: 12    // hovered, pressed, selected
     readonly property int menuOffset: 4               // from the button that opened it
+    readonly property int toolbarMenuGap: sidebarFloatingGap  // a floating toolbar's menu below the toolbar
     readonly property int menuShadowOffsetY: 2        // elevation level 2
     readonly property int menuShadowBlur: 6
 

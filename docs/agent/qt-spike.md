@@ -161,6 +161,12 @@ menu, Insert menu, save), `SelectionBar`, page indicator bottom right, snackbar 
 
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
 
+Floating, it closes on a press anywhere over the canvas, except on the sidebar button: that press used to
+close it and then reach the button, whose click opened it again. Menus from the floating toolbars open
+under the toolbar (`EditorMenus.toggleBelowToolbar`, `Tokens.toolbarMenuGap`), not under the button, which
+sits inside the toolbar's padding and left the menu touching the toolbar's edge. On the home screen the
+top bar's View button is hidden and the tab strip runs to the overflow button.
+
 Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline and layer table (user decisions
 2026-12-08: Hiki pane + floating; Outline and Layers first, Pages later).
 

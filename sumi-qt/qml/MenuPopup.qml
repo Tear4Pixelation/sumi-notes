@@ -61,10 +61,10 @@ T.Popup {
     }
 
     property real anchorX: 0  // the opening button's left or right edge, in the overlay
-    function openBelow(button, alignRight) {
+    function openBelow(button, alignRight, gap) {
         const corner = button.mapToItem(parent, alignRight ? button.width : 0, button.height)
         anchorX = corner.x
-        y = corner.y + Tokens.menuOffset
+        y = corner.y + (gap === undefined ? Tokens.menuOffset : gap)
         menuAlignRight = !!alignRight
         open()
     }
