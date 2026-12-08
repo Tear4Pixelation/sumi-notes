@@ -115,14 +115,11 @@ Item {
                     font.pixelSize: Tokens.labelLargeSize
                 }
 
-                T.Slider {
+                ToolbarSlider {
                     id: slider
                     anchors.verticalCenter: parent.verticalCenter
                     x: spacingLabel.x + spacingLabel.width
                     width: parent.width - x - Tokens.toolbarSliderPaddingH
-                    height: Tokens.toolbarSliderHandleHeight
-                    from: 0
-                    to: 1
                     // each step previews (no undo item); letting go records the whole drag as one step
                     onMoved: {
                         regionPanel.canvas.slideRegionSpacing(value)
@@ -130,37 +127,6 @@ Item {
                             regionPanel.canvas.endRegionSlide()
                     }
                     onPressedChanged: if (!pressed) regionPanel.canvas.endRegionSlide()
-
-                    background: Item {
-                        x: slider.leftPadding
-                        width: slider.availableWidth
-                        height: slider.height
-                        readonly property real handleX: slider.visualPosition * width
-                        readonly property real handleGap: Tokens.sliderHandleWidth + 4
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(0, parent.handleX - parent.handleGap / 2)
-                            height: Tokens.toolbarSliderTrackHeight
-                            radius: height / 2
-                            color: Tokens.toolbarSliderActive
-                        }
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: parent.handleX + parent.handleGap / 2
-                            width: Math.max(0, parent.width - x)
-                            height: Tokens.toolbarSliderTrackHeight
-                            radius: height / 2
-                            color: Tokens.toolbarSliderInactive
-                        }
-                    }
-                    handle: Rectangle {
-                        x: slider.leftPadding + slider.visualPosition * slider.availableWidth - width / 2
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: slider.pressed ? Tokens.sliderHandleWidth / 2 : Tokens.sliderHandleWidth
-                        height: Tokens.toolbarSliderHandleHeight
-                        radius: width / 2
-                        color: Tokens.toolbarSliderActive
-                    }
                 }
                 // the core's value while no drag is under way (a kind change, undo, another patch)
                 Binding {

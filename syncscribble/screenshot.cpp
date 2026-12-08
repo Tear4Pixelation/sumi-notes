@@ -174,6 +174,52 @@ bool getImageOriginal(const SvgImage* node, Image* original, CropShape* shape)
   return true;
 }
 
+const int CROP_MIN_PX = MIN_CROP_PX;
+
+CropShape screenshotStartShape(const Rect& initialCrop, int w, int h)
+{
+  CropShape initial;
+  Rect whole = Rect::wh(w, h);
+  initial.rect = initialCrop.isValid() ? Rect(initialCrop).rectIntersect(whole) : whole;
+  if(!initial.rect.isValid() || initial.rect.width() < MIN_CROP_PX || initial.rect.height() < MIN_CROP_PX)
+    initial.rect = whole;
+  return initial;
+}
+
+CropShape editStartShape(const CropShape& current, int w, int h)
+{
+  return current.isValid() ? current : CropShape{CropShape::RECT, Rect::wh(w, h)};
+}
+
+Rect cropStartRect(const CropShape& initial, int w, int h)
+{
+  Rect whole = Rect::wh(w, h);
+  Rect crop = initial.kind == CropShape::RECT ? Rect(initial.rect).rectIntersect(whole) : whole;
+  if(initial.kind == CropShape::POLYGON && !initial.points.empty()) {
+    // switching to the rectangle starts from the polygon's bounds
+    Rect bbox;
+    for(const Point& pt : initial.points)
+      bbox.rectUnion(pt);
+    if(bbox.width() >= MIN_CROP_PX && bbox.height() >= MIN_CROP_PX)
+      crop = bbox.rectIntersect(whole);
+  }
+  if(!crop.isValid() || crop.width() < 1 || crop.height() < 1)
+    crop = whole;
+  return crop;
+}
+
+CropShape acceptedCropShape(const CropShape& shape)
+{
+  CropShape accepted = shape;
+  accepted.radius = std::max(real(0), shape.radius);
+  if(accepted.kind == CropShape::RECT) {
+    // whole pixels, so the result is exactly the pixels under the crop
+    const Rect& crop = shape.rect;
+    accepted.rect = Rect::ltrb(std::floor(crop.left), std::floor(crop.top), std::ceil(crop.right), std::ceil(crop.bottom));
+  }
+  return accepted;
+}
+
 class ImageCropWidget : public CustomWidget
 {
 public:
@@ -215,21 +261,10 @@ private:
 ImageCropWidget::ImageCropWidget(const Image* img, const CropShape& initial) : image(img)
 {
   node->addClass("imagecrop-view");  // its colors: theme variables via the stylesheet below
-  Rect whole = Rect::wh(image->width, image->height);
   currKind = initial.kind;
   radius = initial.radius;
   polyPoints = initial.points;
-  crop = initial.kind == CropShape::RECT ? Rect(initial.rect).rectIntersect(whole) : whole;
-  if(initial.kind == CropShape::POLYGON && !polyPoints.empty()) {
-    // switching to the rectangle starts from the polygon's bounds
-    Rect bbox;
-    for(const Point& pt : polyPoints)
-      bbox.rectUnion(pt);
-    if(bbox.width() >= MIN_CROP_PX && bbox.height() >= MIN_CROP_PX)
-      crop = bbox.rectIntersect(whole);
-  }
-  if(!crop.isValid() || crop.width() < 1 || crop.height() < 1)
-    crop = whole;
+  crop = cropStartRect(initial, image->width, image->height);
   onPrepareLayout = [this](){ return Rect::wh(400, 300); };
 
   addHandler([this](SvgGui* gui, SDL_Event* event) -> bool {
@@ -470,21 +505,13 @@ void ImageCropWidget::draw(SvgPainter* svgp) const
 ImageCropDialog::ImageCropDialog(RenderFn render, bool hasBackground, const Rect& initialCrop)
     : PopupDialog(createPopupDialogNode()), renderFn(render), source(render(SHOT_DEFAULT))
 {
-  CropShape initial;
-  Rect whole = Rect::wh(source.width, source.height);
-  initial.rect = initialCrop.isValid() ? Rect(initialCrop).rectIntersect(whole) : whole;
-  if(!initial.rect.isValid() || initial.rect.width() < MIN_CROP_PX || initial.rect.height() < MIN_CROP_PX)
-    initial.rect = whole;
-  build(true, hasBackground, initial);
+  build(true, hasBackground, screenshotStartShape(initialCrop, source.width, source.height));
 }
 
 ImageCropDialog::ImageCropDialog(Image original, const CropShape& initial)
     : PopupDialog(createPopupDialogNode()), source(std::move(original))
 {
-  CropShape shape = initial;
-  if(!shape.isValid())
-    shape = CropShape{CropShape::RECT, Rect::wh(source.width, source.height)};
-  build(false, false, shape);
+  build(false, false, editStartShape(initial, source.width, source.height));
 }
 
 void ImageCropDialog::build(bool screenshot, bool hasBackground, const CropShape& initial)
@@ -654,13 +681,7 @@ void ImageCropDialog::shapeChanged()
 
 CropShape ImageCropDialog::cropShape() const
 {
-  CropShape shape = cropWidget->shape();
-  if(shape.kind == CropShape::RECT) {
-    // whole pixels, so the result is exactly the pixels under the crop
-    const Rect& crop = shape.rect;
-    shape.rect = Rect::ltrb(std::floor(crop.left), std::floor(crop.top), std::ceil(crop.right), std::ceil(crop.bottom));
-  }
-  return shape;
+  return acceptedCropShape(cropWidget->shape());
 }
 
 void ImageCropDialog::rerender()

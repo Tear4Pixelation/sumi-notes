@@ -310,6 +310,45 @@ bool tagPage(int pagenum, const char* removeIds, const char* placeIds, bool todo
 int pendingTagCount();
 void cancelTagPlacement();
 
+// --- the crop dialog (docs/agent/screenshot.md; qt-spike.md "Crop dialog"): the selection popup's Screenshot
+//  and Edit Image open it where ugui opens ImageCropDialog.  The core holds the pixels and the result; the
+//  host shows the image (cropImage), lets the user shape the crop, and hands the shape back to finishCrop,
+//  which runs what ImageCropDialog's accept runs (one undo step, the original kept in __croporig).
+//  Shapes are in pixels of the image: a rectangle (left, top, right, bottom) or polygon points (x, y pairs).
+enum CropKind { CROP_NONE = 0, CROP_SCREENSHOT = 1, CROP_EDIT = 2 };
+enum CropShapeKind { CROP_RECT = 0, CROP_POLYGON = 1 };
+// ImageCropDialog::Choice's values
+enum CropChoice { CROP_COPY = 1, CROP_ADD = 2, CROP_SHARE = 3, CROP_APPLY = 4 };
+// ScreenshotLayers' values: what a screenshot includes
+enum CropLayer { CROP_LAYER_RULING = 1, CROP_LAYER_BACKGROUND = 2, CROP_LAYER_INK = 4, CROP_LAYER_KEEP_WHITE = 8 };
+struct CropState {
+  int kind;               // CropKind; CROP_NONE while no dialog is wanted
+  int imageWidth;
+  int imageHeight;
+  unsigned int revision;  // a new number for every new image (an open, a layer change re-rendering it)
+  bool hasBackground;     // the page has a PDF or scan image: Keep white is offered
+  int layers;             // CropLayer bits the image was rendered with (screenshot)
+  int shapeKind;          // CropShapeKind the dialog starts with
+  float rect[4];          // the rectangle it starts with (a polygon's bounds when it starts as a polygon)
+  float radius;           // corner radius, pixels
+  int pointCount;         // the polygon it starts with: cropPoints
+  int minCropPx;          // a rectangle corner stays this far from the opposite edges (CROP_MIN_PX)
+};
+bool cropState(CropState* out);
+int cropPoints(float* xyOut, int maxPoints);
+// the image, RGBA straight alpha, to `sink`
+bool cropImage(ThumbnailSink sink, void* context);
+// a screenshot rendered again with other layers, at the same size, so a crop in pixels carries over
+void setCropLayers(int layers);
+// the outline the shape is cut along (roundedOutline: every corner an arc of `radius`, shrunk to fit), as x,
+//  y pairs at most maxSegLen apart; returns the point count, which may be more than maxPoints (call again)
+int cropOutline(int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius,
+    float maxSegLen, float* xyOut, int maxPoints);
+// accept with `choice` (Copy, Add to page, Share; Apply for an edit) and the final shape; false when the
+//  shape encloses nothing or what it was opened on is gone (then nothing changed).  Closes the session.
+bool finishCrop(int choice, int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius);
+void cancelCrop();
+
 void shutdown();
 
 }  // namespace SumiHost

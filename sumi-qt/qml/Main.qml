@@ -275,6 +275,8 @@ Window {
 
     TextDialog { id: textDialog }
     ConfirmDialog { id: confirmDialog }
+    // Screenshot and Edit Image: opens itself when the core asks for it (canvas.cropKind)
+    CropDialog { canvas: canvas }
 
     // the core's Preferences dialog is ugui's; the Qt UI has its own (Ctrl+P, the overflow menu)
     SettingsDialog {
