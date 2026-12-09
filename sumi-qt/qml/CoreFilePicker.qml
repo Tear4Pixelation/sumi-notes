@@ -27,8 +27,12 @@ Item {
             dialog.selectedFile = save && suggestedName !== ""
                 ? folder.toString() + "/" + encodeURIComponent(suggestedName) : ""
             dialog.open()
+            if (save)
+                nameHint.show(suggestedName)
         }
     }
+
+    FileNameHint { id: nameHint }
 
     FileDialog {
         id: dialog

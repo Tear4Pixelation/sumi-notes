@@ -598,7 +598,8 @@ QtObject {
     readonly property real cropShadeOpacity: 0.7       // the backdrop over what the shape cuts away
     readonly property real cropHandleRestOpacity: 0.75
     // the image area (its own surface on the dialog), and the shade over the cut-away part
-    readonly property color cropBackdrop: MaterialColors.surfaceContainerLowest
+    //  dark: surfaceContainer, a step below the dialog's surfaceContainerHigh (Lowest was near-black); light keeps Lowest
+    readonly property color cropBackdrop: MaterialColors.dark ? MaterialColors.surfaceContainer : MaterialColors.surfaceContainerLowest
     readonly property color cropOutline: selectedContainer
     readonly property color cropHandle: vibrant ? MaterialColors.onTertiary : MaterialColors.onPrimary
     // paper, not UI: the capture is transparent where its paper was, shown on white as it looks on light paper
