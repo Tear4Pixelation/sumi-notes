@@ -600,8 +600,26 @@ void endWait()
 
 void dropFile(const char* path, float x, float y)
 {
+#if PLATFORM_IOS
+  // iOS has no window drop here: files from outside arrive through UIKit (ioshelper.m), as SDL_DROPFILE events
+  (void)path; (void)x; (void)y;
+#else
   if(ScribbleApp::app && path && path[0])
     ScribbleApp::app->dropFile(path, Point(x, y));
+#endif
+}
+
+void appSuspending()
+{
+  // what the ugui app does on SDL_APP_WILLENTERBACKGROUND: every modified document saved (an untitled one to a
+  //  recovery file), the config and open tabs written - iOS may kill a backgrounded app without warning
+  if(ScribbleApp* app = ScribbleApp::app)
+    app->appSuspending();
+}
+
+void setSuspended(bool suspended)
+{
+  Application::isSuspended = suspended;
 }
 
 void runStartupPrompts()

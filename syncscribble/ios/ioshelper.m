@@ -11,6 +11,42 @@ static const char* kUTTypeJPEG = "public.jpeg";
 static UIViewController* sdlViewController = nil;
 static CFRunLoopRef mainRunLoop = NULL;
 
+#if SUMI_QT_HOST
+// The Qt Quick host (sumi-qt/): no SDL window, Qt's own view controller is the root.  Its app delegate is Qt's,
+//  so `UIApplication.delegate.window` may not exist - the window is looked up through the scenes instead.
+static UIViewController* hostRootViewController(void)
+{
+  UIViewController* fallback = nil;
+  for(UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+    if(![scene isKindOfClass:[UIWindowScene class]])
+      continue;
+    for(UIWindow* window in ((UIWindowScene*)scene).windows) {
+      if(!window.rootViewController)
+        continue;
+      if(window.isKeyWindow)
+        return window.rootViewController;
+      if(!fallback)
+        fallback = window.rootViewController;
+    }
+  }
+  return fallback;
+}
+#endif
+
+// what pickers, sheets and alerts are presented from: SDL's view controller in the ugui app; in the Qt host,
+//  whatever Qt's root is showing on top (a second presentation from a presenting controller is refused)
+static UIViewController* presenterViewController(void)
+{
+#if SUMI_QT_HOST
+  UIViewController* presenter = sdlViewController ? sdlViewController : hostRootViewController();
+  while(presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed)
+    presenter = presenter.presentedViewController;
+  return presenter;
+#else
+  return sdlViewController;
+#endif
+}
+
 void iosPumpEventsBlocking(void)
 {
   if(!mainRunLoop)
@@ -79,7 +115,7 @@ static void presentImagePicker(UIImagePickerControllerSourceType source)
   //  the screen in both orientations.  The camera is always full screen.
   picker.modalPresentationStyle = source == UIImagePickerControllerSourceTypeCamera ?
       UIModalPresentationFullScreen : UIModalPresentationPageSheet;
-  [sdlViewController presentViewController:picker animated:YES completion:nil];
+  [presenterViewController() presentViewController:picker animated:YES completion:nil];
 }
 
 void showImagePicker(void)
@@ -105,12 +141,12 @@ void showScanImagePicker(void)
   // on iPad an action sheet is a popover, and presenting one without an anchor throws
   UIPopoverPresentationController* popover = sheet.popoverPresentationController;
   if(popover) {
-    UIView* view = sdlViewController.view;
+    UIView* view = presenterViewController().view;
     popover.sourceView = view;
     popover.sourceRect = CGRectMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds), 0, 0);
     popover.permittedArrowDirections = 0;
   }
-  [sdlViewController presentViewController:sheet animated:YES completion:nil];
+  [presenterViewController() presentViewController:sheet animated:YES completion:nil];
 }
 
 // clipboard state
@@ -158,7 +194,7 @@ void showErrorAlert(NSString* alertmsg)
   UIAlertAction* cancelAction = [UIAlertAction actionWithTitle:@(_("OK")) style:UIAlertActionStyleCancel handler:nil];
   [alertController addAction:cancelAction];
   dispatch_async(dispatch_get_main_queue(), ^{
-    [sdlViewController presentViewController:alertController animated:YES completion:nil];
+    [presenterViewController() presentViewController:alertController animated:YES completion:nil];
   });
 }
 
@@ -258,7 +294,7 @@ void iosRequestIAP(void)
   [alertController addAction:restoreAction];
   UIAlertAction* cancelAction = [UIAlertAction actionWithTitle:@(_("Cancel")) style:UIAlertActionStyleCancel handler:nil];
   [alertController addAction:cancelAction];
-  [sdlViewController presentViewController:alertController animated:YES completion:nil];
+  [presenterViewController() presentViewController:alertController animated:YES completion:nil];
 }
 
 #endif //SCRIBBLE_IAP
@@ -287,12 +323,12 @@ void iosSendFile(const char* filename)  //, const char* mimetype, const char* ti
       [[UIActivityViewController alloc] initWithActivityItems:@[fileurl] applicationActivities:nil];
 
   // needed for iPad
-  UIView* topView = sdlViewController.view;
+  UIView* topView = presenterViewController().view;
   sendActivity.popoverPresentationController.sourceView = topView;
   // sourceRect is the anchor point for the popover
   sendActivity.popoverPresentationController.sourceRect = CGRectMake(topView.bounds.size.width/2, 0, 0, 0);
 
-  [sdlViewController presentViewController:sendActivity animated:YES completion:nil];
+  [presenterViewController() presentViewController:sendActivity animated:YES completion:nil];
 }
 
 void iosSendFiles(const char** filenames, int count)
@@ -302,10 +338,10 @@ void iosSendFiles(const char** filenames, int count)
     [fileurls addObject:[NSURL fileURLWithPath:@(filenames[ii])]];
   UIActivityViewController* sendActivity =
       [[UIActivityViewController alloc] initWithActivityItems:fileurls applicationActivities:nil];
-  UIView* topView = sdlViewController.view;
+  UIView* topView = presenterViewController().view;
   sendActivity.popoverPresentationController.sourceView = topView;
   sendActivity.popoverPresentationController.sourceRect = CGRectMake(topView.bounds.size.width/2, 0, 0, 0);
-  [sdlViewController presentViewController:sendActivity animated:YES completion:nil];
+  [presenterViewController() presentViewController:sendActivity animated:YES completion:nil];
 }
 
 // combined handler for drag and drop and Apple Pencil double tap
@@ -898,7 +934,12 @@ void initDocumentBrowser(const char* bkmkBase64)
 //  SDL's view controller simply stays the root and documents are plain files in the app's own storage.
 void initLibraryMode(void)
 {
+#if SUMI_QT_HOST
+  // Qt's view controller (nil if Qt has no key window yet: presenterViewController() looks again each time)
+  sdlViewController = hostRootViewController();
+#else
   sdlViewController = UIApplication.sharedApplication.delegate.window.rootViewController;
+#endif
   setupSdlViewController(sdlViewController);
 }
 
@@ -985,7 +1026,7 @@ void iosSaveAs(long mode)
       documentPicker.docTag = mode;
       documentPicker.delegate = documentPicker;
       documentPicker.modalPresentationStyle = UIModalPresentationFormSheet;
-      [sdlViewController presentViewController:documentPicker animated:YES completion:nil];
+      [presenterViewController() presentViewController:documentPicker animated:YES completion:nil];
     }
   }];
   [alertController addAction:confirmAction];
@@ -993,7 +1034,7 @@ void iosSaveAs(long mode)
     UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:@(_("Cancel")) style:UIAlertActionStyleCancel handler:nil];
     [alertController addAction:cancelAction];
   }
-  [sdlViewController presentViewController:alertController animated:YES completion:nil];
+  [presenterViewController() presentViewController:alertController animated:YES completion:nil];
 }
 
 void iosPickDocument(long mode)
@@ -1003,7 +1044,7 @@ void iosPickDocument(long mode)
   documentPicker.docTag = mode;
   documentPicker.delegate = documentPicker;
   documentPicker.modalPresentationStyle = UIModalPresentationFormSheet;
-  [sdlViewController presentViewController:documentPicker animated:YES completion:nil];
+  [presenterViewController() presentViewController:documentPicker animated:YES completion:nil];
 }
 
 // FilePicker (filepicker.cpp): the system picker for any file, and the export dialog for saving one
@@ -1070,7 +1111,7 @@ static void presentFilePicker(FilePickerController* picker, int requestId)
   picker.requestId = requestId;
   picker.delegate = picker;
   picker.modalPresentationStyle = UIModalPresentationFormSheet;
-  [sdlViewController presentViewController:picker animated:YES completion:nil];
+  [presenterViewController() presentViewController:picker animated:YES completion:nil];
 }
 
 void iosPickFile(int requestId, const char* exts)
@@ -1103,10 +1144,10 @@ void iosShareFile(int requestId, const char* path)
     filePicked(requestId, completed ? pathString.UTF8String : NULL);
   };
   // needed for iPad: a popover without an anchor throws
-  UIView* topView = sdlViewController.view;
+  UIView* topView = presenterViewController().view;
   shareActivity.popoverPresentationController.sourceView = topView;
   shareActivity.popoverPresentationController.sourceRect = CGRectMake(topView.bounds.size.width/2, 0, 0, 0);
-  [sdlViewController presentViewController:shareActivity animated:YES completion:nil];
+  [presenterViewController() presentViewController:shareActivity animated:YES completion:nil];
 }
 
 void iosExportFile(int requestId, const char* path)

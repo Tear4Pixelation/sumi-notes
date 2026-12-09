@@ -387,6 +387,11 @@ void ScribbleApp::init()
   AndroidHelper::processInitialIntent();
   if(activeDoc()->fileName()[0])
     return;
+#elif PLATFORM_IOS && SUMI_QT_HOST
+  // the Qt host's home screen is the library, so never the UIDocumentBrowser (it would replace Qt's root view
+  //  controller); this only finds the view controller the system pickers and the camera are presented from
+  //  (ioshelper.m).  Start-up then goes on as on desktop: the open tabs, else the last document
+  initLibraryMode();
 #elif PLATFORM_IOS
   if(libraryManaged()) {
     // SDL's view stays the root and Write's own browser is the way in; everything below is then the same

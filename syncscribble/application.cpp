@@ -916,15 +916,23 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   //  Qt's and is not sRGB, but nanovg never draws into it: each pane is drawn into an sRGB framebuffer of its
   //  own and copied over raw (hostRender).  Without this, every translucent colour came out darker than in
   //  the ugui app - the 62% blue rule lines read as grey at 100% (docs/agent/qt-spike.md, "Rule colour")
-  const bool sRGB = ScribbleApp::cfg->Bool("sRGB");
+  //  On iOS (GLES 3) a blit always decodes an sRGB source (there is no GL_FRAMEBUFFER_SRGB switch), so the
+  //  copy into Qt's linear framebuffer would come out dark: the iOS host blends in gamma space instead.  The
+  //  config value is left alone - the ugui app reads the same file (same app container)
+  const bool sRGB = !PLATFORM_IOS && ScribbleApp::cfg->Bool("sRGB");
   int nvgFlags = NVG_AUTOW_DEFAULT | (sRGB ? NVG_SRGB : 0) | NVG_NO_FONTSTASH;
   nvglFBFlags = sRGB ? NVG_IMAGE_SRGB : 0;
+#if PLATFORM_IOS
+  (void)glGetProcAddress;  // GLES 3 is linked directly (OpenGLES.framework): no loader
+#else
   if(!gladLoadGLLoader((GLADloadproc)glGetProcAddress)) {
     PLATFORM_LOG("gladLoadGLLoader failed\n");
     return false;
   }
+#endif
   int cfgFlags = ScribbleApp::cfg->Int("nvgGlFlags", 0);
-#if !USE_NANOVG_VTEX
+  // as SDL_main: no framebuffer fetch on desktop; iOS keeps it (USE_NANOVG_VTEX is off there)
+#if PLATFORM_DESKTOP && !USE_NANOVG_VTEX
   if(!cfgFlags) cfgFlags |= NVGL_NO_FB_FETCH;
 #endif
   NVGcontext* nvgContext = nvglCreate(nvgFlags | cfgFlags | (SCRIBBLE_DEBUG ? NVGL_DEBUG : 0));
@@ -944,6 +952,9 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   nvgSetFontStash(nvgContext, Painter::fontStash);
   painter = new Painter(nvgContext);
   Painter::cachingPainter = painter;
+#if PLATFORM_IOS || PLATFORM_ANDROID
+  Painter::maxCachedBytes = 128*1024*1024;  // as SDL_main: GPU memory counts against the process on mobile
+#endif
   // the canvas is drawn into this and blitted to Qt's framebuffer, as layoutAndDrawGL() does to SDL's
   nvglFB = nvgluCreateFramebuffer(nvgContext, 0, 0, NVGLU_NO_NVG_IMAGE | nvglFBFlags);
 

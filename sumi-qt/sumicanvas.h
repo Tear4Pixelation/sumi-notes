@@ -520,6 +520,8 @@ private:
   int askFilePath(bool save, const QString& title, const QString& suggestedName, const QString& exts, QString* path);
   void runStartup();
   void onActiveChanged();
+  void onApplicationStateChanged(Qt::ApplicationState state);
+  bool m_appSuspended = false;  // iOS/Android: in the background, where GL must not be touched
   // false while the core waits for a message box's, file picker's or page prompt's answer, or runs an import
   //  with its busy box up: nothing but rendering may call into it then
   bool coreAvailable() const
