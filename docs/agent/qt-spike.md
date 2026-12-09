@@ -879,6 +879,11 @@ documents.
   selected and no tab is active. A tab click goes back to the editor, and so does home again if a document
   is open. A start shows it when `reopenLastDoc` is 0 or no tab came back. While it shows, only the
   window's own shortcuts (`shortcutOverrides`) are live, not the core's.
+- **Showing it is a save point** (`onHomeShownChanged` -> `SumiHost::saveShownDocuments()`), as going to
+  the ugui library is (`openDocument()` -> `maybeSave()`): every shown, modified document with a file is
+  saved; an untitled one waits for Save As or quit. Without it (until Dec 2026) the document stayed modified
+  behind the home screen - a kill there lost the strokes, and renaming or deleting it from the library left
+  it open (`closeDocs()` spares modified documents), to be saved back under the old name later.
 - **Data.** `SumiCanvas::library()` rescans on every show and after every edit (`libraryChanged`). It
   calls `SumiHost::libraryScan()`, which walks the library root the way `TagDocList` does: recursive, dot
   files and `_page.svg` skipped, **only `docFileExt`, svgz and svg**. Html is left out deliberately
