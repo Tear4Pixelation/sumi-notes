@@ -62,7 +62,10 @@ public:
   // save flags
   typedef unsigned int saveflags_t;
   static constexpr saveflags_t SAVE_NORMAL = 0x0, SAVE_FORCE = 0x1, SAVE_MULTIFILE = 0x2, SAVE_COPY = 0x4,
-      /*SAVE_AUTO_BACKUP = 0x8,*/ SAVE_BGZ_PARTIAL = 0x10;
+      /*SAVE_AUTO_BACKUP = 0x8,*/ SAVE_BGZ_PARTIAL = 0x10,
+      // write over the open file itself instead of a temp file renamed over it (PDF import's appends to the
+      //  file it is creating); every other save of a file is atomic (atomicfile.h)
+      SAVE_IN_PLACE = 0x20;
   static size_t memoryLimit;
 
   Document();
@@ -97,8 +100,10 @@ public:
   bool isEmptyFile() const;
   int numPages() const { return int(pages.size()); }
 
+  bool saveTo(IOStream* outstrm, const char* thumb, saveflags_t flags);
+  bool commitSave(IOStream* outstrm);
   bool saveBgz(IOStream* outstrm, const char* thumb, saveflags_t flags);
-  bool canCopyBlock(Page* p, Dim y, BgzBlock& blk);
+  bool canCopyBlock(Page* p, Dim y, BgzBlock& blk, bool keepBytes = true);
   // set once any layer has been hidden: page blocks then carry display="none" that a reload would rewrite
   bool layersEverHidden = false;
   bool loadBgzPage(Page* page);

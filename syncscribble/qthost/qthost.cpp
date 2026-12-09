@@ -20,6 +20,7 @@
 #include "addpagemenu.h"
 #include "newdocdialog.h"
 #include "tagdoclist.h"
+#include "atomicfile.h"
 #include "screenshot.h"
 #include "rulingdialog.h"
 #include "themedialog.h"
@@ -1757,22 +1758,22 @@ bool disconnectWhiteboard()
 
 // TagDocList::rewriteDocument: a document's own config (tags, cover) and its page tags are in the file, so
 //  it is loaded and saved again, every page loaded first (a lazy .svgz page would read the truncated file)
-//  and the thumbnail carried over (save() writes none of its own).  A document open in a tab is changed
-//  there and saved, so the tab and the file agree.
-//  fileOnly: the file even then, as TagDocList does for everything (an edit of pages behind the open
-//  document's undo history is not safe; the tab sees the file change as an external one).
+//  and the thumbnail carried over (save() writes none of its own).  A document loaded in a tab - shown or
+//  in the background - is changed there and saved, so the tab and the file agree (ScribbleApp::editLoadedDoc).
+//  fileOnly: the file even then (an edit of pages behind the open document's undo history is not safe; a
+//  shown tab sees the file change as an external one, an unmodified background tab is dropped and reread).
 static bool rewriteLibraryDocument(const char* path, const std::function<void(Document&, ScribbleConfig&)>& edit,
     bool fileOnly = false)
 {
   ScribbleApp* app = ScribbleApp::app;
   if(!app)
     return false;
-  for(ScribbleDoc* open : app->scribbleDocs) {
-    if(!fileOnly && open->fileName() && FSPath(open->fileName()).path == FSPath(path).path && open->document) {
-      edit(*open->document, *open->cfg);
-      return open->saveDocument((IOStream*)NULL, Document::SAVE_FORCE);
-    }
-  }
+  // shown or in a background tab: a loaded copy would save its old config back over the file later
+  bool savedLoaded = false;
+  if(!fileOnly && app->editLoadedDoc(path, edit, &savedLoaded))
+    return savedLoaded;
+  // an unmodified background copy is dropped and read again when shown
+  app->unloadBackgroundDoc(path);
   Image thumbnail = ScribbleDoc::extractThumbnail(path);
   Document doc;
   if(doc.load(new FileStream(path), false) != Document::LOAD_OK)
@@ -1786,8 +1787,11 @@ static bool rewriteLibraryDocument(const char* path, const std::function<void(Do
   std::string thumbBuff;
   if(!thumbnail.isNull())
     thumbBuff = base64_encode(thumbnail.encode(Image::PNG));
-  if(!doc.save(new FileStream(path, "wb"), thumbBuff.empty() ? NULL : thumbBuff.c_str(), Document::SAVE_FORCE))
+  AtomicFileStream* outStrm = new AtomicFileStream(path);
+  if(!doc.save(outStrm, thumbBuff.empty() ? NULL : thumbBuff.c_str(), Document::SAVE_FORCE)) {
+    delete outStrm;  // save() owns it only on success; the file is untouched
     return false;
+  }
   TagStore store = loadLibraryTags();
   store.setDocTags(path, (time_t)getFileMTime(FSPath(path)), TagStore::parseTagList(cfg.String("tags", "")),
       cfg.String("pagetags", ""));
@@ -1998,10 +2002,7 @@ bool undoLibraryTagDelete()
   for(const TagDeleteSnapshot::FileBackup& backup : lastTagDelete.pageTagFiles) {
     if((time_t)getFileMTime(FSPath(backup.path)) != backup.mtime)
       continue;
-    FileStream file(backup.path.c_str(), "wb");
-    if(file.is_open())
-      file.write(backup.contents.data(), backup.contents.size());
-    file.close();
+    AtomicFileStream::writeFile(backup.path.c_str(), backup.contents.data(), backup.contents.size());
     store.removeDoc(backup.path.c_str());  // reread on the next scan
   }
   for(const TagNode& tagNode : lastTagDelete.removedInOrder)

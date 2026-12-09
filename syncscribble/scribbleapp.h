@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include "pugixml.hpp"
 #include "ulib/painter.h"
 #include "ugui/widgets.h"
@@ -36,6 +37,7 @@ struct UIDocStream : public MemStream
 class MainWindow;
 namespace PdfImport { struct MemoryBudget; }
 class ScribbleConfig;
+class Document;
 class ScribbleDoc;
 class ScribbleMode;
 class ScribbleArea;
@@ -262,6 +264,18 @@ public:
   // bring the list in line with the documents in the panes (new file, Save As, a document reset to
   //  untitled); called from onLoadFile
   void syncTabs();
+  // The library writes a document's own config (tags, cover) by loading and saving its file.  A copy of
+  //  the document already loaded - in a pane, or in a background tab - would save its old config back
+  //  over that later (docs/agent/editor-tabs.md, "Library edits of an open document"), so:
+  // the loaded document for this file, shown or in a background tab, or NULL
+  ScribbleDoc* loadedDocFor(const std::string& path) const;
+  // give the loaded document the edit and save it; false (nothing done) if the file is not loaded, else
+  //  *saved says whether the save worked
+  bool editLoadedDoc(const std::string& path, const std::function<void(Document&, ScribbleConfig&)>& edit,
+      bool* saved);
+  // for an edit that must go to the file itself: drop a background tab's loaded copy, read again from disk
+  //  when shown.  Not if it is shown, unsaved or in a whiteboard session (returns false then)
+  bool unloadBackgroundDoc(const std::string& path);
   // The top tab bar (docs/agent/top-tab-bar.md): the topTabBar setting (TopBar::Mode), OFF whenever there
   //  are no tabs to show (iOS outside library mode)
   int topBarMode() const;

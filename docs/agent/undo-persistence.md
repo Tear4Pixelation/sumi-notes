@@ -40,15 +40,15 @@ The most recent undo (and redo) steps of a document survive saving, closing and 
   element after the round trip; a bounds mismatch drops the whole history rather than apply it to the
   wrong element.
 - **Cleanup**, at most once a run on the first save: sidecars not rewritten for 60 days, leftover
-  `.tmp` files, then the oldest until the folder is under 64 MB.
+  `.tmp`/`.sumi-tmp` files, then the oldest until the folder is under 64 MB.
 - **Sync**: while a doc has a `ScribbleSync` (a shared session), nothing is persisted and its sidecar is
   removed - the history then holds peers' items, and a session re-sends the whole history when it
   starts, so a persisted copy would send them back later as ours. A restored history in a document that
   then *starts* a session behaves exactly like in-memory history from before the session: it is undone,
   pages sent, and redone/sent (`ScribbleSync` start-up).
 
-Writing happens after `Document::save()` succeeds, to `<sidecar>.tmp` then renamed over the sidecar
-(on Windows the target is removed first, since rename does not replace there). Only
+Writing happens after `Document::save()` succeeds, through `AtomicFileStream::writeFile()` (a temp file
+fsynced and renamed over the sidecar; document-library.md, "Atomic save"). Only
 `ScribbleDoc::saveDocument/openDocument` with a `scribbleMode` participate - bare `Document::save`
 (DocumentList's multi-file copy, imports) does not, which is right: those are not the user's editing
 session. Because the hooks are in `ScribbleDoc`, every UI path gets it, including editor tabs that

@@ -1,5 +1,6 @@
 #include <sstream>
 #include "scribbledoc.h"
+#include "atomicfile.h"
 #include "pentoolbar.h"  // the themed swatches are rebuilt from here when the theme changes
 #include "scribblemode.h"
 #include "scribblesync.h"
@@ -702,7 +703,8 @@ Document::loadresult_t ScribbleDoc::openDocument(IOStream* strm, bool delayload)
 
 bool ScribbleDoc::saveDocument(const char* filename, Document::saveflags_t flags)
 {
-  return saveDocument(filename ? new FileStream(filename, "wb+") : NULL, flags);
+  // a temp file renamed over the target when complete (atomicfile.h); never truncates the target first
+  return saveDocument(filename ? new AtomicFileStream(filename) : NULL, flags);
 }
 
 bool ScribbleDoc::saveDocument(IOStream* strm, Document::saveflags_t flags)
@@ -732,6 +734,13 @@ bool ScribbleDoc::saveDocument(IOStream* strm, Document::saveflags_t flags)
     activeArea->drawThumbnail(&thumbnail);
     auto buff = base64_encode(thumbnail.encode(Image::PNG));
     ok = document->save(strm, (char*)buff.data(), flags);
+  }
+  else if(cfg->Bool("saveThumbnail") && !strm && fileName()[0]) {
+    // no pane to draw one (a background tab saved after a library edit or a peer's): keep the file's own
+    //  rather than write none, which emptied the document's library card
+    Image kept = extractThumbnail(fileName());
+    std::string keptBuff = kept.isNull() ? std::string() : std::string(base64_encode(kept.encode(Image::PNG)));
+    ok = document->save(strm, keptBuff.empty() ? NULL : keptBuff.c_str(), flags);
   }
   else
     ok = document->save(strm, NULL, flags);
@@ -1636,7 +1645,7 @@ bool ScribbleDoc::savePagesCopy(const std::vector<int>& pages, const char* path)
     thumb = base64_encode(image.encode(Image::PNG));
   }
   Document::saveflags_t flags = Document::SAVE_FORCE | (cfg->Int("compressLevel", 2) << 24);
-  FileStream* strm = new FileStream(path, "wb+");
+  AtomicFileStream* strm = new AtomicFileStream(path);
   bool ok = copy.save(strm, thumb.empty() ? NULL : thumb.c_str(), flags);
   if(!ok)
     delete strm;  // save() takes ownership only on success

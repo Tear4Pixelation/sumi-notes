@@ -73,6 +73,7 @@ public:
   NewDocChoices newDocChoices;
 
 protected:
+  friend class ScribbleTest;  // backgroundTabTagsTest
   void refresh();
   void rebuildTagTree();
   void elideTagRowTitle(Widget* row, int depth);
@@ -113,7 +114,11 @@ protected:
   // Load a document whole, let `edit` change it and its config, and save it back, keeping its
   //  thumbnail and bringing the page tag summary and the tag cache up to date.  See setDocumentTags()
   //  for why every page has to be loaded first.  False if it could not be loaded or saved.
-  bool rewriteDocument(const FSPath& path, const std::function<void(Document&, ScribbleConfig&)>& edit);
+  // A document already loaded (shown, or a background tab) gets a config edit in memory and is saved, so
+  //  it cannot save its old config back later; pagesEdit (page tag elements) goes to the file, and a
+  //  background tab's unmodified copy is dropped to be read again (docs/agent/editor-tabs.md).
+  bool rewriteDocument(const FSPath& path, const std::function<void(Document&, ScribbleConfig&)>& edit,
+      bool pagesEdit = false);
   void closeAllContextPopups();
 
 private:

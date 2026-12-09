@@ -13,6 +13,10 @@
 #include "sidebar.h"  // thumbRendererTest
 #include "notefulimport.h"
 #include "undopersist.h"
+#include "atomicfile.h"  // atomicSaveTest
+#if !PLATFORM_WIN
+#include <sys/stat.h>  // atomicSaveTest: permissions
+#endif
 #include "pdfimport.h"
 #include "tagstore.h"
 #include "tagdoclist.h"  // libraryResizeTest, topBarStateTest
@@ -4745,6 +4749,158 @@ int ScribbleTest::undoPersistTest()
   return nbad;
 }
 
+int ScribbleTest::atomicSaveTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: atomic save: %s\n", what); }
+  };
+  auto drawStroke = [&](Dim y) {
+    scribbleMode->setMode(MODE_STROKE);
+    ie(120, y, 0, pen, press);  ie(200, y + 2, 0, pen);  ie(300, y, 0, pen);  ie(0, 0, 0, pen, release);
+  };
+  std::string dir = outPath + "/atomic-save";
+  removeDir(dir);
+  createPath(dir);
+  std::string file = dir + "/atomic_save.svgz";
+  auto tempFiles = [&]() {
+    int count = 0;
+    for(const std::string& name : lsDirectory(FSPath(dir)))
+      count += StringRef(name).endsWith(AtomicFileStream::TEMP_SUFFIX) ? 1 : 0;
+    return count;
+  };
+  auto fileBytes = [&]() {
+    std::vector<char> bytes;
+    readFile(&bytes, file.c_str());
+    return bytes;
+  };
+  auto strokesInFile = [&]() {
+    Document reread;
+    if(reread.load(new FileStream(file.c_str(), "rb"), false) != Document::LOAD_OK || !reread.ensurePagesLoaded())
+      return -1;
+    int count = 0;
+    for(Page* page : reread.pages)
+      count += page->strokeCount();
+    return count;
+  };
+
+  scribbleDoc->newDocument();
+  scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+  drawStroke(160);
+  scribbleDoc->newPage();
+  drawStroke(200);
+  scribbleDoc->newPage();
+  drawStroke(240);
+  check(scribbleDoc->saveDocument(file.c_str()), "the first save succeeds");
+  std::vector<char> savedBytes = fileBytes();
+  check(savedBytes.size() > 100 && strokesInFile() == 3, "and writes three pages with a stroke each");
+  check(tempFiles() == 0, "a save leaves no temp file");
+
+  // reopened, pages other than the current one stay unloaded and the next save is of the document's own file
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening succeeds");
+  drawStroke(300);
+  AtomicFileStream::failWritesAfter = (long long)savedBytes.size()/2;
+  bool failingSaveOk = scribbleDoc->saveDocument();
+  AtomicFileStream::failWritesAfter = -1;
+  check(!failingSaveOk, "a save whose writes fail halfway reports the failure");
+  check(fileBytes() == savedBytes, "and leaves the file byte for byte as it was");
+  check(tempFiles() == 0, "and removes its temp file");
+  check(scribbleDoc->document->ensurePagesLoaded(), "the unloaded pages still load from the old file");
+
+  check(scribbleDoc->saveDocument(), "a save that can write succeeds");
+  check(tempFiles() == 0, "and leaves no temp file");
+  check(strokesInFile() == 4, "and the file has the new stroke");
+  std::vector<char> newBytes = fileBytes();
+
+  // Save As over the open file's own path: never truncated first
+  drawStroke(340);
+  AtomicFileStream::failWritesAfter = 64;
+  bool failingSaveAsOk = scribbleDoc->saveDocument(file.c_str());
+  AtomicFileStream::failWritesAfter = -1;
+  check(!failingSaveAsOk, "a failing Save As over the open file reports the failure");
+  check(fileBytes() == newBytes && tempFiles() == 0, "and leaves the file and no temp file");
+  check(scribbleDoc->document->ensurePagesLoaded(), "the document still reads its file after a failed Save As");
+  check(scribbleDoc->saveDocument(file.c_str()) && strokesInFile() == 5, "Save As over it then works");
+
+#if !PLATFORM_WIN
+  chmod(file.c_str(), 0640);
+  drawStroke(380);
+  check(scribbleDoc->saveDocument(), "saving a file with other permissions");
+  struct stat fileStat;
+  check(stat(file.c_str(), &fileStat) == 0 && (fileStat.st_mode & 0777) == 0640, "keeps its permissions");
+#endif
+
+  // whole-buffer writes (tag index, config, undo history) go the same way
+  std::string textFile = dir + "/text.txt";
+  check(AtomicFileStream::writeFile(textFile.c_str(), std::string("first")), "writeFile succeeds");
+  AtomicFileStream::failWritesAfter = 2;
+  check(!AtomicFileStream::writeFile(textFile.c_str(), std::string("second")), "a failing writeFile reports it");
+  AtomicFileStream::failWritesAfter = -1;
+  std::vector<char> textBytes;
+  readFile(&textBytes, textFile.c_str());
+  check(std::string(textBytes.begin(), textBytes.end()) == "first" && tempFiles() == 0,
+      "and leaves the old contents and no temp file");
+
+  scribbleDoc->newDocument();
+  removeDir(dir);
+  return nbad;
+}
+
+int ScribbleTest::backgroundTabTagsTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: background tab tags: %s\n", what); }
+  };
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || !ScribbleApp::win) {
+    printf("background tab tags test skipped: no app\n");
+    return 0;
+  }
+  std::string dir = outPath + "/background-tab-tags";
+  removeDir(dir);
+  createPath(dir);
+  std::string file = dir + "/background.svgz";
+
+  // a document loaded in a background tab: no pane, owned by its tab
+  ScribbleDoc* background = new ScribbleDoc(app, ScribbleApp::cfg, scribbleMode);
+  background->newDocument();
+  check(background->saveDocument(file.c_str()), "fixture: the background document is saved");
+  std::vector<EditorTab> savedTabs = app->tabs.tabs;
+  EditorTab tab;
+  tab.path = file;
+  tab.doc = background;
+  app->tabs.tabs.push_back(tab);
+  check(app->loadedDocFor(file) == background, "the background tab's document is found as loaded");
+
+  {
+    TagDocList library(dir.c_str());
+    library.setDocumentTags(FSPath(file), {"tag-one"});
+    check(ScribbleDoc::extractDocTags(file.c_str()) == std::vector<std::string>{"tag-one"},
+        "the library's tag edit is in the file");
+    check(TagStore::parseTagList(background->cfg->String("tags", "")) == std::vector<std::string>{"tag-one"},
+        "and in the background tab's loaded document");
+    // what switching away, closing or quitting does with the tab later
+    background->saveDocument();
+    check(ScribbleDoc::extractDocTags(file.c_str()) == std::vector<std::string>{"tag-one"},
+        "so the tab's own later save keeps the tag");
+
+    // an unmodified background copy is dropped before an edit that goes to the file itself
+    check(app->unloadBackgroundDoc(file) && app->tabs.tabs.back().doc == NULL,
+        "an unmodified background document is unloaded for a file-only edit");
+    background = NULL;
+    library.setDocumentTags(FSPath(file), {"tag-two"});
+    check(ScribbleDoc::extractDocTags(file.c_str()) == std::vector<std::string>{"tag-two"},
+        "with nothing loaded the edit goes to the file");
+    ScribbleApp::gui->removeTimers(&library, true);
+  }
+
+  app->tabs.tabs = savedTabs;
+  delete background;
+  removeDir(dir);
+  return nbad;
+}
+
 int ScribbleTest::undoCapTest()
 {
   int nbad = 0;
@@ -7488,6 +7644,8 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += insSpaceAxisTest();
   nUnitFailed += separatorTest();
   nUnitFailed += undoPersistTest();
+  nUnitFailed += atomicSaveTest();
+  nUnitFailed += backgroundTabTagsTest();
   nUnitFailed += undoCapTest();
   nUnitFailed += imageSaveCacheTest();
   runAllTime = mSecSinceEpoch() - runAllTime;

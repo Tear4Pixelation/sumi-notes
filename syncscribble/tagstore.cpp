@@ -1,6 +1,7 @@
 #include "tagstore.h"
 #include "ulib/fileutil.h"
 #include "ulib/stringutil.h"
+#include "atomicfile.h"
 
 #include <cstdio>
 #include <cstring>
@@ -273,9 +274,8 @@ bool TagStore::load()
 
 bool TagStore::save() const
 {
-  FILE* f = fopen(indexPath.c_str(), "wb");
-  if(!f)
-    return false;
+  // the tag names live only here, so the index is written whole or not at all (atomicfile.h)
+  std::string out;
   // Emit parents before children by walking the tree from the roots, so load() never needs a
   // second pass to resolve a parentId it hasn't seen yet.
   std::vector<std::string> stack(rootIds.rbegin(), rootIds.rend());
@@ -286,16 +286,15 @@ bool TagStore::save() const
     if(it == tags.end())
       continue;
     const TagNode& node = it->second;
-    fprintf(f, "TAG\t%s\t%s\t%s\n", node.id.c_str(), node.parentId.c_str(), node.name.c_str());
+    out += "TAG\t" + node.id + "\t" + node.parentId + "\t" + node.name + "\n";
     for(auto childIt = node.childIds.rbegin(); childIt != node.childIds.rend(); ++childIt)
       stack.push_back(*childIt);
   }
   for(const auto& pair : docCache) {
-    fprintf(f, "DOC\t%s\t%lld\t%s\t%s\n", pair.first.c_str(),
-        (long long)pair.second.mtime, formatTagList(pair.second.tagIds).c_str(), pair.second.pageTags.c_str());
+    out += "DOC\t" + pair.first + "\t" + std::to_string((long long)pair.second.mtime) + "\t"
+        + formatTagList(pair.second.tagIds) + "\t" + pair.second.pageTags + "\n";
   }
-  fclose(f);
-  return true;
+  return AtomicFileStream::writeFile(indexPath.c_str(), out);
 }
 
 bool TagStore::isDescendant(const std::string& tagId, const std::string& ancestorId) const

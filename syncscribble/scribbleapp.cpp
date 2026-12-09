@@ -581,7 +581,8 @@ static int tabUnloadCheckMs(int timeoutSecs);
 
 void ScribbleApp::loadConfig()
 {
-  SvgWriter::DEFAULT_SAVE_IMAGE_SCALED = cfg->Bool("savePicScaled") ? std::max(Dim(1), gui->paintScale) : 0;
+  // the ugui app's paintScale on any build (Application::imageSaveScale; the Qt host's paintScale differs)
+  SvgWriter::DEFAULT_SAVE_IMAGE_SCALED = cfg->Bool("savePicScaled") ? std::max(1.0f, Application::imageSaveScale) : 0;
   // ... except PDF page backgrounds, which keep the resolution they were imported at (pdfImportDPI)
   SvgWriter::NO_RESAMPLE_CLASS = PdfImport::BACKGROUND_CLASS;
   Element::ERASE_IMAGES = cfg->Bool("eraseOnImage");

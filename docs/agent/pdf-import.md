@@ -144,7 +144,8 @@ page; `pdfImportLossy`/JPEG changed nothing, it only picks the format at save ti
   without decoding. `PdfImport::encodedOnly()` does the same for any image (Noteful pictures, crops).
   A picture kept uncropped keeps the very bytes it came in.
 - **Streaming save.** `PdfImport::ImportSaver` saves after every page with Document's partial save
-  (`SAVE_BGZ_PARTIAL`, which the app's own saves use) and `Page::unload()`s what is written, so an import
+  (`SAVE_BGZ_PARTIAL` plus `SAVE_IN_PLACE`: the app's own saves are atomic whole-file writes now, see
+  document-library.md "Atomic save"; only the import's first write is) and `Page::unload()`s what is written, so an import
   holds about one page however long. An importer must not touch a page after `pageDone()` - Noteful's
   outline entries are therefore set while each page is made, not after the loop: setting one on an
   unloaded page reloads it, dirties it, and the final save rewrites everything from there. The saver

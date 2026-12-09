@@ -1,6 +1,7 @@
 #include "pugixml.hpp"
 #include "basics.h"
 #include "document.h"
+#include "atomicfile.h"
 #include "strokebuilder.h"
 #include "usvg/svgparser.h"
 
@@ -509,12 +510,10 @@ bool Page::saveSVGFile(const char* filename)
   //  for writing will prevent us from reading from it!
   if(!ensureLoaded())
     return false;
-  FileStream file(filename, "wb");
+  AtomicFileStream file(filename);
   if(!file.is_open())
     return false;
-  saveSVG(file);
-  //file.close();  // FileStream closes on destruction, but we should call close and *check the return value*!
-  return true;
+  return saveSVG(file) && file.commit();
 }
 
 // Document structure:

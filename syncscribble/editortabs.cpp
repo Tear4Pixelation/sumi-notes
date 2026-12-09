@@ -574,3 +574,47 @@ void ScribbleApp::unloadIdleTabs()
   if(!idle.empty())
     refreshUI(activeDoc(), UIState::SetDoc);
 }
+
+// Library edits of an open document (docs/agent/editor-tabs.md)
+
+ScribbleDoc* ScribbleApp::loadedDocFor(const std::string& path) const
+{
+  std::string wanted = FSPath(path).path;
+  for(ScribbleDoc* doc : scribbleDocs) {
+    if(doc->document && doc->fileName()[0] && FSPath(doc->fileName()).path == wanted)
+      return doc;
+  }
+  for(const EditorTab& tab : tabs.tabs) {
+    if(tab.doc && tab.doc->document && FSPath(tab.path).path == wanted)
+      return tab.doc;
+  }
+  return NULL;
+}
+
+bool ScribbleApp::editLoadedDoc(const std::string& path,
+    const std::function<void(Document&, ScribbleConfig&)>& edit, bool* saved)
+{
+  ScribbleDoc* doc = loadedDocFor(path);
+  if(!doc)
+    return false;
+  edit(*doc->document, *doc->cfg);
+  // a background tab has no pane to draw a thumbnail: saveDocument() keeps the file's own then
+  *saved = doc->saveDocument((IOStream*)NULL, Document::SAVE_FORCE);
+  return true;
+}
+
+bool ScribbleApp::unloadBackgroundDoc(const std::string& path)
+{
+  std::string wanted = FSPath(path).path;
+  for(EditorTab& tab : tabs.tabs) {
+    ScribbleDoc* doc = tab.doc;
+    if(!doc || FSPath(tab.path).path != wanted)
+      continue;
+    if(doc->nViews > 0 || doc->isModified() || doc->scribbleSync)
+      return false;
+    tab.doc = NULL;
+    delete doc;
+    return true;
+  }
+  return true;
+}
