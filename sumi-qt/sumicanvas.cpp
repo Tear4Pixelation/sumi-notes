@@ -49,6 +49,7 @@ struct QtFrameStats
   QElapsedTimer clock;
   qint64 frameStart = -1, coreStart = -1, previousEnd = -1, windowStart = -1;
   int frames = 0, inputEvents = 0;
+  double lastCoreMs = 0;
   double totalMs = 0, maxMs = 0, coreMs = 0, maxCoreMs = 0, intervalSumMs = 0, maxIntervalMs = 0, inputMs = 0;
   QString summary;
 
@@ -63,6 +64,7 @@ struct QtFrameStats
   {
     if(active())
       frameStart = now();
+    lastCoreMs = 0;
   }
   void beginCore()
   {
@@ -75,6 +77,7 @@ struct QtFrameStats
       return;
     const double ms = (now() - coreStart)/1e6;
     coreStart = -1;
+    lastCoreMs = ms;
     coreMs += ms;
     maxCoreMs = std::max(maxCoreMs, ms);
   }
@@ -103,6 +106,9 @@ struct QtFrameStats
     frameStart = -1;
     if(level > 1)
       std::fprintf(stderr, "QTFRAME %.2f ms, interval %.2f ms\n", frameMs, intervalMs);
+    // on a device (input diagnostics on): every frame in the system log, for idevicesyslog / Console
+    if(readout)
+      qInfo("perf: frame %.2f ms canvas %.2f ms gap %.1f ms", frameMs, lastCoreMs, intervalMs);
     // a pause (nothing to draw) is not a slow frame: the window restarts after one
     if(frames > 0 && intervalMs > 250)
       reset(end);
@@ -123,6 +129,8 @@ struct QtFrameStats
         .arg(inputEvents ? inputMs/inputEvents : 0, 0, 'f', 2);
     if(level > 0)
       std::fprintf(stderr, "QTFRAMESTATS %s\n", qPrintable(summary));
+    if(readout)
+      qInfo("perf: summary %s", qPrintable(summary));
     reset(end);
     return true;
   }
@@ -384,6 +392,8 @@ void SumiCanvas::pumpCore()
   ++m_pumpWakeups;
   if(qtFrameStats.level > 1)
     std::fprintf(stderr, "QTPUMP %d\n", m_pumpWakeups);
+  if(qtFrameStats.readout)
+    qInfo("perf: wakeup %d", m_pumpWakeups);
   // not while a message box waits: a timer could run a second core call inside the waiting one.  A wait for
   //  the server is the exception: what it waits for arrives as core events (waitForCore)
   if(waitMayPump()) {
