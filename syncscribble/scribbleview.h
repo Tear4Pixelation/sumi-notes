@@ -23,6 +23,9 @@ public:
   void scrollBy(int dx, int dy);
   void scrollFrac(Dim dx, Dim dy);
   Point getScrollFrac();
+  // the vertical scroll position as the scroller shows it: 0 at the top of the content, 1 at the bottom, -1 when
+  //  the content fits (no scroller); extent is the viewport's share of the scrollable height (ScribbleWidget::setScrollPosition)
+  Dim getScrollPosition(Dim* extent = NULL);
 
   Dim getZoom() const { return mZoom; }
   Dim getScale() const { return mScale; }

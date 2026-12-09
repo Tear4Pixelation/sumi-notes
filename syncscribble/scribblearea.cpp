@@ -5313,6 +5313,26 @@ bool ScribbleArea::doTimerEvent(Timestamp t)
 static constexpr int CURSORMODE_SYSTEM = 0;
 static constexpr int CURSORMODE_HIDE = 1;
 
+#if SUMI_QT_HOST
+int ScribbleArea::hostCursorKind(float* radiusPx) const
+{
+  *radiusPx = 0;
+  if(cursorMode == CURSORMODE_HIDE || (drawCursor == 2 && (cursorMode == MODE_STROKE || cursorMode == MODE_ERASE)))
+    return 1;
+  if(cursorMode == MODE_PAN)
+    return 4;
+  if(cursorMode == MODE_STROKE) {
+    *radiusPx = float(MIN_CURSOR_RADIUS/unitsPerPx);
+    return 2;
+  }
+  if(cursorMode == MODE_ERASE) {
+    *radiusPx = float(ERASESTROKE_RADIUS/unitsPerPx);
+    return 3;
+  }
+  return 0;
+}
+#endif
+
 // generic input event handler called for all motion (pressed or not) over area
 void ScribbleArea::doMotionEvent(const InputEvent& event, inputevent_t eventtype)
 {

@@ -121,8 +121,8 @@ nothing and for `checkExtModified` "Keep Both" every time.
   first frame, where nothing can wait: in host builds the constructor only sets `hostStartupPromptsDue`, and
   `SumiCanvas::runStartup` (queued after ready) calls `SumiHost::runStartupPrompts()`. The page size
   question is now asked on first start instead of falling back to the locale default. A document named
-  on the command line that is not in the library still asks inside the constructor, so it is not shown
-  (answered Edit Original).
+  on the command line that is not in the library asks there too (`hostOutsideLibraryDoc`, deferred by the
+  constructor, asked after the page size question): "Copy to Library" / "Edit Original", as ugui.
 - **External changes**: the host has no SDL window, so `SDL_WINDOWEVENT_FOCUS_GAINED` never started the
   5 s `checkExtModified` timer and only Save or a tab switch noticed a changed file. `QWindow::activeChanged`
   now calls `SumiHost::windowActivated` -> `ScribbleApp::hostWindowActivated` (check at once, timer on;
@@ -1465,6 +1465,34 @@ the core's (`syncAPICall`, `ScribbleSync`); QML only shows the forms.
   rx-only, the Reconnecting wait, the Sync View / View Master toggles, Create while already connected, the
   light theme. The login dialog stays (dimmed) behind the Connecting wait. A cancelled join keeps the saved
   placeholder document, as in ugui.
+
+## Desktop integration, scroller, cursor (`sumi-qt/linux/`, `ScrollerOverlay.qml`, `sumipane.cpp`)
+
+- **Desktop entry.** `sumi-qt/linux/SumiQt.desktop.in` + `install.sh` install the entry and the logo
+  (`scribbleres/write_512.png` scaled to 48-512) under `${XDG_DATA_HOME:-~/.local/share}` only (`--binary`,
+  `--uninstall`; test with a scratch `XDG_DATA_HOME`). `Exec=<binary> %F`, `MimeType=image/svg+xml;
+  image/svg+xml-compressed;` (ugui's claims svg only; `.html` is deliberately not claimed - it would make Sumi
+  the handler of every web page). The binary is not copied: the app reads fonts and icons from the source
+  tree. `main.cpp` calls `setDesktopFileName("SumiQt")`, so Wayland matches the window to the entry.
+- **`SumiQt <file>`.** The core opens it; the outside-the-library question is asked from
+  `hostStartupPrompts()` (see "Start-up questions"). `SumiCanvas::commandLineDocument` keeps the editor
+  showing it at start instead of the library (`Main.qml onReadyChanged`), overriding `reopenLastDoc`.
+- **Scroller** (ugui `ScribbleWidget::setScroller/setScrollPosition/showScroller`). `SumiHost::paneScroll`
+  (`ScribbleView::getScrollPosition`, the value ugui feeds `setScrollPosition`) is polled per visible pane
+  after every frame (`SumiPane::pollCore`, applied from the event loop; not in `uiStateHash`, which would
+  rebuild the UI on every pan). `ScrollerOverlay.qml` per pane: 4 px bar (min 60 long) + 40 px round handle,
+  lit for 2.5 s after a scroll, then dimmed to 0.36, or hidden with `autoHideScroller`; the handle drags
+  by absolute position (`SumiHost::setPaneScroll` -> `scrollFrac`, the sign ugui's drag uses). Tokens
+  `scroller*`. Hidden while the content fits.
+- **Cursor.** The core already decides it (`cursorMode`, `drawCursor`); `ScribbleArea::hostCursorKind` mirrors
+  the SDL_SetCursor block and `SumiPane` applies it with `setCursor`: arrow; none (Hide while drawing,
+  Custom - the core draws its own circle); pen dot / eraser ring made as ugui's cursor images; pan = hand.
+  So **Hide only hides for pen/touch**, like ugui (a mouse cursor is never hidden). The core sets it on
+  press, release and motion, so entering a pane sends one move (`hoverEnterEvent`); other hover stays out.
+- **Settings hidden in Qt**: `linuxWayland`, `glRender`, `undoCircleSteps` (`SettingsCatalog.hidden`).
+  **topTabBar Off is not offered** (`omitChoices`; a stored 0 shows as Library only, `valueAlias`): the Qt bar is
+  the only home for the library button, View and the overflow menu, which ugui's Off moves onto the toolbar,
+  and Qt has no such toolbar section. Library only already did what it does in ugui (tabs in the Tabs view).
 
 ## Not done / limits
 

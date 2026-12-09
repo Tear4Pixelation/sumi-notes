@@ -143,6 +143,36 @@ void pointer(int pane, int eventType, int source, float x, float y, float pressu
   Application::hostPointer(pane, sdlType, touchId, buttons, x, y, pressure);
 }
 
+bool paneScroll(int pane, float* position, float* extent)
+{
+  ScribbleArea* area = Application::hostPaneArea(pane);
+  if(!area)
+    return false;
+  Dim extentFrac = 1;
+  *position = float(area->getScrollPosition(&extentFrac));
+  *extent = float(extentFrac);
+  return true;
+}
+
+void setPaneScroll(int pane, float position)
+{
+  ScribbleArea* area = Application::hostPaneArea(pane);
+  if(!area)
+    return;
+  // the scroller going down moves the content up: ScribbleWidget::setScroller's drag does scrollFrac(0, -delta)
+  Dim current = area->getScrollPosition();
+  if(current < 0)
+    return;
+  area->scrollFrac(0, current - std::min(std::max(position, 0.0f), 1.0f));
+}
+
+int paneCursor(int pane, float* radiusPx)
+{
+  ScribbleArea* area = Application::hostPaneArea(pane);
+  *radiusPx = 0;
+  return area ? area->hostCursorKind(radiusPx) : CURSOR_ARROW;
+}
+
 void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y)
 {
   Application::hostWheel(pane, dx, dy, ctrl, shift, x, y);

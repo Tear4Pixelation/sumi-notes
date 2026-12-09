@@ -33,6 +33,17 @@ void render(const int* rects, int paneCount, int fbHeight);
 // x, y in the pane item's logical (device independent) pixels; pressure 0..1 (1 for a mouse).  A press
 //  makes the pane the active one (the one the toolbar, menus and every other call here act on).
 void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons);
+// The canvas scroller (ScribbleWidget::setScrollPosition): the pane's vertical scroll position, 0 at the top of
+//  the content to 1 at the bottom, -1 when the content fits (no scroller), and the viewport's share of the
+//  scrollable height (the handle's length).  False for a pane that is not shown.  Cheap: polled every frame.
+bool paneScroll(int pane, float* position, float* extent);
+// moves the pane's content so the scroller is at `position` (0..1; the drag of the scroller handle)
+void setPaneScroll(int pane, float position);
+// The OS cursor over a pane (ScribbleArea::hostCursorKind): CURSOR_ARROW, CURSOR_NONE (drawCursor Hide while
+//  drawing, or Custom, which the core draws itself), CURSOR_PEN / CURSOR_ERASER (a dot or ring radiusPx big,
+//  the ugui System cursors), CURSOR_PAN.  The core decides it on press, release and pointer motion.
+enum { CURSOR_ARROW = 0, CURSOR_NONE = 1, CURSOR_PEN = 2, CURSOR_ERASER = 3, CURSOR_PAN = 4 };
+int paneCursor(int pane, float* radiusPx);
 // dx, dy in wheel notches (120 angle units = 1); the pane under the pointer, active or not
 void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);
 // One finger of a touch screen (not a pen: that is pointer() with SOURCE_PEN), x, y as for pointer().  Every

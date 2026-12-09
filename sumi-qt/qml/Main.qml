@@ -134,7 +134,8 @@ Window {
         listsWanted: window.sidebarOpen
         onReadyChanged: if (ready) {
             window.loadSidebarState()
-            window.homeShown = canvas.configInt("reopenLastDoc", 1) === 0 || canvas.tabs.length === 0
+            window.homeShown = canvas.tabs.length === 0
+                || (!canvas.commandLineDocument && canvas.configInt("reopenLastDoc", 1) === 0)
         }
 
         // the panes the core draws into, one or two (split view)

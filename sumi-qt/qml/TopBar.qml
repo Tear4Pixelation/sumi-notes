@@ -97,8 +97,8 @@ Rectangle {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         clip: true
-        // the top tab bar setting, on by default; off, the documents are reached some other way (the
-        //  ugui app: the sidebar's Tabs view, not in the Qt UI yet)
+        // the top tab bar setting, on by default; library only, the documents are reached through the
+        //  sidebar's Tabs view instead (the bar stays: it holds home, View and the overflow menu)
         visible: bar.canvas.editorTabBar
 
         readonly property int count: bar.canvas.tabs.length

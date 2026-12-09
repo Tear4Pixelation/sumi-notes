@@ -66,6 +66,8 @@ int main(int argc, char* argv[])
 
   QGuiApplication app(argc, argv);
   app.setApplicationName("Sumi");
+  // the desktop entry (sumi-qt/linux/install.sh): Wayland groups the window under its icon by this name
+  app.setDesktopFileName("SumiQt");
 #ifdef Q_OS_UNIX
   quitOnSignals(app);
 #endif

@@ -294,6 +294,13 @@ void ScribbleView::scrollFrac(Dim dx, Dim dy)
   scrollBy(int(dx*(maxOriginX - minOriginX) + 0.5), int(dy*(maxOriginY - minOriginY) + 0.5));
 }
 
+Dim ScribbleView::getScrollPosition(Dim* extent)
+{
+  if(extent)
+    *extent = viewportRect.height()/(viewportRect.height() + maxOriginY - minOriginY);
+  return maxOriginY > minOriginY ? (maxOriginY - rawyoffset)/(maxOriginY - minOriginY) : -1;
+}
+
 Point ScribbleView::getScrollFrac()
 {
   Dim scrollx = maxOriginX > minOriginX ? (panxoffset + xorigin)/(maxOriginX - minOriginX) : 0;

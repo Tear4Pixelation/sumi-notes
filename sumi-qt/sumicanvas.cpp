@@ -67,6 +67,16 @@ void SumiCanvas::setCommandLine(int argc, char** argv)
   commandLineArgv = argv;
 }
 
+// the core's rule (ScribbleApp's constructor): an argument that is not an option is the document
+bool SumiCanvas::commandLineDocument() const
+{
+  for(int i = 1; i < commandLineArgc; ++i) {
+    if(commandLineArgv[i][0] != '-')
+      return true;
+  }
+  return false;
+}
+
 void SumiCanvas::itemChange(ItemChange change, const ItemChangeData& value)
 {
   if(change == ItemSceneChange) {
@@ -135,6 +145,10 @@ void SumiCanvas::renderCanvas()
       rects[4*pane + 3] = int(rect.bottom()*ratio + 0.5) - top;
     }
     SumiHost::render(rects, 2, int(m_window->height()*ratio + 0.5));
+    for(int pane = 0; pane < 2; ++pane) {
+      if(SumiPane* item = paneItem(pane); item && item->isVisible())
+        item->pollCore();
+    }
     // a pane that moved or changed size was resized in the core just now: what QML places by the core's
     //  positions (the selection popup, the patch panel) is read again, after this frame
     if(m_panesMoved) {
@@ -1254,6 +1268,24 @@ bool SumiCanvas::paneHover(SumiPane* pane, const QPointF& pos)
   SumiHost::pointer(pane->pane(), SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1, 0);
   requestFrame();
   return true;
+}
+
+void SumiCanvas::paneHoverEnter(SumiPane* pane, const QPointF& pos)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::pointer(pane->pane(), SumiHost::POINTER_MOVE, SumiHost::SOURCE_MOUSE, float(pos.x()), float(pos.y()), 1, 0);
+  requestFrame();
+}
+
+// the scroller's handle dragged (ScrollerOverlay.qml)
+void SumiCanvas::paneScrollTo(SumiPane* pane, qreal position)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setPaneScroll(pane->pane(), float(position));
+  syncFromCore();  // the page number follows a scroll
+  requestFrame();
 }
 
 // the pane under the pointer scrolls or zooms, active or not

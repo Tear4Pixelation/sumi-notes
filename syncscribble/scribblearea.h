@@ -343,6 +343,14 @@ protected:
   Timestamp prevHoverDrawTime;
   Rect hoverRect;
   int cursorMode = 0;  // CURSORMODE_SYSTEM
+#if SUMI_QT_HOST
+public:
+  // the OS cursor the ugui app would set over this area (the SDL_SetCursor / SDL_ShowCursor block of
+  //  doMotionEvent): 0 arrow, 1 none, 2 pen dot, 3 eraser circle, 4 pan hand; radiusPx is the pen's or eraser's
+  //  radius in screen px
+  int hostCursorKind(float* radiusPx) const;
+private:
+#endif
   int drawCursor = 0;
   Dim centerLineLocalY = 0;  // local y (in gestureFrame) of a CENTER_ON_LINE stroke, fixed at the press
   // MODE_TAPE: the strip being laid is currStroke; its start and width are fixed at the press

@@ -437,6 +437,13 @@ void ScribbleApp::init()
         onLoadFile(activeDoc()->fileName());
         // a document named on the command line was chosen deliberately from where it is, so copying it into
         //  the library is offered rather than done; declining edits it in place. A --out conversion only reads it.
+#if SUMI_QT_HOST
+        // the constructor runs inside the host's first frame, where no dialog can wait: hostStartupPrompts() asks
+        if(outDoc.empty() && libraryManaged() && !isInLibrary(argInfo.c_str())) {
+          hostOutsideLibraryDoc = argInfo.c_str();
+          hostStartupPromptsDue = true;
+        }
+#else
         if(outDoc.empty() && libraryManaged() && !isInLibrary(argInfo.c_str())) {
           auto choice = messageBox(Question, _("Document library"), fstring(_("%s is not in your document library."
               "\n\nCopy it into the library and edit the copy, or edit the original where it is?"),
@@ -444,6 +451,7 @@ void ScribbleApp::init()
           if(choice == _("Copy to Library"))
             importActiveDocToLibrary(argInfo.c_str());
         }
+#endif
         if(!outDoc.empty()) {
           FSPath outinfo(outDoc);
           if(outinfo.exists())
@@ -1737,6 +1745,16 @@ void ScribbleApp::hostStartupPrompts()
   hostStartupPromptsDue = false;
   offerLibraryMigration();
   askDefaultPageSize();
+  // a document named on the command line from outside the library (the constructor deferred the question)
+  if(!hostOutsideLibraryDoc.empty()) {
+    std::string srcFile = hostOutsideLibraryDoc;
+    hostOutsideLibraryDoc.clear();
+    auto choice = messageBox(Question, _("Document library"), fstring(_("%s is not in your document library."
+        "\n\nCopy it into the library and edit the copy, or edit the original where it is?"),
+        FSPath(srcFile).fileName().c_str()), {_("Copy to Library"), _("Edit Original")});
+    if(choice == _("Copy to Library"))
+      importActiveDocToLibrary(srcFile);
+  }
 }
 #endif
 

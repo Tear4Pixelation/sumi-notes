@@ -261,6 +261,20 @@ QtObject {
     readonly property int paneCorner: 28              // the canvas pane while the sidebar is pinned
     readonly property int paneMargin: 8               // end and bottom; the sidebar's padding is the gap at its side
 
+    // --- canvas scroller (ScrollerOverlay.qml; ugui: the 40 px scroll-handle icon and the 4 px scroll indicator)
+    readonly property int scrollerHandleSize: 40
+    readonly property int scrollerHandleIconSize: 24
+    readonly property int scrollerHandleIconOverlap: 6     // how far the two chevrons overlap their middle
+    readonly property int scrollerIndicatorWidth: 4
+    readonly property int scrollerIndicatorMargin: 4       // between the bar and the pane's right edge
+    readonly property int scrollerIndicatorMinLength: 60
+    readonly property real scrollerRestOpacity: 0.36       // dimmed, once the scrolling stopped
+    readonly property int scrollerIdleDelay: 2500          // lit this long after the last scroll
+    readonly property int scrollerFadeDuration: 400
+    readonly property color scrollerIndicator: MaterialColors.outline
+    readonly property color scrollerHandle: MaterialColors.surfaceContainerHighest
+    readonly property color scrollerHandleIcon: MaterialColors.onSurfaceVariant
+
     // --- split view (SplitPanes.qml): the two halves are connected surfaces, the window's frame between them
     readonly property int splitGap: paneMargin             // between the panes, as between pane and window edge
     readonly property int splitInnerCorner: innerCorner    // corners facing the other pane (outer: the pane's)

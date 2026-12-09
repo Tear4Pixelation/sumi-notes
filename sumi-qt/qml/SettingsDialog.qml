@@ -112,13 +112,17 @@ T.Popup {
         const kind = info.kind || "pref"
         if (kind === "pref" && !pref)
             return null  // another platform's
+        if (pref && pref.choices && info.omitChoices) {
+            pref = Object.assign({}, pref)
+            pref.choices = pref.choices.filter(choice => info.omitChoices.indexOf(Number(choice.value)) < 0)
+        }
         const title = info.title || (pref ? pref.title : key)
         const description = key === "aboutVersion" ? canvas.buildInfo() : (info.description || (pref ? pref.description : ""))
         const choices = pref && pref.choices ? pref.choices.map(choice => choice.label).join(" ") : ""
         // a dependency another platform does not have is no dependency
         const requires = (info.requires || []).filter(name => !!prefInfo[name])
         return { key: key, kind: kind, pref: pref || null, title: title, description: description,
-            danger: !!info.danger, pageId: page.id, requires: requires,
+            danger: !!info.danger, pageId: page.id, requires: requires, valueAlias: info.valueAlias || null,
             haystack: Catalog.normalize([title, description, choices, info.keywords || ""].join(" ")) }
     }
 

@@ -285,6 +285,7 @@ public:
   //  it starts the core while drawing its first frame, where it cannot wait for an answer (qthost.cpp)
   void hostStartupPrompts();
   bool hostStartupPromptsDue = false;
+  std::string hostOutsideLibraryDoc;  // command line document to offer copying into the library
   // the Qt window gained or lost focus: what SDL_WINDOWEVENT_FOCUS_GAINED/LOST do for the external change check
   void hostWindowActivated(bool active);
   // the whiteboard dialogs' core half (scribbleapp.cpp, after syncSignIn): the steps of the ugui

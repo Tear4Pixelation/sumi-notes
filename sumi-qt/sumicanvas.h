@@ -31,6 +31,9 @@ class SumiCanvas : public QQuickItem
   Q_OBJECT
   QML_ELEMENT
   Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+  // a document (or folder) was named on the command line, as `SumiQt file.svgz`: the editor shows it at start,
+  //  not the library (the ugui app opens it in place of the reopen-last-document choice)
+  Q_PROPERTY(bool commandLineDocument READ commandLineDocument CONSTANT)
   // the core's busy box (ProgressDialog.qml): shown while an import runs inside a core call
   Q_PROPERTY(bool progressShown READ progressShown NOTIFY progressChanged)
   Q_PROPERTY(QString progressTitle READ progressTitle NOTIFY progressChanged)
@@ -126,6 +129,7 @@ public:
   static void setCommandLine(int argc, char** argv);
 
   bool ready() const { return m_ready; }
+  bool commandLineDocument() const;
   int revision() const { return m_revision; }
   int tool() const { return m_tool; }
   void setTool(int tool);
@@ -202,6 +206,8 @@ public:
   void paneGeometryChanged();
   bool paneMouse(SumiPane* pane, QMouseEvent* event, int pointerEvent);
   bool paneHover(SumiPane* pane, const QPointF& pos);
+  void paneHoverEnter(SumiPane* pane, const QPointF& pos);
+  void paneScrollTo(SumiPane* pane, qreal position);
   bool paneWheel(SumiPane* pane, QWheelEvent* event);
 
   Q_INVOKABLE void undo();

@@ -24,7 +24,7 @@ var categories = [
       sections: [
           { title: "Pen", settings: ["penButtonMode", "dropFirstPenPoint", "useWintab"] },
           { title: "Touch and mouse", settings: ["singleTouchMode", "multiTouchMode", "mouseMode", "panFromEdge", "palmThreshold"] },
-          { title: "Stroke quality", settings: ["inputSmoothing", "inputCurveFit", "inputSimplify", "strokeSimplify", "linuxWayland"] } ] },
+          { title: "Stroke quality", settings: ["inputSmoothing", "inputCurveFit", "inputSimplify", "strokeSimplify"] } ] },
     { id: "ruled", label: "Ruled Tools", icon: "ic_menu_toggle_ruled", navGroup: "Writing",
       subtitle: "Insert space, reflow and the other tools that work along the lines",
       keywords: "ruled lines ruling lined wrap words text",
@@ -43,7 +43,7 @@ var categories = [
       keywords: "ui user interface look appearance display screen",
       sections: [
           { title: "Appearance", settings: ["uiTheme", "topTabBar", "drawCursor"] },
-          { title: "Tools", settings: ["popupToolbar", "simpleLasso", "undoCircleSteps", "autoHideScroller"] },
+          { title: "Tools", settings: ["popupToolbar", "simpleLasso", "autoHideScroller"] },
           { title: "Device", settings: ["keepScreenOn", "backKeyEnabled", "volButtonMode"] } ] },
     { id: "library", label: "Library", icon: "ic_menu_folder", navGroup: "App",
       subtitle: "Where documents are kept and how they open",
@@ -56,7 +56,7 @@ var categories = [
       keywords: "advanced expert developer debug",
       sections: [
           { title: "Saving", settings: ["autoSaveInterval", "docFileExt", "savePicScaled"] },
-          { title: "Rendering", settings: ["glRender", "sRGB", "screenDPI"] },
+          { title: "Rendering", settings: ["sRGB", "screenDPI"] },
           { title: "Collaboration", settings: ["syncServer"] },
           { title: "Reset", settings: ["resetPrefs", "clearDocPrefs"] },
           { title: "Expert", settings: ["configEdit"] } ] },
@@ -77,11 +77,15 @@ var categoryOfGroup = {
 // prefs the Settings do not offer as rows of their own: showAdvPrefs is the ugui dialog's own (here
 //  everything shows); Config Edit, Reset Prefs and About Sumi are buttons that became configEdit,
 //  resetPrefs/clearDocPrefs and the About page
-var hidden = ["showAdvPrefs", "Config Edit", "Reset Prefs", "About Sumi"]
+//  linuxWayland, glRender and undoCircleSteps are prefs the Qt host does nothing with (Qt reads the pen through
+//  its own input stack, renders through Qt Quick, and the undo dial was never wired in the core), so a row for
+//  them would be a switch that changes nothing
+var hidden = ["showAdvPrefs", "Config Edit", "Reset Prefs", "About Sumi", "linuxWayland", "glRender", "undoCircleSteps"]
 
 // per setting: keywords (aliases), and for the rows that are not prefs, kind and texts.
 //  kind "action": a row that does something (danger: in the error color); "info": text only.
 //  requires: prefs that must be on (non-zero) for this one to do anything; the row is dimmed while one is off
+//  omitChoices: values of an enum pref this UI does not offer; valueAlias: a stored value it shows as another
 var settings = {
     // --- Pages ---
     pageSize: { keywords: "a4 letter paper format dimensions new page default width height" },
@@ -127,7 +131,9 @@ var settings = {
     shapeCornerRadius: { keywords: "rounded corners radius round rectangle" },
     // --- Interface ---
     uiTheme: { keywords: "dark mode light mode night appearance colors colours black white" },
-    topTabBar: { keywords: "tabs tab bar open documents top bar multiple documents" },
+    // Off is not offered: the Qt UI has nowhere else for the home button, View and the overflow menu (ugui's
+    //  Off moves them onto the toolbar), so a bar is always there; a stored Off (from ugui) shows as Library only
+    topTabBar: { keywords: "tabs tab bar open documents top bar multiple documents", omitChoices: [0], valueAlias: { "0": 1 } },
     drawCursor: { keywords: "cursor pointer crosshair mouse hover" },
     popupToolbar: { keywords: "selection toolbar popup floating menu context menu" },
     simpleLasso: { keywords: "lasso selection dotted outline preview fill" },

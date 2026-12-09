@@ -36,7 +36,10 @@ Item {
     }
     readonly property var value: {
         settings.revision  // re-read after any write
-        return pref ? canvas.prefValue(pref.name, pref.type) : undefined
+        if (!pref)
+            return undefined
+        const stored = canvas.prefValue(pref.name, pref.type)
+        return entry.valueAlias && entry.valueAlias[String(stored)] !== undefined ? entry.valueAlias[String(stored)] : stored
     }
     function write(newValue) { canvas.setPref(pref.name, pref.type, newValue) }
 

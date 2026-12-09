@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Sumi
+GenericName=Handwritten notes
+Comment=Handwritten notes with a pen, finger or mouse
+# @BINARY@ is filled in by install.sh with the absolute path of SumiQt (it loads its fonts and icons from the source tree)
+Exec=@BINARY@ %F
+TryExec=@BINARY@
+Icon=SumiQt
+# svg and svgz are what Sumi documents are saved as (.html is Write's multi-file format and is not claimed:
+#  that would make Sumi the handler of every web page)
+MimeType=image/svg+xml;image/svg+xml-compressed;
+Terminal=false
+Categories=Office;Education;
+StartupNotify=true

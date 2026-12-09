@@ -82,6 +82,19 @@ Item {
         x: place.x; y: place.y; width: place.width; height: place.height
     }
 
+    // --- each pane's scroller, over its place
+    Repeater {
+        model: 2
+        ScrollerOverlay {
+            required property int index
+            readonly property rect place: panes.paneRect(index)
+            paneShown: index === 0 || panes.split
+            pane: panes.paneItem(index)
+            canvas: panes.canvas
+            x: place.x; y: place.y; width: place.width; height: place.height
+        }
+    }
+
     // --- the divider: the window's frame in the gap, the facing corners rounded back to it, the handle
     Rectangle {
         id: gap
