@@ -71,5 +71,5 @@ add_custom_command(TARGET SumiQt POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_DIR:SumiQt>/qtfonts"
   COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/fonts/MaterialSymbolsSumi.ttf"
       "${CMAKE_CURRENT_SOURCE_DIR}/fonts/Satoshi-Variable.ttf" "$<TARGET_BUNDLE_DIR:SumiQt>/qtfonts/"
-  VERBATIM
+  # no VERBATIM: with Xcode the bundle path holds ${EFFECTIVE_PLATFORM_NAME}, which the script's shell must expand
 )

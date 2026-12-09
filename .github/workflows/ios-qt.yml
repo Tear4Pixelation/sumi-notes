@@ -101,7 +101,7 @@ jobs:
         cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO -jobs $(sysctl -n hw.ncpu) \
           > $RUNNER_TEMP/xcodebuild.log 2>&1
         status=$?
-        grep -E 'error:|ld: |duplicate symbol|Undefined symbols' -A3 $RUNNER_TEMP/xcodebuild.log | head -n 200
+        grep -E 'error:|^ld: |ld: warning|duplicate symbol|Undefined symbols' -A3 $RUNNER_TEMP/xcodebuild.log | cut -c1-600 | head -n 200
         tail -n 60 $RUNNER_TEMP/xcodebuild.log
         exit $status
     - name: Sign and package
