@@ -146,6 +146,11 @@ bool canvasNeedsRender()
   return Application::hostNeedsRender();
 }
 
+bool imagesUploading()
+{
+  return Application::hostUploadsPending();
+}
+
 // the watch runs on the pushing thread; the handler only posts to the host's event loop
 static std::atomic<void (*)(void*)> wakeHandler{nullptr};
 static std::atomic<void*> wakeContext{nullptr};
@@ -155,6 +160,13 @@ static int SDLCALL wakeWatch(void*, SDL_Event*)
   if(void (*handler)(void*) = wakeHandler.load())
     handler(wakeContext.load());
   return 0;
+}
+
+// PLATFORM_WakeEventLoop(): SvgGui::pushUserEvent() (postDeferred, worker threads) adds its event with
+//  SDL_PeepEvents, which runs no event watch
+void wakeHost()
+{
+  wakeWatch(NULL, NULL);
 }
 
 void setWakeHandler(void (*handler)(void* context), void* context)
@@ -704,10 +716,9 @@ unsigned long long uiStateHash()
     mix(hash, std::hash<std::string>()(tab.path));
   mix(hash, penColor());
   mix(hash, penWidthSelected());
-  // the quick settings' pen: every field, the padding zeroed by penState
-  PenState pen;
-  penState(&pen);
-  mix(hash, std::hash<std::string>()(std::string(reinterpret_cast<const char*>(&pen), sizeof(pen))));
+  // not the quick settings' pen (penState): with relative widths its previews follow the current page's
+  //  line spacing, so a scroller drag changed it page by page - SumiCanvas::refreshPen() compares it on its
+  //  own and emits penChanged
   // not the current page: pageStateHash() (scrolling through pages changed it on every step)
   mix(hash, pageCount());
   // not the zoom: it changes on every step of a pinch, and re-reading the whole UI for each cost more than the
@@ -741,13 +752,11 @@ unsigned long long uiStateHash()
   mix(hash, linkSession ? linkRevision : 0);
   mix(hash, scanSession ? scanRevision : 0);
   mix(hash, cameraSession ? cameraRevision : 0);
-  // what the sidebar lists: outline(false) loads nothing (Sidebar::docState), the layer table serialized
+  // what the sidebar lists.  Not the outline entries: outline(false) lists the pages loaded so far, so every
+  //  page a scroller drag loaded changed the hash and re-read the whole UI (14 times in one drag through
+  //  Chemie).  An entry edited changes its page's revision below; one found by loading a page shows at the
+  //  next re-read, at the latest once the page settles (SumiCanvas's page settle timer).  The layer table:
   if(ScribbleDoc* doc = activeDoc()) {
-    for(const OutlineEntry& entry : doc->outline(false)) {
-      mix(hash, std::hash<std::string>()(entry.title));
-      mix(hash, entry.level);
-      mix(hash, entry.pagenum);
-    }
     mix(hash, std::hash<std::string>()(doc->layers().serialize()));
     mix(hash, doc->currentLayer());
     // the Pages view: the page order and every page's revision, so a thumbnail follows a stroke

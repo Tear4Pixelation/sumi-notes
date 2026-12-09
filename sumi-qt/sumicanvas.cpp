@@ -347,6 +347,9 @@ void SumiCanvas::renderCanvas()
     qtFrameStats.beginCore();
     SumiHost::render(rects, 2, int(m_window->height()*ratio + 0.5));
     qtFrameStats.endCore();
+    // a page image uploaded in bands: the next band in the next frame
+    if(SumiHost::imagesUploading())
+      QMetaObject::invokeMethod(this, &SumiCanvas::requestFrame, Qt::QueuedConnection);
     for(int pane = 0; pane < 2; ++pane) {
       if(SumiPane* item = paneItem(pane); item && item->isVisible())
         item->pollCore();
@@ -450,6 +453,16 @@ void SumiCanvas::requestFrame()
 
 // the core can change its tool or pen itself (switch back after an erase, a pen button), so the
 //  properties are read back after anything that reached it
+// diagnostics: which state signal syncFromCore() emitted (QTSIG lines, perf: lines on a device) - a
+//  signal firing on every pan step re-evaluates its QML bindings every frame
+static void logSignal(const char* name)
+{
+  if(qtFrameStats.level > 1)
+    std::fprintf(stderr, "QTSIG %s\n", name);
+  if(qtFrameStats.readout)
+    qInfo("perf: sig %s", name);
+}
+
 void SumiCanvas::syncFromCore()
 {
   if(!m_ready)
@@ -458,6 +471,7 @@ void SumiCanvas::syncFromCore()
   const int zoomPercent = int(SumiHost::zoomLevel()*100 + 0.5f);
   if(zoomPercent != m_zoomPercent) {
     m_zoomPercent = zoomPercent;
+    logSignal("zoom");
     emit zoomChanged();
   }
   const unsigned long long hash = SumiHost::uiStateHash();
@@ -467,6 +481,7 @@ void SumiCanvas::syncFromCore()
   const unsigned long long pageHash = SumiHost::pageStateHash();
   if(pageHash != m_pageHash) {
     m_pageHash = pageHash;
+    logSignal("page");
     emit pageChanged();
     if(hash == m_stateHash)
       m_pageSettleTimer.start();
@@ -528,11 +543,13 @@ void SumiCanvas::syncFromCore()
   int tool = SumiHost::currentTool();
   if(tool != m_tool) {
     m_tool = tool;
+    logSignal("tool");
     emit toolChanged();
   }
   QColor color = colorFromArgb(SumiHost::penColor());
   if(color != m_penColor) {
     m_penColor = color;
+    logSignal("penColor");
     emit penColorChanged();
   }
   // the marker offers each swatch as its highlighter variant, so the row changes with the tool as well
@@ -543,9 +560,13 @@ void SumiCanvas::syncFromCore()
     swatches.append(colorFromArgb(argb[i]));
   if(swatches != m_swatches) {
     m_swatches = swatches;
+    logSignal("swatches");
     emit swatchesChanged();
   }
-  refreshPen();
+  // relative pen width previews follow the current page's line spacing: while the page is still changing
+  //  (a scroller drag) they wait for it to settle, then the settle timer's re-read brings them up to date
+  if(!m_pageSettleTimer.isActive())
+    refreshPen();
 }
 
 void SumiCanvas::refreshPen()
@@ -566,6 +587,7 @@ void SumiCanvas::refreshPen()
     {"dashStyle", state.dashStyle}};
   if(pen != m_pen) {
     m_pen = pen;
+    logSignal("pen");
     emit penChanged();
   }
 }

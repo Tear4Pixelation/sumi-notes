@@ -159,12 +159,34 @@ and - through the safety net above - redrew the page in full: canvas 40-140 ms, 
 (the navigation bar's `currentPage`/`timeRange`), and the whole UI is re-read once the page has stayed for
 250 ms (`m_pageSettleTimer`). Desktop scroller drags: 0-2 `uiChanged` per drag (was one per step). The safety
 net is gone (a tab switch is caught by the document pointer).
-**Still slow there**: the first frame that shows a page not seen before decodes its background image on the
-spot (`Image::bytesOnce`, a 2481x3508 JPEG; `prefetchDecode` only runs ahead for the next page) and uploads
-~35 MB of texture - 60-125 ms on the desktop, worse on the A12X. Dragging the scroller through unseen pages
-therefore still stalls per new page, in ugui too. Next step, not done: draw a page whose image is not decoded
-yet with its paper colour and decode it off the frame (the decode-ahead worker already exists), redrawing that
-page when it is ready.
+**Second iPad run (aac8edc)**: still a slow scroller drag, and the toolbar's pen width previews visibly
+followed every page. Two more whole-UI re-reads per page, found on the desktop with `QTSIG`/`QTUI` lines:
+- the **outline entries** were in `uiStateHash`, and `outline(false)` lists the pages loaded so far - every page
+  the drag loaded changed it (14 `uiChanged` in one drag through Chemie). Out of the hash: an edited entry
+  changes its page's `revision` (still hashed); one found by loading shows at the settle re-read.
+- the **pen state** (`penState`) was hashed whole, and with relative widths its previews follow the current
+  page's line spacing. Out of the hash; `refreshPen()` compares it alone (`penChanged`) and waits while the
+  page settle timer runs, so a drag updates the previews once, when the page stays. Now 2 `uiChanged` a drag.
+
+**Page images drawn without waiting** (ulib `Painter::deferImageDecode`, `ScribbleView::deferImages`): the first
+frame showing an unseen page decoded its 2481x3508 background JPEG on the spot (`Image::bytesOnce`) and
+uploaded ~35 MB of texture - 60-125 ms on the desktop, 100-375 ms on the A12X. Now the canvas (only
+`ScribbleView` drawing on screen, only the caching painter) leaves a big undecoded image out - the page's paper
+shows - and hands it to the decode-ahead worker; `Image::decodedHook` posts `ScribbleView::imagesDecoded()`,
+which repaints the views that left one out. In the Qt host the texture is then created empty and filled 6 MB
+of rows a frame (`Painter::uploadBytesPerFrame`, `continueUploads()` at the start of `hostRender`; the canvas
+asks for frames while `SumiHost::imagesUploading()`), and the image stays out until complete (on the RTX
+3070 a whole upload was 20-45 ms in one frame; ugui keeps the one-frame upload). **Never in an export,
+print or thumbnail**: those use other painters or never set the flag, and a draw that does not defer finishes
+a pending upload on the spot (`finishUpload`). Off for tests (`runTest`) and `SUMI_HOST_VERIFY`. Desktop
+scroller drag through Chemie (200 steps, RTX 3070): 116 frames, core mean 5.5 ms, p95 12 ms, max 34 ms;
+without deferring (`SUMI_HOST_VERIFY=1`) 46 frames, mean 30 ms, p95 61 ms, max 112 ms. The frame where an
+upload completes still costs up to ~50 ms on NVIDIA in `endFrame`/GPU (the driver's work on first use of the
+texture, not the upload calls); not known for the A12X.
+
+Wakeups: `SvgGui::pushUserEvent` (postDeferred, the worker threads) adds events with `SDL_PeepEvents`, which
+runs no event watch, so `PLATFORM_WakeEventLoop()` calls `SumiHost::wakeHost()` in the Qt host - without it a
+background thread's event waited for the next unrelated pump.
 
 **Verifying**: `SUMI_HOST_VERIFY=1` (desktop) draws each partly redrawn pane again in full, directly
 (`testDirectPaint`), into a scratch FBO and logs `HOSTVERIFY` lines for pixels differing by more than 8 levels.
@@ -175,11 +197,11 @@ A scripted session (strokes, undo/redo, marker, eraser, lasso move, deselect, pa
 `fps (longest gap) | frame ms (max) | canvas ms (max) | touch ms | ui N` once a second (`QtFrameStats`,
 sumicanvas.cpp; CPU times, no `glFinish`, so a low fps with short times means the GPU or vsync holds it; `ui` counts
 whole-UI re-reads, `uiChanged`). The same goes to the system log as `perf:` lines (every frame, each summary, each
-`uiChanged`, each wakeup of the core's queue): `idevicesyslog -u <udid> -p Sumi | grep perf:`. Desktop, counted
+`uiChanged`, each state signal as `perf: sig <name>`, each wakeup of the core's queue): `idevicesyslog -u <udid> -p Sumi | grep perf:`. Desktop, counted
 with these: a pan step emits no `uiChanged` (one per gesture, from the press) and one `scrollChanged` (the
 scroller only); a pinch none (was one per zoom percent before the zoom left the hash). On desktop
 `SUMI_FRAME_STATS=1` logs the same with `glFinish` (GPU included) plus the core's own `FRAMESTATS`;
-`=2` logs every frame (`FRAME`, `QTFRAME`, `QTINPUT`, `QTPUMP` lines). The ugui app logs `FRAME`/`FRAMESTATS`
+`=2` logs every frame (`FRAME`, `QTFRAME`, `QTINPUT`, `QTPUMP`, `QTSIG` lines). The ugui app logs `FRAME`/`FRAMESTATS`
 too (`layoutAndDrawGL`).
 
 **Not verified on the iPad**: whether these were the causes there. The desktop host was already no slower than

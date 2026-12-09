@@ -13,6 +13,7 @@ const int ScribbleView::IMAGEBUFFER_BORDER = 200;
 Dim ScribbleView::unitsPerPx = 1;
 uint64_t ScribbleView::guiFrame = 0;
 bool ScribbleView::testDirectPaint = false;
+bool ScribbleView::deferImages = true;
 bool ScribbleView::testSkipFloat = false;
 bool ScribbleView::testHideFloat = false;
 std::vector<ScribbleView*> ScribbleView::allViews;
@@ -628,6 +629,31 @@ bool ScribbleView::isShown() const
   return std::find(wins.begin(), wins.end(), widget->window()) != wins.end();
 }
 
+void ScribbleView::beginDeferImages(Painter* p)
+{
+  p->deferImageDecode = deferImages && !testDirectPaint;
+  p->deferredImages = 0;
+}
+
+void ScribbleView::endDeferImages(Painter* p)
+{
+  if(p->deferredImages > 0)
+    imagesPending = true;
+  p->deferImageDecode = false;
+  p->deferredImages = 0;
+}
+
+void ScribbleView::imagesDecoded()
+{
+  for(ScribbleView* view : allViews) {
+    if(!view->imagesPending)
+      continue;
+    view->imagesPending = false;
+    view->repaintAll(true);
+    view->reqRepaint();
+  }
+}
+
 void ScribbleView::prepareLayers(Painter* p, const Rect& guiDirty)
 {
   ++guiFrame;
@@ -756,6 +782,7 @@ void ScribbleView::prepareLayer(Painter* p, const Rect& guiDirty)
   }
 
   Transform2D layerToScreen = xf.inverse();
+  beginDeferImages(p);
   layer->render(p, rects, [&](Painter* lp, const Rect& r){
     lp->setTransform(xf);
     lp->translate(xorigin + panxoffset, yorigin + panyoffset);
@@ -769,6 +796,7 @@ void ScribbleView::prepareLayer(Painter* p, const Rect& guiDirty)
     drawImage(lp, screenToDim(layerToScreen.mapRect(Rect(r).pad(2))));
     drawingLayerContent = false;
   });
+  endDeferImages(p);
 
   layerValid = true;
   layerFrame = guiFrame;
@@ -876,6 +904,7 @@ void ScribbleView::doPaintEvent(Painter* painter, const Rect& dirty)
   //painter->clipRect(screenRect);  -- this is done by ScribbleWidget
   const ColorMap* colorMap = viewColorMap();
   Transform2D xf = painter->getTransform();
+  beginDeferImages(painter);
   if(!testDirectPaint && layer && layerValid && layerFrame == guiFrame && xf == layerDevXf && colorMap == layerColorMap) {
     // The layer is composited only over device pixels wholly inside the view.  Where an edge falls inside
     //  a pixel (fractional paintScale), the band of partial pixels is drawn directly: the direct path's
@@ -939,6 +968,7 @@ void ScribbleView::doPaintEvent(Painter* painter, const Rect& dirty)
       layerValid = false;
     }
   }
+  endDeferImages(painter);
   paintStable = (xf == paintXf && screenRect == paintScreenRect) ? paintStable + 1 : 0;
   paintXf = xf;
   paintScreenRect = screenRect;

@@ -78,6 +78,13 @@ public:
   static bool testSkipFloat;
   // tests: direct drawing leaves the float content out too (what the canvas layer under it should hold)
   static bool testHideFloat;
+  // large undecoded images (page backgrounds, PDF pages) are left out of a frame while a worker decodes
+  //  them - the paper shows - and the view repaints once they are ready (imagesDecoded()).  Only the
+  //  canvas drawing here sets Painter::deferImageDecode, so exports, printing and thumbnails always draw
+  //  the image itself.  Off for tests and host verification, which compare frames.
+  static bool deferImages;
+  // Image::decodedHook, on the main thread: repaint the views that left an image out
+  static void imagesDecoded();
 
   // the last doPaintEvent() composited the layer instead of drawing the content (frame stats)
   bool layerComposited() const { return layer && layerValid && layerFrame == guiFrame; }
@@ -203,6 +210,10 @@ protected:
   // retained canvas layer (prepareLayer()); a pan sets layerPanned instead of dirtying the whole screen
   bool layerPanned = false;
 private:
+  // the canvas drawing between beginDeferImages() and endDeferImages() leaves large undecoded images out
+  void beginDeferImages(Painter* p);
+  void endDeferImages(Painter* p);
+  bool imagesPending = false;
   void prepareLayer(Painter* p, const Rect& guiDirty);
   bool prepareFloat(Painter* p);
   bool isShown() const;

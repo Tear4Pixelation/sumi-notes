@@ -38,10 +38,14 @@ void invalidateCanvas();
 // whether the next render() would draw anything (core dirt pending): the host asks for a frame after pumping
 //  only then, so a core timer that changes nothing (the 5 s external modification check) does not render
 bool canvasNeedsRender();
+// a page image is being uploaded across frames: render another frame after this one (nothing else asks)
+bool imagesUploading();
 // Called from any thread whenever an event is pushed to the core's queue (an SDL event watch): SvgGui's
 //  timers and the background threads all post through it.  The host then pumps (pumpEvents) from its event
 //  loop instead of polling the queue on a timer, so an idle app does not wake up
 void setWakeHandler(void (*handler)(void* context), void* context);
+// core side only: calls the wake handler (PLATFORM_WakeEventLoop, for events added without the watch)
+void wakeHost();
 // x, y in the pane item's logical (device independent) pixels; pressure 0..1 (1 for a mouse).  A press
 //  makes the pane the active one (the one the toolbar, menus and every other call here act on).
 void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons);

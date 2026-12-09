@@ -1025,6 +1025,9 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   nvgSetFontStash(nvgContext, Painter::fontStash);
   painter = new Painter(nvgContext);
   Painter::cachingPainter = painter;
+  // a new page's 2481x3508 background is a 35 MB texture: 20-45 ms in one frame on desktop GL, so the host
+  //  uploads it in bands across frames (hostRender) and the canvas leaves it out until complete
+  painter->uploadBytesPerFrame = 6*1024*1024;
 #if PLATFORM_IOS || PLATFORM_ANDROID
   Painter::maxCachedBytes = 128*1024*1024;  // as SDL_main: GPU memory counts against the process on mobile
 #endif
@@ -1137,12 +1140,17 @@ void Application::hostInvalidate()
   hostRedrawAll = true;
 }
 
+bool Application::hostUploadsPending()
+{
+  return painter && painter->hasPendingUploads();
+}
+
 // Whether a frame would draw anything in a pane: the page dirt collected and mapped as hostRender() does, then
 //  the view's pending repaint.  A core timer or background event that changed nothing on the canvas (the 5 s
 //  external modification check) must not cost a frame
 bool Application::hostNeedsRender()
 {
-  if(hostRedrawAll)
+  if(hostRedrawAll || hostUploadsPending())
     return true;
   for(int pane = 0; pane < 2; ++pane) {
     ScribbleArea* area = hostPaneArea(pane);
@@ -1172,6 +1180,10 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
   double drawnPixels = 0;
   int layerPanes = 0;
   paneCount = std::min(paneCount, 2);
+  // the next bands of textures uploaded in parts; one completed repaints the views that left it out, in
+  //  this frame
+  if(painter->hasPendingUploads() && painter->continueUploads() > 0)
+    ScribbleView::imagesDecoded();
   // each pane fills its item; in UI units (device pixels / paintScale) like the rest of the core.  Every
   //  pane's origin stays 0,0: the host gives pointer positions relative to the pane's item (qthost.cpp), and
   //  each is drawn in a frame of its own, then blitted to its item's place
@@ -1653,7 +1665,10 @@ void Application::layoutAndDrawGL()
 // called from timerThreadFn() in svggui.cpp
 void PLATFORM_WakeEventLoop()
 {
-#if PLATFORM_WIN
+#if SUMI_QT_HOST
+  // the Qt host's event loop runs the core only when woken (qthost.cpp)
+  SumiHost::wakeHost();
+#elif PLATFORM_WIN
   // Wake up main thread, assumed to wait using WaitMessage()
   SDL_SysWMinfo wmInfo;
   SDL_VERSION(&wmInfo.version);

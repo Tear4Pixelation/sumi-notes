@@ -222,6 +222,12 @@ ScribbleApp::ScribbleApp(int argc, char* argv[])
 void ScribbleApp::init()
 {
   scribbleSDLEvent = SDL_RegisterEvents(1);
+  // a large image the canvas left out (ScribbleView::deferImages) is ready: the worker thread posts the
+  //  repaint to the main thread (postDeferred also wakes the event loop)
+  Image::decodedHook = []{ postDeferred([]{ ScribbleView::imagesDecoded(); }); };
+  // host verification compares partial frames with full direct ones: images must be in both
+  if(getenv("SUMI_HOST_VERIFY") && atoi(getenv("SUMI_HOST_VERIFY")) > 0)
+    ScribbleView::deferImages = false;
   // every file is picked with the system's dialog; the in-app list only where there is none
   FilePicker::setTempDir(tempPath);
   FilePicker::setFallback([this](bool save, const char* exts, const std::string& name){
@@ -4896,6 +4902,7 @@ void ScribbleApp::runTestUI(std::string runtype)
 std::string ScribbleApp::runTest(std::string runtype)
 {
   if(runtype == runType) { ScribbleTest::exitAfterTest = true; }
+  ScribbleView::deferImages = false;  // reference images and timings need every image drawn
   if(runtype == "test") {
     ScribbleTest test(SCRIBBLE_TEST_PATH);
     test.runAll();

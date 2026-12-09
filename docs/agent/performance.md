@@ -95,6 +95,15 @@ idle "before" are c676660 itself.
 Pen latency is unchanged or better: a pen frame now draws only the stroke's dirty rect (a 10-13 px square per
 segment) instead of the page. While writing the core's queue wakes ~20/s (its own events); during a pan ~5/s.
 
+Scroller-thumb drag through unseen pages (`agent-display.sh drag` on the thumb, 200 steps, RTX 3070; each
+step jumps about a page, so the canvas layer cannot shift and every frame draws in full):
+
+| | frames | core mean | p95 | max | whole-UI re-reads |
+|---|---|---|---|---|---|
+| images decoded and uploaded in the frame (`SUMI_HOST_VERIFY=1`) | 46 | 30 ms | 61 ms | 112 ms | 2 |
+| deferred decode, upload in 6 MB bands | 116 | 5.5 ms | 12 ms | 34 ms | 2 |
+| aac8edc (outline and pen state still hashed) | - | - | - | - | 14 |
+
 ## Open decisions (behavior changes deliberately not made)
 
 - Curve-fit output is never simplified (`inputSimplify` = 0), so documents are ~77% larger than needed;
