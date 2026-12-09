@@ -30,6 +30,17 @@ int msUntilNextTimer();
 //  rects[4*i..4*i+3] = x, y, width, height device pixels, y down from the top - its item's place in the
 //  window.  A pane the split does not show, or an empty rect, is skipped.
 void render(const int* rects, int paneCount, int fbHeight);
+// Each pane's framebuffer is kept between frames and a frame redraws only what the core marked dirty (as the
+//  ugui app does), or nothing; this makes the next render() draw every pane in full - for a change the core
+//  may not have marked (the Qt side calls it whenever the UI state hash changes, as a safety net)
+void invalidateCanvas();
+// whether the next render() would draw anything (core dirt pending): the host asks for a frame after pumping
+//  only then, so a core timer that changes nothing (the 5 s external modification check) does not render
+bool canvasNeedsRender();
+// Called from any thread whenever an event is pushed to the core's queue (an SDL event watch): SvgGui's
+//  timers and the background threads all post through it.  The host then pumps (pumpEvents) from its event
+//  loop instead of polling the queue on a timer, so an idle app does not wake up
+void setWakeHandler(void (*handler)(void* context), void* context);
 // x, y in the pane item's logical (device independent) pixels; pressure 0..1 (1 for a mouse).  A press
 //  makes the pane the active one (the one the toolbar, menus and every other call here act on).
 void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons);

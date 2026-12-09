@@ -79,6 +79,11 @@ public:
   // tests: direct drawing leaves the float content out too (what the canvas layer under it should hold)
   static bool testHideFloat;
 
+  // the last doPaintEvent() composited the layer instead of drawing the content (frame stats)
+  bool layerComposited() const { return layer && layerValid && layerFrame == guiFrame; }
+  // what the next doPaintEvent() has to repaint, in screen coordinates (empty: nothing changed) - what
+  //  ScribbleWidget::dirtyRect() reports to SvgGui, plus content dirt not yet mapped by reqRepaint()
+  Rect pendingRepaint() const;
 protected:
   friend class ScribbleWidget;
 #if SUMI_QT_HOST

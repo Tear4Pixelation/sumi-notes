@@ -39,6 +39,9 @@ public:
   // each pane (scribbleAreas[i]) into rects[4*i..] = x, y, width, height device pixels (y down) of the bound
   //  framebuffer, fbHeight high; a pane the split does not show (or with an empty rect) is skipped
   static void hostRender(const int* rects, int paneCount, int fbHeight);
+  static void hostInvalidate();  // the next hostRender() draws every pane in full
+  static bool hostNeedsRender();  // a frame would draw something in a pane
+  static void hostVerifyPane(int pane, ScribbleArea* area, struct NVGLUframebuffer* paneFB);  // SUMI_HOST_VERIFY
   // pane: index into scribbleAreas; x, y relative to that pane's item.  A press makes the pane the active one
   static void hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure);
   static void hostWheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);

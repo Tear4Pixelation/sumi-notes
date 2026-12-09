@@ -6,6 +6,7 @@
 #include <QQuickItem>
 #include <QStringList>
 #include <QTimer>
+#include <atomic>
 class QEventLoop;
 #include <QUrl>
 #include <QVariantList>
@@ -53,7 +54,7 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int currentPage READ currentPage NOTIFY uiChanged)
   Q_PROPERTY(int pageCount READ pageCount NOTIFY uiChanged)
   // the navigation bar's zoom readout and its field's range (1 = 100%)
-  Q_PROPERTY(qreal zoom READ zoom NOTIFY uiChanged)
+  Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
   Q_PROPERTY(qreal minZoom READ minZoom NOTIFY readyChanged)
   Q_PROPERTY(qreal maxZoom READ maxZoom NOTIFY readyChanged)
   // the navigation bar's time range (ugui's clock button and label): the first and last stroke times of the
@@ -124,6 +125,8 @@ class SumiCanvas : public QQuickItem
   //  with its device and the path it took (pen, touch, Qt) - for reports from devices nothing here can run on
   Q_PROPERTY(bool inputDiagnostics READ inputDiagnostics WRITE setInputDiagnostics NOTIFY inputDiagnosticsChanged)
   Q_PROPERTY(QStringList inputLog READ inputLog NOTIFY inputLogChanged)
+  // the readout's first line: frame rate and times, once a second while it is shown (QtFrameStats)
+  Q_PROPERTY(QString frameStats READ frameStats NOTIFY frameStatsChanged)
   // iPadOS 26 window controls (iosplatform.mm), beyond the plain safe area QML's SafeArea gives: 0 elsewhere
   Q_PROPERTY(qreal windowControlsLeading READ windowControlsLeading NOTIFY windowInsetsChanged)
   Q_PROPERTY(qreal windowControlsTop READ windowControlsTop NOTIFY windowInsetsChanged)
@@ -140,6 +143,7 @@ public:
   bool inputDiagnostics() const { return m_inputDiagnostics; }
   void setInputDiagnostics(bool enabled);
   QStringList inputLog() const { return m_inputLog; }
+  QString frameStats() const { return m_frameStatsText; }
   // one line in the diagnostics log; a line with the same mergeKey as the last one replaces it and counts up
   //  (the moves of one stroke are one line)
   void logInput(const QString& line, const QString& mergeKey = QString());
@@ -491,8 +495,10 @@ signals:
   void readyChanged();
   void inputDiagnosticsChanged();
   void inputLogChanged();
+  void frameStatsChanged();
   void windowInsetsChanged();
   void uiChanged();
+  void zoomChanged();  // not uiChanged: a pinch changes it on every step
   void selectionChanged();
   void toolChanged();
   void penColorChanged();
@@ -535,6 +541,8 @@ private:
   void renderCanvas();
   void shutdownCore();
   void pumpCore();
+  void requestCanvasFrame();
+  static void wakeHandler(void* context);
   void syncFromCore();
   void takeNotices();
   static int messageBoxHandler(void* context, int type, const char* title, const char* message,
@@ -588,6 +596,8 @@ private:
 
   QQuickWindow* m_window = nullptr;
   QTimer m_pumpTimer;
+  std::atomic<bool> m_wakePosted{false};  // a pump is posted (wakeHandler) and has not run yet
+  int m_pumpWakeups = 0;  // pumps run, for the idle statistics (SUMI_FRAME_STATS)
   bool m_ready = false;
   bool m_initFailed = false;
   QPointer<SumiPane> m_penPane;  // a pen press went to this pane: its moves and release follow it there
@@ -601,6 +611,7 @@ private:
   float m_lastTabletPressure = 1;  // the last tablet event's (paneStylusMouse)
   bool m_inputDiagnostics = false;
   QStringList m_inputLog;
+  QString m_frameStatsText;
   QString m_inputLogLastKey;
   int m_inputLogRepeat = 0;
   qreal m_windowControlsLeading = 0;
@@ -609,6 +620,7 @@ private:
   bool m_panesMoved = false;  // a pane moved or resized: positions read from the core are read again
   int m_revision = 0;
   unsigned long long m_stateHash = 0;
+  int m_zoomPercent = -1;  // the zoom last announced (zoomChanged), in whole percent as the readout shows it
   int m_tool = Other;
   QColor m_penColor;
   QVariantList m_swatches;

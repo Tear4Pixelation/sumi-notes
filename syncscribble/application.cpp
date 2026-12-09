@@ -5,8 +5,9 @@
 #include "ugui/svggui.h"
 #include "scribbleapp.h"
 #include "scribbleview.h"
-#if SUMI_QT_HOST
 #include "scribblearea.h"
+#include "scribbledoc.h"
+#if SUMI_QT_HOST
 #include "qthost/qthost_api.h"
 #include "mainwindow.h"
 #include "scribblewidget.h"
@@ -119,6 +120,55 @@
 
 #define SVGGUI_UTIL_IMPLEMENTATION
 #include "ugui/svggui_util.h"  // sdlEventLog for debugging
+
+#include <chrono>
+
+// SUMI_FRAME_STATS=1: time every frame the core draws (ugui: layoutAndDrawGL up to the swap; Qt host:
+//  hostRender), glFinish() included so the GPU's share counts, and log a summary each second: frames, mean,
+//  max, and how many pixels were drawn.  =2 also logs every frame.  For comparing pan and zoom between the
+//  two apps (docs/agent/performance.md, "Qt host")
+namespace {
+struct FrameStats
+{
+  using Clock = std::chrono::steady_clock;
+  int level = -1;
+  Clock::time_point frameStart, windowStart;
+  int frames = 0;
+  double totalMs = 0, maxMs = 0, pixels = 0;
+
+  bool enabled()
+  {
+    if(level < 0)
+      level = getenv("SUMI_FRAME_STATS") ? atoi(getenv("SUMI_FRAME_STATS")) : 0;
+    return level > 0;
+  }
+  void begin() { if(enabled()) frameStart = Clock::now(); }
+  void end(double drawnPixels, const char* note = "")
+  {
+    if(!enabled())
+      return;
+    glFinish();
+    Clock::time_point now = Clock::now();
+    double frameMs = std::chrono::duration<double, std::milli>(now - frameStart).count();
+    if(level > 1)
+      PLATFORM_LOG("FRAME %.2f ms, %.0f px %s\n", frameMs, drawnPixels, note);
+    if(frames == 0)
+      windowStart = frameStart;
+    ++frames;
+    totalMs += frameMs;
+    maxMs = std::max(maxMs, frameMs);
+    pixels += drawnPixels;
+    double windowMs = std::chrono::duration<double, std::milli>(now - windowStart).count();
+    if(windowMs >= 1000) {
+      PLATFORM_LOG("FRAMESTATS %d frames in %.0f ms: mean %.2f ms, max %.2f ms, %.0f px/frame\n",
+          frames, windowMs, totalMs/frames, maxMs, pixels/frames);
+      frames = 0;
+      totalMs = maxMs = pixels = 0;
+    }
+  }
+};
+FrameStats frameStats;
+}  // namespace
 
 
 SvgGui* Application::gui = NULL;
@@ -1015,23 +1065,125 @@ ScribbleArea* Application::hostPaneArea(int pane)
 
 // one framebuffer per pane: a shared one would be resized twice a frame once the divider makes the panes differ
 static NVGLUframebuffer* hostPaneFB[2] = {NULL, NULL};
+// Each pane's framebuffer is retained, as SvgGui retains the window's: a frame redraws only what changed in
+//  it (or nothing) and copies the whole of it to Qt's framebuffer, which Qt clears every frame.  What a
+//  pane's framebuffer was last drawn for: anything here differing means drawing all of it again
+struct HostPaneState
+{
+  const ScribbleArea* area = NULL;
+  int width = 0, height = 0;
+  const ColorMap* colorMap = NULL;
+  int colorKey = 0;
+  bool valid = false;
+};
+static HostPaneState hostPaneState[2];
+static bool hostRedrawAll = false;
+
+#if PLATFORM_DESKTOP
+// SUMI_HOST_VERIFY=1 (testing): after each partly redrawn frame, the pane is drawn again in full and directly
+//  (ScribbleView::testDirectPaint, as the canvas layer test does) into a scratch framebuffer and the two are
+//  compared; differences over 8 levels (the canvas layer is not bit-exact by design, canvas-layer.md) are
+//  logged as HOSTVERIFY lines.  A stale or missing area shows up here as a large count
+static NVGLUframebuffer* hostVerifyFB = NULL;
+void Application::hostVerifyPane(int pane, ScribbleArea* area, NVGLUframebuffer* paneFB)
+{
+  const int width = paneFB->width, height = paneFB->height;
+  std::vector<unsigned char> partial(size_t(width)*height*4), full(size_t(width)*height*4);
+  glBindFramebuffer(GL_FRAMEBUFFER, paneFB->fbo);
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, partial.data());
+  if(!hostVerifyFB)
+    hostVerifyFB = nvgluCreateFramebuffer(painter->vg, 0, 0, NVGLU_NO_NVG_IMAGE | nvglFBFlags);
+  ScribbleView::testDirectPaint = true;
+  painter->deviceRect = Rect::wh(width, height);
+  painter->beginFrame();
+  painter->scale(gui->paintScale);
+  painter->clipRect(area->screenRect);
+  painter->setsRGBAdjAlpha(false);
+  area->doPaintEvent(painter, Rect());
+  nvgluBindFramebuffer(hostVerifyFB);
+  nvgluSetFramebufferSize(hostVerifyFB, width, height, nvglFBFlags);
+  painter->endFrame();
+  ScribbleView::testDirectPaint = false;
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, full.data());
+  int differing = 0, maxDiff = 0;
+  Rect bounds;
+  for(int y = 0; y < height; ++y) {
+    for(int x = 0; x < width; ++x) {
+      const unsigned char* partialPx = &partial[(size_t(y)*width + x)*4];
+      const unsigned char* fullPx = &full[(size_t(y)*width + x)*4];
+      int diff = 0;
+      for(int channel = 0; channel < 4; ++channel)
+        diff = std::max(diff, std::abs(int(partialPx[channel]) - int(fullPx[channel])));
+      maxDiff = std::max(maxDiff, diff);
+      if(diff > 8) {
+        ++differing;
+        bounds.rectUnion(Rect::ltwh(x, height - 1 - y, 1, 1));
+      }
+    }
+  }
+  if(differing > 0)
+    PLATFORM_LOG("HOSTVERIFY pane %d: %d px differ (max %d) in %.0f,%.0f %.0fx%.0f\n", pane, differing, maxDiff,
+        bounds.left, bounds.top, bounds.width(), bounds.height());
+  static int checked = 0;
+  if(++checked % 100 == 0)
+    PLATFORM_LOG("HOSTVERIFY %d partial frames checked\n", checked);
+}
+#endif
+
+// the Qt side's safety net: the next frame draws every pane in full (SumiHost::invalidateCanvas)
+void Application::hostInvalidate()
+{
+  hostRedrawAll = true;
+}
+
+// Whether a frame would draw anything in a pane: the page dirt collected and mapped as hostRender() does, then
+//  the view's pending repaint.  A core timer or background event that changed nothing on the canvas (the 5 s
+//  external modification check) must not cost a frame
+bool Application::hostNeedsRender()
+{
+  if(hostRedrawAll)
+    return true;
+  for(int pane = 0; pane < 2; ++pane) {
+    ScribbleArea* area = hostPaneArea(pane);
+    if(!area)
+      continue;
+    if(!hostPaneState[pane].valid || hostPaneState[pane].area != area)
+      return true;
+    if(area->getCurrPageNum() < area->numPages())
+      area->scribbleDoc->dirtyPage(area->getCurrPageNum());
+    area->reqRepaint();
+    if(area->pendingRepaint().isValid())
+      return true;
+    const ColorMap* colorMap = area->viewColorMap();
+    if(hostPaneState[pane].colorMap != colorMap || hostPaneState[pane].colorKey != (colorMap ? colorMap->imageKey() : 0))
+      return true;
+  }
+  return false;
+}
 
 void Application::hostRender(const int* rects, int paneCount, int fbHeight)
 {
   if(!painter || !gui || !ScribbleApp::app)
     return;
+  frameStats.begin();
+  // SUMI_HOST_FULL_REDRAW=1: every pane drawn in full on every frame, as before the panes were retained (A/B)
+  static const bool alwaysFull = getenv("SUMI_HOST_FULL_REDRAW") && atoi(getenv("SUMI_HOST_FULL_REDRAW")) > 0;
+  double drawnPixels = 0;
+  int layerPanes = 0;
   paneCount = std::min(paneCount, 2);
   // each pane fills its item; in UI units (device pixels / paintScale) like the rest of the core.  Every
   //  pane's origin stays 0,0: the host gives pointer positions relative to the pane's item (qthost.cpp), and
   //  each is drawn in a frame of its own, then blitted to its item's place
   ScribbleArea* areas[2] = {NULL, NULL};
-  Rect allPanes;
+  Rect dirtyPx[2];  // device pixels of each pane to draw this frame
+  Rect allPanes, allDirty;
   for(int pane = 0; pane < paneCount; ++pane) {
     const int* rect = rects + 4*pane;
     ScribbleArea* area = hostPaneArea(pane);
     if(!area || rect[2] <= 0 || rect[3] <= 0)
       continue;
-    Rect uiRect = Rect::wh(rect[2]/gui->paintScale, rect[3]/gui->paintScale);
+    const int width = rect[2], height = rect[3];
+    Rect uiRect = Rect::wh(width/gui->paintScale, height/gui->paintScale);
     if(area->screenRect != uiRect) {
       area->screenOrigin = Point(0, 0);
       area->doResizeEvent(uiRect);
@@ -1043,18 +1195,49 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
     }
     areas[pane] = area;
     allPanes.rectUnion(uiRect);
+    // what changed: the current page's pending dirt goes to the views as ScribbleDoc::doRefresh() sends it
+    //  (input already refreshes; a change made from the Qt side may not have), then the view's own dirt -
+    //  what SvgGui would repaint for ScribbleWidget
+    if(area->getCurrPageNum() < area->numPages())
+      area->scribbleDoc->dirtyPage(area->getCurrPageNum());
+    area->reqRepaint();
+    HostPaneState& state = hostPaneState[pane];
+    const ColorMap* colorMap = area->viewColorMap();
+    const int colorKey = colorMap ? colorMap->imageKey() : 0;
+    const bool full = alwaysFull || hostRedrawAll || !state.valid || state.area != area || state.width != width
+        || state.height != height || state.colorMap != colorMap || state.colorKey != colorKey;
+    Rect deviceRect = Rect::wh(width, height);
+    if(full)
+      dirtyPx[pane] = deviceRect;
+    else {
+      Rect dirty = area->pendingRepaint();
+      // as SvgGui: a unit around the dirt, out to whole device pixels
+      if(dirty.isValid())
+        dirtyPx[pane] = Rect(dirty).pad(1).scale(gui->paintScale).round().rectIntersect(deviceRect);
+      if(!dirtyPx[pane].isValid() || dirtyPx[pane].width() <= 0 || dirtyPx[pane].height() <= 0)
+        dirtyPx[pane] = Rect();
+    }
+    state.area = area;
+    state.width = width;
+    state.height = height;
+    state.colorMap = colorMap;
+    state.colorKey = colorKey;
+    if(dirtyPx[pane].isValid())
+      allDirty.rectUnion(Rect(dirtyPx[pane]).scale(1/gui->paintScale));
   }
-  if(!allPanes.isValid())
-    return;
-  // canvas layers render their retained content first, in frames of their own (SvgGui::onBeforeDraw) - once
-  //  for every view: prepareLayers() walks them all
-  painter->deviceRect = Rect::wh(allPanes.width()*gui->paintScale, allPanes.height()*gui->paintScale);
+  hostRedrawAll = false;
   // sRGB encoding on while nanovg draws into the (sRGB) pane and layer framebuffers - the ugui app turns it on
   //  once at start, but here the GL context is Qt's, so it is on only inside this function
   const bool sRGB = nvglFBFlags & NVG_IMAGE_SRGB;
-  if(sRGB)
-    nvgluSetFramebufferSRGB(1);
-  ScribbleView::prepareLayers(painter, allPanes);
+  if(allDirty.isValid()) {
+    if(sRGB)
+      nvgluSetFramebufferSRGB(1);
+    // canvas layers render their retained content first, in frames of their own (SvgGui::onBeforeDraw) -
+    //  once for every view: prepareLayers() walks them all.  Only a frame that draws something prepares them,
+    //  as SvgGui calls it only for a frame with a dirty rect
+    painter->deviceRect = Rect::wh(allPanes.width()*gui->paintScale, allPanes.height()*gui->paintScale);
+    ScribbleView::prepareLayers(painter, allDirty);
+  }
   for(int pane = 0; pane < paneCount; ++pane) {
     ScribbleArea* area = areas[pane];
     if(!area)
@@ -1063,35 +1246,56 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
     NVGLUframebuffer*& paneFB = pane == 0 ? nvglFB : hostPaneFB[pane];
     if(!paneFB)
       paneFB = nvgluCreateFramebuffer(painter->vg, 0, 0, NVGLU_NO_NVG_IMAGE | nvglFBFlags);
-    painter->deviceRect = Rect::wh(width, height);
-    painter->beginFrame();
-    painter->scale(gui->paintScale);
-    painter->clipRect(area->screenRect);
-    painter->setsRGBAdjAlpha(false);
-    // Qt redraws its whole window every frame, so the whole canvas is drawn every frame (SvgGui would draw
-    //  only the dirty rect into a retained framebuffer) - see docs/agent/qt-spike.md, performance
-    area->doPaintEvent(painter, Rect());
-    int prev = nvgluBindFramebuffer(paneFB);
-    nvgluSetFramebufferSize(paneFB, width, height, nvglFBFlags);
-    GLint canvasFBO = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &canvasFBO);
-    painter->endFrame();
-    nvgluSetScissor(0, 0, 0, 0);
+    if(!paneFB)
+      continue;
+    int prev = 0;
+    if(dirtyPx[pane].isValid()) {
+      const Rect dirty = dirtyPx[pane];
+      const bool full = dirty == Rect::wh(width, height);
+      painter->deviceRect = Rect::wh(width, height);
+      painter->beginFrame();
+      painter->scale(gui->paintScale);
+      painter->clipRect(area->screenRect);
+      painter->setsRGBAdjAlpha(false);
+      // only the dirty part, as SvgGui draws a widget: its dirty rect a unit larger than the scissor, which
+      //  limits the fill (ScribbleView::doPaintEvent() culls the content by the rect it is given)
+      area->doPaintEvent(painter, full ? Rect() : Rect(dirty).scale(1/gui->paintScale).pad(1));
+      drawnPixels += dirty.width()*dirty.height();
+      if(area->layerComposited())
+        layerPanes++;
+      prev = nvgluBindFramebuffer(paneFB);
+      nvgluSetFramebufferSize(paneFB, width, height, nvglFBFlags);
+      if(!full)
+        nvgluSetScissor(int(dirty.left), height - int(dirty.bottom), int(dirty.width()), int(dirty.height()));
+      painter->endFrame();
+      nvgluSetScissor(0, 0, 0, 0);
+      hostPaneState[pane].valid = paneFB->width == width && paneFB->height == height;
+#if PLATFORM_DESKTOP
+      static const bool verify = getenv("SUMI_HOST_VERIFY") && atoi(getenv("SUMI_HOST_VERIFY")) > 0;
+      if(verify && !full) {
+        hostVerifyPane(pane, area, paneFB);
+        glBindFramebuffer(GL_FRAMEBUFFER, paneFB->fbo);
+      }
+#endif
+    }
+    else
+      prev = nvgluBindFramebuffer(paneFB);
     // to the item's place in Qt's framebuffer (GL's y runs up), then Qt's framebuffer is bound again.  With
     //  sRGB conversion off the blit is a raw copy of the encoded values, which is what Qt's framebuffer holds
     if(sRGB)
       nvgluSetFramebufferSRGB(0);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, canvasFBO);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, paneFB->fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev);
     int bottom = fbHeight - y - height;
     glBlitFramebuffer(0, 0, width, height, x, bottom, x + width, bottom + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, prev);
-    if(sRGB)
+    if(sRGB && pane + 1 < paneCount && dirtyPx[pane + 1].isValid())
       nvgluSetFramebufferSRGB(1);
   }
   // Qt's own drawing must not be encoded
   if(sRGB)
     nvgluSetFramebufferSRGB(0);
+  frameStats.end(drawnPixels, layerPanes ? "layer" : "");
 }
 
 // What ScribbleWidget's handler and SvgGui's pointer translation do for an SDL window, done here directly:
@@ -1398,6 +1602,7 @@ void Application::layoutAndDrawGL()
   SDL_GL_GetDrawableSize(sdlWindow, &fbWidth, &fbHeight);
 
   Rect oldDeviceRect = painter->deviceRect;
+  frameStats.begin();
   Rect dirty = tracedGuiLayoutAndDraw(fbWidth, fbHeight);
   if(!dirty.isValid())
     return;
@@ -1420,6 +1625,12 @@ void Application::layoutAndDrawGL()
   }
   else
     TRACE(painter->endFrame());
+  if(frameStats.enabled()) {
+    bool composited = false;
+    for(ScribbleArea* area : ScribbleApp::app->scribbleAreas)
+      composited = composited || (area && area->layerComposited());
+    frameStats.end(dirty.width()*dirty.height(), composited ? "layer" : "");
+  }
 
   TRACE(SDL_GL_SwapWindow(sdlWindow));
   TRACE_FLUSH();

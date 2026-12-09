@@ -282,6 +282,19 @@ void ScribbleView::reqRepaint()
     widget->node->setDirty(SvgNode::PIXELS_DIRTY);
 }
 
+Rect ScribbleView::pendingRepaint() const
+{
+  // after a pan the whole view is repainted (the canvas layer is shifted, not redrawn), as ScribbleWidget does
+  if(layerPanned)
+    return screenRect;
+  Rect dirty = dirtyRectScreen;
+  if(dirtyRectDim.isValid())
+    dirty.rectUnion(dimToScreen(Rect(dirtyRectDim).rectIntersect(viewportRect)));
+  if(overlayDirtyScreen.isValid())
+    dirty.rectUnion(overlayDirtyScreen);
+  return dirty.isValid() ? dirty.rectIntersect(screenRect) : Rect();
+}
+
 void ScribbleView::repaintAll(bool imagedirty)
 {
   if(imagedirty)

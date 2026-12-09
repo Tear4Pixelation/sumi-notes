@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <cstdio>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QTabletEvent>
@@ -33,6 +35,107 @@
 static int commandLineArgc = 0;
 static char** commandLineArgv = nullptr;
 
+// Frame statistics, for the input diagnostics readout (one line, once a second) and SUMI_FRAME_STATS (stderr):
+//  Qt's whole frame (sync, the core's panes, QML), the core's share of it, the time between frames and the
+//  time the canvas took per touch event.  SUMI_FRAME_STATS=1 adds glFinish() so the GPU's work counts too,
+//  and logs a QTFRAMESTATS summary each second; =2 also a QTFRAME line per frame and a QTINPUT line per touch
+//  event (as the core's own frame stats, application.cpp).  Without glFinish (the readout on a device) the
+//  times are what the CPU spent; frames far apart while those stay short mean the GPU or vsync holds it.
+namespace {
+struct QtFrameStats
+{
+  int level = qEnvironmentVariableIntValue("SUMI_FRAME_STATS");
+  bool readout = false;  // the input diagnostics readout is shown
+  QElapsedTimer clock;
+  qint64 frameStart = -1, coreStart = -1, previousEnd = -1, windowStart = -1;
+  int frames = 0, inputEvents = 0;
+  double totalMs = 0, maxMs = 0, coreMs = 0, maxCoreMs = 0, intervalSumMs = 0, maxIntervalMs = 0, inputMs = 0;
+  QString summary;
+
+  bool active() const { return level > 0 || readout; }
+  qint64 now()
+  {
+    if(!clock.isValid())
+      clock.start();
+    return clock.nsecsElapsed();
+  }
+  void begin()
+  {
+    if(active())
+      frameStart = now();
+  }
+  void beginCore()
+  {
+    if(active())
+      coreStart = now();
+  }
+  void endCore()
+  {
+    if(coreStart < 0)
+      return;
+    const double ms = (now() - coreStart)/1e6;
+    coreStart = -1;
+    coreMs += ms;
+    maxCoreMs = std::max(maxCoreMs, ms);
+  }
+  void input(double ms)
+  {
+    if(!active())
+      return;
+    if(level > 1)
+      std::fprintf(stderr, "QTINPUT %.3f ms\n", ms);
+    ++inputEvents;
+    inputMs += ms;
+  }
+  // true when a new summary is ready
+  bool end()
+  {
+    if(frameStart < 0)
+      return false;
+    if(level > 0) {
+      if(QOpenGLContext* context = QOpenGLContext::currentContext())
+        context->functions()->glFinish();
+    }
+    const qint64 end = now();
+    const double frameMs = (end - frameStart)/1e6;
+    const double intervalMs = previousEnd < 0 ? 0 : (end - previousEnd)/1e6;
+    previousEnd = end;
+    frameStart = -1;
+    if(level > 1)
+      std::fprintf(stderr, "QTFRAME %.2f ms, interval %.2f ms\n", frameMs, intervalMs);
+    // a pause (nothing to draw) is not a slow frame: the window restarts after one
+    if(frames > 0 && intervalMs > 250)
+      reset(end);
+    if(frames == 0)
+      windowStart = end;
+    else {
+      intervalSumMs += intervalMs;
+      maxIntervalMs = std::max(maxIntervalMs, intervalMs);
+    }
+    ++frames;
+    totalMs += frameMs;
+    maxMs = std::max(maxMs, frameMs);
+    if(end - windowStart < 1000000000LL || frames < 2)
+      return false;
+    summary = QStringLiteral("%1 fps (longest gap %2 ms) | frame %3 ms (max %4) | canvas %5 ms (max %6) | touch %7 ms")
+        .arg(1000.0*(frames - 1)/intervalSumMs, 0, 'f', 0).arg(maxIntervalMs, 0, 'f', 0)
+        .arg(totalMs/frames, 0, 'f', 1).arg(maxMs, 0, 'f', 1).arg(coreMs/frames, 0, 'f', 1).arg(maxCoreMs, 0, 'f', 1)
+        .arg(inputEvents ? inputMs/inputEvents : 0, 0, 'f', 2);
+    if(level > 0)
+      std::fprintf(stderr, "QTFRAMESTATS %s\n", qPrintable(summary));
+    reset(end);
+    return true;
+  }
+  void reset(qint64 at)
+  {
+    frames = inputEvents = 0;
+    totalMs = maxMs = coreMs = maxCoreMs = intervalSumMs = maxIntervalMs = inputMs = 0;
+    windowStart = at;
+  }
+};
+QtFrameStats qtFrameStats;
+}  // namespace
+
 static void* resolveGlFunction(const char* name)
 {
   QOpenGLContext* context = QOpenGLContext::currentContext();
@@ -61,11 +164,15 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   setAcceptedMouseButtons(Qt::NoButton);
   // SUMI_INPUT_DIAGNOSTICS=1: the readout on from the start, whatever the setting (testing)
   m_inputDiagnostics = qEnvironmentVariableIntValue("SUMI_INPUT_DIAGNOSTICS") != 0;
+  qtFrameStats.readout = m_inputDiagnostics;
   // nothing here is drawn by a scene graph node: the core draws each pane under the scene graph
   setFlag(ItemHasContents, false);
   // SDL's queue carries the core's timers (long press, kinetic scroll, hold to snap) and wakeups from
-  //  its background threads; nothing here can wait on it, so it is polled
-  m_pumpTimer.setInterval(8);
+  //  its background threads.  It is pumped when something is pushed to it (wakeHandler, an SDL event watch),
+  //  not polled: an idle app must not wake up (battery).  This timer only retries a pump the core could not
+  //  take yet (a message box waiting)
+  m_pumpTimer.setSingleShot(true);
+  m_pumpTimer.setInterval(50);
   connect(&m_pumpTimer, &QTimer::timeout, this, &SumiCanvas::pumpCore);
   // direct: on iOS the state change arrives inside UIKit's callback, and the save must be done before it
   //  returns (the app may be killed once in the background)
@@ -133,6 +240,17 @@ void SumiCanvas::itemChange(ItemChange change, const ItemChangeData& value)
       // after the frame's clear, before Qt Quick draws its items: the canvas goes underneath the QML
       connect(m_window, &QQuickWindow::beforeRenderPassRecording, this, &SumiCanvas::renderCanvas,
           Qt::DirectConnection);
+      // frame statistics (SUMI_FRAME_STATS, the input diagnostics readout); each a no-op while neither is on
+      connect(m_window, &QQuickWindow::beforeSynchronizing, this, [](){ qtFrameStats.begin(); },
+          Qt::DirectConnection);
+      connect(m_window, &QQuickWindow::afterRendering, this, [this](){
+        // a summary arrives inside the frame: shown from the event loop, as QML may not change mid frame
+        if(qtFrameStats.end() && qtFrameStats.readout)
+          QMetaObject::invokeMethod(this, [this](){
+            m_frameStatsText = qtFrameStats.summary;
+            emit frameStatsChanged();
+          }, Qt::QueuedConnection);
+      }, Qt::DirectConnection);
       // the GL context is still current here, so the core can free its textures and framebuffers
       connect(m_window, &QQuickWindow::sceneGraphInvalidated, this, &SumiCanvas::shutdownCore,
           Qt::DirectConnection);
@@ -173,7 +291,9 @@ void SumiCanvas::renderCanvas()
       SumiHost::setProgressHandler(&SumiCanvas::progressHandler, this);
       SumiHost::setPageNumberHandler(&SumiCanvas::pageNumberHandler, this);
       SumiHost::setWaitHandler(&SumiCanvas::waitHandler, &SumiCanvas::waitEndHandler, this);
-      m_pumpTimer.start();
+      SumiHost::setWakeHandler(&SumiCanvas::wakeHandler, this);
+      // whatever start-up queued before the handler was there
+      QMetaObject::invokeMethod(this, &SumiCanvas::pumpCore, Qt::QueuedConnection);
       QMetaObject::invokeMethod(this, [this](){ syncFromCore(); emit readyChanged(); }, Qt::QueuedConnection);
       // the start-up questions wait until the screen behind them is up
       QMetaObject::invokeMethod(this, &SumiCanvas::runStartup, Qt::QueuedConnection);
@@ -198,7 +318,9 @@ void SumiCanvas::renderCanvas()
       rects[4*pane + 2] = int(rect.right()*ratio + 0.5) - left;
       rects[4*pane + 3] = int(rect.bottom()*ratio + 0.5) - top;
     }
+    qtFrameStats.beginCore();
     SumiHost::render(rects, 2, int(m_window->height()*ratio + 0.5));
+    qtFrameStats.endCore();
     for(int pane = 0; pane < 2; ++pane) {
       if(SumiPane* item = paneItem(pane); item && item->isVisible())
         item->pollCore();
@@ -224,6 +346,7 @@ void SumiCanvas::shutdownCore()
 {
   if(!m_ready)
     return;
+  SumiHost::setWakeHandler(nullptr, nullptr);
   m_pumpTimer.stop();
   m_ready = false;
   // a box asked while the core shuts down cannot be shown any more: noted in the log, answered as dismissed
@@ -243,8 +366,24 @@ void SumiCanvas::shutdownCore()
   SumiHost::shutdown();
 }
 
+// any thread: an event was pushed to the core's queue.  One pump is posted until it has run
+void SumiCanvas::wakeHandler(void* context)
+{
+  SumiCanvas* canvas = static_cast<SumiCanvas*>(context);
+  if(!canvas->m_wakePosted.exchange(true))
+    QMetaObject::invokeMethod(canvas, [canvas](){
+      canvas->m_wakePosted = false;
+      canvas->pumpCore();
+    }, Qt::QueuedConnection);
+}
+
 void SumiCanvas::pumpCore()
 {
+  if(!m_ready)
+    return;
+  ++m_pumpWakeups;
+  if(qtFrameStats.level > 1)
+    std::fprintf(stderr, "QTPUMP %d\n", m_pumpWakeups);
   // not while a message box waits: a timer could run a second core call inside the waiting one.  A wait for
   //  the server is the exception: what it waits for arrives as core events (waitForCore)
   if(waitMayPump()) {
@@ -253,14 +392,26 @@ void SumiCanvas::pumpCore()
     m_waitPumping = false;
     if(processed) {
       syncFromCore();
-      requestFrame();
+      requestCanvasFrame();
     }
     return;
   }
-  if(coreAvailable() && SumiHost::pumpEvents()) {
-    syncFromCore();
-    requestFrame();
+  if(!coreAvailable()) {
+    m_pumpTimer.start();  // what woke us is still queued: try again shortly
+    return;
   }
+  if(SumiHost::pumpEvents()) {
+    syncFromCore();
+    requestCanvasFrame();
+  }
+}
+
+// after a pump: a frame only if the canvas changed - QML that changed asks for its own frame.  A timer that
+//  changed nothing (the external modification check every 5 s) then costs no frame
+void SumiCanvas::requestCanvasFrame()
+{
+  if(SumiHost::canvasNeedsRender())
+    requestFrame();
 }
 
 void SumiCanvas::requestFrame()
@@ -276,9 +427,18 @@ void SumiCanvas::syncFromCore()
   if(!m_ready)
     return;
   takeNotices();
+  const int zoomPercent = int(SumiHost::zoomLevel()*100 + 0.5f);
+  if(zoomPercent != m_zoomPercent) {
+    m_zoomPercent = zoomPercent;
+    emit zoomChanged();
+  }
   const unsigned long long hash = SumiHost::uiStateHash();
   if(hash != m_stateHash) {
     m_stateHash = hash;
+    // the panes' framebuffers are kept and only what the core marked dirty is redrawn; a change big enough
+    //  to show in the UI state may also show on the canvas without having marked it (a theme, a tab), so the
+    //  next frame draws everything - rare, and never on a pan or pinch step
+    SumiHost::invalidateCanvas();
     QStringList tabs;
     char title[512];
     for(int i = 0; i < SumiHost::tabCount(); ++i) {
@@ -1169,13 +1329,23 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
   if(tablet)
     m_lastTabletPressure = float(static_cast<QTabletEvent*>(event)->pressure());
   if(coreAvailable() && tablet) {
+    QElapsedTimer inputTimer;
+    if(qtFrameStats.active())
+      inputTimer.start();
     const bool taken = tabletInput(static_cast<QTabletEvent*>(event));
+    if(qtFrameStats.active())
+      qtFrameStats.input(inputTimer.nsecsElapsed()/1e6);
     if(m_inputDiagnostics)
       logPointerEvent(event, taken ? QStringLiteral("pen") : QStringLiteral("Qt (not over a pane)"));
     return taken;
   }
   if(coreAvailable() && touch) {
+    QElapsedTimer inputTimer;
+    if(qtFrameStats.active())
+      inputTimer.start();
     const bool taken = touchInput(static_cast<QTouchEvent*>(event));
+    if(qtFrameStats.active())
+      qtFrameStats.input(inputTimer.nsecsElapsed()/1e6);
     if(m_inputDiagnostics)
       logPointerEvent(event, m_touchPath);
     return taken;
@@ -1412,11 +1582,14 @@ void SumiCanvas::setInputDiagnostics(bool enabled)
   if(m_inputDiagnostics == enabled)
     return;
   m_inputDiagnostics = enabled;
+  qtFrameStats.readout = enabled;
+  m_frameStatsText.clear();
   m_inputLog.clear();
   m_inputLogLastKey.clear();
   m_inputLogRepeat = 0;
   emit inputDiagnosticsChanged();
   emit inputLogChanged();
+  emit frameStatsChanged();
 }
 
 void SumiCanvas::logInput(const QString& line, const QString& mergeKey)

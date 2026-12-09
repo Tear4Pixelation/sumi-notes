@@ -59,6 +59,42 @@ proxies and cache), [sidebar.md](sidebar.md), [layers.md](layers.md), [tests.md]
 Decided later: PDF page images keep `pdfImportDPI` through saves (no more resampling to ~150 DPI), and
 image-dominated svgz page blocks are deflated at level 1 - both in [pdf-import.md](pdf-import.md#resolution-on-save-and-file-size).
 
+## Qt host: pan, zoom and idle
+
+The Qt Quick host (sumi-qt/, qt-spike.md "Pan and zoom performance") has no benchtest; it is measured live in
+the agent display with frame statistics: `SUMI_FRAME_STATS=2` logs `FRAME <ms>, <px> [layer]` per core frame
+(ugui: `layoutAndDrawGL` to the swap; host: `hostRender`; `glFinish` included, px = pixels drawn), and in the
+host `QTFRAME` (Qt's whole frame), `QTINPUT` (per touch/tablet event) and `QTPUMP` (each wakeup of the core's
+queue). Scripted input: `agent-display.sh drag` (8 ms per step, Pan tool) for mouse pans, `SUMI_TOUCHTEST`
+scripts for two-finger pans and pinches (200 -> 440 -> 200 px, 8 ms per step), `stroke` for the pen. Document:
+the user's Noteful notebook (132 pages, a page-size background image each), 1280x720. The RTX 3070 draws any of
+these frames in < 1 ms, so the fill-bound numbers are on Mesa llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1
+__GLX_VENDOR_LIBRARY_NAME=mesa __EGL_VENDOR_LIBRARY_FILENAMES=.../50_mesa.json LP_NUM_THREADS=4`), whose time
+grows with pixels drawn - a weak-GPU proxy, and very sensitive to other load on this shared machine (one run
+read 78 ms frames while agents compiled): compare runs made back to back. "Before" for the render is
+`SUMI_HOST_FULL_REDRAW=1` (every pane drawn in full every frame, as c676660) in the same binary; the input and
+idle "before" are c676660 itself.
+
+| llvmpipe, mean core ms per frame | before | after | ugui |
+|---|---|---|---|
+| pen stroke frame | 20.5 | 5.2-6.0 (draws ~4 Kpx, was 850 Kpx) | - |
+| mouse pan frame | 12.8-13.3 | 9.7-11.9 | 22.6-29.7 |
+| two-finger pan frame | 10.8-13.3 | 10.4-10.5 | - |
+| pinch frame (full redraw by design, as ugui) | 16.8-17.1 | 16.6-17.0 | - |
+| frames after a pan (scroller fade, QML only) | 22.7 | 4.6-5.3 (copy only) | not drawn |
+
+| desktop CPU | before | after |
+|---|---|---|
+| pinch, per touch event | 1.1-1.2 ms | 0.29 ms |
+| two-finger pan, per touch event | 0.15 ms | 0.14 ms |
+| pen frame, RTX 3070 (core) | 0.4 ms | 0.36-0.43 ms |
+| idle, document open: frames | 0.2/s (one full redraw every 5 s) | **0/s** |
+| idle: wakeups of the core's queue | 125/s (8 ms poll timer) | **0.2/s** (the 5 s external modification check) |
+| idle after a pan / with a tooltip shown, once animations settle | 0.2 frames/s | 0 frames/s |
+
+Pen latency is unchanged or better: a pen frame now draws only the stroke's dirty rect (a 10-13 px square per
+segment) instead of the page. While writing the core's queue wakes ~20/s (its own events); during a pan ~5/s.
+
 ## Open decisions (behavior changes deliberately not made)
 
 - Curve-fit output is never simplified (`inputSimplify` = 0), so documents are ~77% larger than needed;

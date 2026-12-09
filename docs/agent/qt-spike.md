@@ -42,7 +42,7 @@ AGENT_DISPLAY_APP=/path/to/wrapper.sh ../tools/agent-display.sh run -- --library
 ```
 Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
  ├─ SumiCanvas (QQuickItem, below the top bar) ── beforeRenderPassRecording ─┐
- │   │ QTimer 8 ms ─ SumiHost::pumpEvents()  (SDL timers/user events → SvgGui)│
+ │   │ SDL event watch → wake → SumiHost::pumpEvents() (timers/user events)   │
  │   └─ SplitPanes.qml: SumiPane 0 [, SumiPane 1]  (one per ScribbleArea)     │
  │         mouse/hover/wheel → SumiHost::pointer(pane, ...)/wheel(pane, ...)  │
  │      (tablet: SumiCanvas's window event filter, to the pane under the pen) │
@@ -102,6 +102,71 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
   input: it is the core's owner and the coordinate space of the QML over the canvas. See "Split view".
 - `SvgGui::headless` (ugui, **not yet in the `sumi` fork**) lets the first window be shown without an
   SDL window.
+
+## Pan and zoom performance, idle frames (2026-12-09)
+
+Pan and zoom were reported very laggy on the iPad (build c676660) while writing felt fine. Measured on desktop
+with the user's Noteful notebook (Chemie, 132 pages, a page-size background image each), via
+`SUMI_FRAME_STATS` (below), in the agent display, on the RTX 3070 and on Mesa **llvmpipe** - a stand-in for a
+weak GPU, since its time grows with the pixels drawn (the desktop GPU draws any of these frames in < 1 ms).
+Numbers and the method are in [performance.md](performance.md#qt-host-pan-zoom-and-idle).
+
+**Root causes**
+
+1. **Every Qt frame redrew every pane in full**, whatever had changed. A pan step itself already went
+   through the canvas layer (shift + strip, canvas-layer.md: 60 of 63 touch-pan frames composited it), but
+   every *other* frame - a frame Qt draws because QML changed (the scroller moving and fading out after each
+   pan, a tooltip, the readout), an input event that moved nothing, each pen frame - drew the whole page
+   directly: ~20 ms a frame on llvmpipe against ~5 ms for a frame that only copies the pane. During and after
+   a pan those frames sat between the pan frames.
+2. **A pinch re-read the whole UI on every step**: the zoom percent was in `uiStateHash`, so each step emitted
+   `uiChanged` and re-evaluated every binding on the 38 properties behind it - 1.1-1.2 ms per touch event on
+   the desktop CPU (0.15 ms for a pan event).
+3. **Idle wakeups**: the core's SDL queue was polled by an 8 ms QTimer (125 wakeups/s forever), and every
+   pump that found an event asked for a frame - the external modification check every 5 s cost a full redraw.
+
+**Fixes**
+
+- **Retained pane framebuffers** (`Application::hostRender`): each pane's FBO keeps its content between frames,
+  as SvgGui keeps the window's. A frame collects the current page's dirt (`ScribbleDoc::dirtyPage`, as
+  `doRefresh()` does - a change made from the Qt side may not have refreshed), asks the view what it must
+  repaint (`ScribbleView::pendingRepaint()`: `ScribbleWidget::dirtyRect()`'s rule - the whole view after a pan,
+  else `dirtyRectScreen` + overlay dirt - plus unmapped `dirtyRectDim`), and draws only that, scissored and
+  padded exactly as SvgGui does, or nothing. The pane is then copied to Qt's framebuffer (Qt clears it every
+  frame, so the copy stays). `prepareLayers()` runs only for a frame that draws. Full redraw when the FBO is
+  new or resized, the pane shows another area, the night-mode map (pointer or `imageKey()`) changed, or
+  `SumiHost::invalidateCanvas()` was called - which `syncFromCore()` does whenever `uiStateHash` changes, as a
+  safety net for a canvas change the core did not mark (a theme, a tab switch); that is rare and never on a
+  pan or pinch step. `SUMI_HOST_FULL_REDRAW=1` restores drawing everything every frame (A/B).
+- **Zoom out of `uiStateHash`**: `SumiCanvas.zoom` has its own `zoomChanged` (whole percent, as the
+  readout shows). Pinch event 1.2 -> 0.29 ms.
+- **No polling, no idle frames**: `SumiHost::setWakeHandler` installs an SDL event watch; every push to the
+  core's queue (SvgGui's timer thread, background threads, the core itself) posts one pump to Qt's event loop.
+  The QTimer only retries a pump the core could not take (a message box waiting, 50 ms). After a pump a frame is
+  requested only if `SumiHost::canvasNeedsRender()` (pending dirt, same collection as `hostRender`); QML that
+  changed asks Qt for its own frame. Idle with a document open: 0 frames/s and 0.2 wakeups/s (the 5 s external
+  modification check), was 0.2 frames/s and 125 wakeups/s.
+- **Zoom matches ugui**: ugui does not scale the canvas layer during a pinch; every zoom step is a direct full
+  redraw (`prepareLayer` defers on `mScale != paintedScale`). The host does the same, now once per frame with
+  no UI re-read per step. A scaled-layer preview during the gesture would be faster than ugui but changes what
+  is shown mid gesture - not done.
+
+**Verifying**: `SUMI_HOST_VERIFY=1` (desktop) draws each partly redrawn pane again in full, directly
+(`testDirectPaint`), into a scratch FBO and logs `HOSTVERIFY` lines for pixels differing by more than 8 levels.
+A scripted session (strokes, undo/redo, marker, eraser, lasso move, deselect, pans, pen after a pan, undo):
+~1400 partial frames, 0 differing. Checked to fail: halving the dirty rect gave 1453 bad frames.
+
+**Frame statistics on a device**: with Settings > Advanced > Input diagnostics on, the readout's first line is
+`fps (longest gap) | frame ms (max) | canvas ms (max) | touch ms` once a second (`QtFrameStats`, sumicanvas.cpp;
+CPU times, no `glFinish`, so a low fps with short times means the GPU or vsync holds it). On desktop
+`SUMI_FRAME_STATS=1` logs the same with `glFinish` (GPU included) plus the core's own `FRAMESTATS`;
+`=2` logs every frame (`FRAME`, `QTFRAME`, `QTINPUT`, `QTPUMP` lines). The ugui app logs `FRAME`/`FRAMESTATS`
+too (`layoutAndDrawGL`).
+
+**Not verified on the iPad**: whether these were the causes there. The desktop host was already no slower than
+ugui per pan frame on llvmpipe (10-12 ms vs ugui's 22 ms), so if the iPad still lags, read the readout's first
+line while panning and pinching: frame/canvas ms near or above 8 ms means drawing cost (GPU fill at 2x), low fps
+with short times means pacing (vsync, Qt's display link) - both worth a next step.
 
 ## Message boxes (`MessageDialog.qml`, `SumiCanvas::askMessageBox`)
 
@@ -513,7 +578,8 @@ ordinary QML layout and the core sees two plain areas.
   `Application::hostRender` resizes each area to its rect, runs `ScribbleView::prepareLayers` **once**
   (it walks every view; a call per pane prepared both twice), then draws each pane in its own frame into
   **its own FBO** (`nvglFB` and `hostPaneFB[1]`: one shared FBO would be reallocated twice a frame once the
-  divider makes the panes differ) and blits it.
+  divider makes the panes differ) and blits it. Each FBO is retained: a pane that did not change is only
+  copied, not drawn (see "Pan and zoom performance").
 - **Input**: `SumiPane` forwards mouse, hover and wheel to `SumiCanvas::paneMouse/paneHover/paneWheel`,
   which call `SumiHost::pointer(pane, ...)` / `wheel(pane, ...)`. A press in the inactive half makes it
   active (`setActiveArea`) and still draws, as the ugui pane's FOCUS_GAINED did. The wheel scrolls or zooms
@@ -1258,8 +1324,8 @@ Whole Notebook, then the tags. It opens under the right toolbar (`toolbarMenuGap
   no ugui event loop to refresh after the popup, so `tagPage` calls `uiChanged` + `doRefresh` itself (Undo
   stayed disabled otherwise).
 - **Placing on the pointer maps to Qt**: the canvas accepts hover and sends buttonless moves to the core
-  (`hoverMoveEvent`, and pen hover in the tablet filter) **only while tags are pending**, since every frame
-  redraws the whole canvas; the press and release are the canvas' ordinary ones, which `doPressEvent`
+  (`hoverMoveEvent`, and pen hover in the tablet filter) **only while tags are pending** (each hover move is a
+  core call and a frame); the press and release are the canvas' ordinary ones, which `doPressEvent`
   intercepts as in ugui. The hint "Place your tag: tap where it goes, or drag it there" is a `ToolbarSegment`
   under the floating toolbar (and its quick settings) with an X; Escape is a window `Shortcut` while tags are
   pending and the menu is closed (`ScribbleApp::keyPressEvent` never sees keys here). `pendingTagCount` is
@@ -1740,7 +1806,8 @@ a file of that name is on the default branch; a run uses the dispatched branch's
   forwarded and checked with synthetic touch only - see "Touch".
 - Quitting: see "Quit, Discard Changes, library, recent" (close button and Exit ask as ugui does; a
   signal saves everything without asking).
-- The whole canvas is redrawn on every Qt frame (both panes while split); the ugui app only redraws dirty areas.
+- Pan and zoom cost the same as in the ugui app (see "Pan and zoom performance"); a pinch still redraws the whole
+  view each step, as ugui does. Kinetic scrolling still steps at `timerPeriod` (33 ms, 30 Hz) in both apps.
 - Every pane's `screenOrigin` is 0 (positions are pane-local); modifiers from `SDL_GetModState()` are 0.
 - Icons read from the source tree on desktop (from the bundle on iOS - see "iOS build"); no Android build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop

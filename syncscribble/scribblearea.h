@@ -59,6 +59,9 @@ class ScribbleArea : public ScribbleView
   friend class Sidebar;
   friend class ScribbleDoc;
   friend class MainWindow;  // the tap-paste action (actionTapPaste)
+#if SUMI_QT_HOST
+  friend class Application;  // Application::hostRender(): which page is shown, its colour map
+#endif
 public:
   ScribbleArea();
   ~ScribbleArea() override;

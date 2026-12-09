@@ -3,6 +3,7 @@
 
 #include "qthost_api.h"
 #include <cmath>
+#include <atomic>
 #include "application.h"
 #include "scribbleapp.h"
 #include "scribblearea.h"
@@ -133,6 +134,38 @@ int msUntilNextTimer()
 void render(const int* rects, int paneCount, int fbHeight)
 {
   Application::hostRender(rects, paneCount, fbHeight);
+}
+
+void invalidateCanvas()
+{
+  Application::hostInvalidate();
+}
+
+bool canvasNeedsRender()
+{
+  return Application::hostNeedsRender();
+}
+
+// the watch runs on the pushing thread; the handler only posts to the host's event loop
+static std::atomic<void (*)(void*)> wakeHandler{nullptr};
+static std::atomic<void*> wakeContext{nullptr};
+
+static int SDLCALL wakeWatch(void*, SDL_Event*)
+{
+  if(void (*handler)(void*) = wakeHandler.load())
+    handler(wakeContext.load());
+  return 0;
+}
+
+void setWakeHandler(void (*handler)(void* context), void* context)
+{
+  static bool watching = false;
+  wakeContext = context;
+  wakeHandler = handler;
+  if(handler && !watching) {
+    SDL_AddEventWatch(wakeWatch, NULL);
+    watching = true;
+  }
 }
 
 void pointer(int pane, int eventType, int source, float x, float y, float pressure, unsigned int buttons)
@@ -677,8 +710,9 @@ unsigned long long uiStateHash()
   mix(hash, std::hash<std::string>()(std::string(reinterpret_cast<const char*>(&pen), sizeof(pen))));
   mix(hash, currentPage());
   mix(hash, pageCount());
-  // the navigation bar's readout shows whole percent; finer steps would re-read the UI on every wheel tick
-  mix(hash, int(zoomLevel()*100 + 0.5f));
+  // not the zoom: it changes on every step of a pinch, and re-reading the whole UI for each cost more than the
+  //  pinch itself (SumiCanvas emits zoomChanged for the navigation bar instead; docs/agent/qt-spike.md,
+  //  "Pan and zoom performance")
   // the navigation bar's time range: its setting and its text (minute precision, so it changes rarely)
   mix(hash, ScribbleApp::cfg->Int("displayTimeRange"));
   mix(hash, std::hash<std::string>()(activeTimeRange()));
