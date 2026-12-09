@@ -52,9 +52,18 @@ Item {
     onQuickSettingsOpenChanged: if (canvas.ready) canvas.setConfigInt("quickSettingsShown", quickSettingsOpen ? 1 : 0)
     readonly property bool quickSettingsShown: quickSettingsOpen && mode !== "" && !historyPanel.open
 
-    // the bar's width, so the bar stays centred where the toolbar is placed; quick settings wider than the
-    //  bar (a long swatch row) reach out on both sides of it
-    implicitWidth: bar.width
+    // the toolbar stack is one width: the wider of the tool row and the row below it (the quick settings;
+    //  the History panel is the tool row's own width).  The narrower row grows to it, its items kept
+    //  centred (extra room on both outer sides), and the width follows the row below with the spatial
+    //  spring, so a tool change never jumps.
+    readonly property real barNaturalWidth: toolsSegment.naturalWidth + Tokens.segmentGap + historySegment.naturalWidth
+    readonly property real stackTargetWidth: Math.max(barNaturalWidth,
+        quickSettingsShown ? quickSettings.naturalWidth : 0)
+    property real stackWidth: barNaturalWidth
+    onStackTargetWidthChanged: stackWidth = stackTargetWidth
+    Behavior on stackWidth { SpringAnimation { spring: Tokens.spatialSpring; damping: Tokens.spatialDamping } }
+    readonly property real stackExtra: Math.max(0, stackWidth - barNaturalWidth)
+    implicitWidth: stackWidth
     implicitHeight: column.height
 
     function pickTool(tool) {
@@ -91,6 +100,8 @@ Item {
             spacing: Tokens.segmentGap
 
             ToolbarSegment {
+                id: toolsSegment
+                extraLeft: toolbar.stackExtra / 2
                 joinRight: true
                 joinBottom: toolbar.quickSettingsShown || historyPanel.open
 
@@ -109,6 +120,8 @@ Item {
             }
 
             ToolbarSegment {
+                id: historySegment
+                extraRight: toolbar.stackExtra / 2
                 joinLeft: true
                 joinBottom: toolbar.quickSettingsShown || historyPanel.open
 
@@ -140,9 +153,9 @@ Item {
             mode: toolbar.mode
             onSettingsRequested: pageId => toolbar.settingsRequested(pageId)
             joinTop: true
-            minimumWidth: bar.width
-            // as wide as the bar, and centred under it when wider
-            x: (bar.width - width) / 2
+            // as wide as the bar, which is as wide as this row when that is the wider
+            minimumWidth: toolbar.stackWidth
+            width: toolbar.stackWidth   // follows the spring, not the content, so the two rows stay equal while it runs
             opacity: toolbar.quickSettingsShown ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
@@ -153,7 +166,8 @@ Item {
     HistoryPanel {
         id: historyPanel
         canvas: toolbar.canvas
-        minimumWidth: bar.width
+        minimumWidth: toolbar.barNaturalWidth
+        x: (toolbar.stackWidth - width) / 2
         y: bar.height + Tokens.segmentGap
         onOpenChanged: if (open) historyTip.shown = false
     }
@@ -196,7 +210,7 @@ Item {
         suppressed: quickSettings.helpOpen
         // under the quick settings when they show, so the tip never covers them
         anchorExtraHeight: toolbar.quickSettingsShown ? quickSettings.height + Tokens.segmentGap : 0
-        placementKey: [toolbar.x, toolbar.y, bar.width, toolbar.parent ? toolbar.parent.width : 0]
+        placementKey: [toolbar.x, toolbar.y, toolbar.stackWidth, toolbar.parent ? toolbar.parent.width : 0]
         subhead: toolbar.canvas.translate("History")
         text: toolbar.canvas.translate("Tap to undo. Press and hold, then drag sideways to move "
             + "through history, or up and down to switch between Undo / Redo and Select recent.")

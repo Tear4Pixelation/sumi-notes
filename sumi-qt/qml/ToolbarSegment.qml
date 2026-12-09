@@ -15,12 +15,18 @@ Item {
     property bool joinBottom: false
     // a stacked toolbar is as wide as the one it sits on
     property real minimumWidth: 0
+    // room the toolbar is made wider by on either side of its content, which stays where it was: the bar
+    //  grown to the width of the stacked toolbar below it (FloatingToolbar)
+    property real extraLeft: 0
+    property real extraRight: 0
+    // the width the content alone asks for
+    readonly property real naturalWidth: row.implicitWidth + 2 * Tokens.toolbarPaddingH
     property color containerColor: Tokens.toolbarContainer
     // a toolbar shorter or taller than the standard bar (the History panel's hint)
     property real barHeight: Tokens.toolbarHeight
     default property alias content: row.data
 
-    implicitWidth: Math.max(minimumWidth, row.implicitWidth + 2 * Tokens.toolbarPaddingH)
+    implicitWidth: Math.max(minimumWidth, naturalWidth) + extraLeft + extraRight
     implicitHeight: barHeight
     width: implicitWidth
     height: implicitHeight
@@ -60,6 +66,7 @@ Item {
     Row {
         id: row
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: (segment.extraLeft - segment.extraRight) / 2
         spacing: Tokens.buttonSpacing
     }
 }

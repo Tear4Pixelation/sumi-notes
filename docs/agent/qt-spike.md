@@ -181,6 +181,14 @@ The look is **Hiki's formatting bar** (user decision; Hiki repo `hiki/docs/ui-fo
   settings as a toolbar stacked on top of both, as wide as the bar, its bottom corners and the bar's top
   corners inner. Any non-draw tool closes it. It holds the pen toolbar's swatch row
   (`SumiHost::penSwatches`, `PenToolbar::hostSwatch` - in the marker's variants while the marker is in hand).
+- **One width for the stack** (user 2026-12-09: the tool row did not adapt to the options row): the tool row and the
+  row below are always the wider of the two. `FloatingToolbar.stackWidth` follows `stackTargetWidth` =
+  max(`barNaturalWidth`, the quick settings' `naturalWidth` while they show) with the spatial spring (a tool change
+  never jumps); the History panel is the bar's natural width, so the bar shrinks back while it replaces the options.
+  The extra `stackExtra` goes half to `extraLeft` of the tools segment and half to `extraRight` of the history
+  segment (`ToolbarSegment`), so the buttons and their gaps stay put, centred, only the outer ends grow. The options
+  row's `width` is `stackWidth` itself (not its content), so both rows spring together. Quick settings hidden: the
+  tool row alone at its natural width, full outer corners (`joinBottom` off).
 - **Buttons** (`BarButton.qml`): 40, no container, round fill in the selected colors when selected, flat
   state layer (8 % hover, 10 % press); a press springs 12 wider (corners 20 -> 14), held at least 120 ms.
 
