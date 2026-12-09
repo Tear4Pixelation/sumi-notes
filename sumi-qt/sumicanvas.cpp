@@ -233,6 +233,7 @@ void SumiCanvas::onApplicationStateChanged(Qt::ApplicationState state)
     qWarning("Sumi: app suspending during a frame, not saved");
   if(state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden) {
     m_appSuspended = true;
+    m_settleFrameTimer.stop();
     SumiHost::setSuspended(true);
   }
 #else
@@ -455,7 +456,8 @@ void SumiCanvas::requestCanvasFrame()
 
 void SumiCanvas::requestFrame()
 {
-  if(m_window)
+  // suspended: iOS refuses GL in the background; the frame is asked for again on becoming active
+  if(m_window && !m_appSuspended)
     m_window->update();
 }
 

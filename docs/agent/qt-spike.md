@@ -150,8 +150,14 @@ Numbers and the method are in [performance.md](performance.md#qt-host-pan-zoom-a
   host instead copies the pane framebuffer at the first zoom step of a two-finger pinch
   (`ScribbleView::pinchZooming`, set by `panZoomMove`'s zoom and cleared when a finger lifts, on finish and
   on cancel) into a snapshot framebuffer (one pane's size, ~22 MB at the 12.9" iPad's 2x). Each later
-  frame fills the pane with the desk color and draws the copy scaled about the current pan with linear
-  filtering, no page drawing. The sharp frame follows when a finger lifts or the zoom stays for 150 ms
+  frame draws the copy scaled about the current pan with linear filtering, no page drawing. Zooming out
+  uncovers what the copy never held; the first build showed desk grey there, and the user found that looked
+  wrong. So when the copy does not cover the pane, the frame first draws the pages there at the new zoom
+  without their strokes: `ScribbleArea::drawImage` with `SvgPainter::skipNode` skipping the `write-content`
+  layer, images deferred. That draws paper, ruling and background textures that are already cached, and
+  decodes or uploads nothing. The copy goes on top, and the strokes outside it come with the sharp frame.
+  Verified on Chemie p. 91, zoomed out from 200% and held: everything lines up, and the ink outside the old
+  view appears at release. The sharp frame follows when a finger lifts or the zoom stays for 150 ms
   (`PINCH_SETTLE_MS`; `SumiHost::canvasFrameDelay()` makes the canvas ask for that frame). Then the snapshot is
   freed. A selection or region frame scales with the copy meanwhile (accepted). `SUMI_PINCH_PREVIEW=0`
   turns it off (A/B); `SUMI_PINCH_SETTLE_MS` lengthens the settle to look at a held preview. Checked against
@@ -195,6 +201,14 @@ texture, not the upload calls); not known for the A12X.
 Wakeups: `SvgGui::pushUserEvent` (postDeferred, the worker threads) adds events with `SDL_PeepEvents`, which
 runs no event watch, so `PLATFORM_WakeEventLoop()` calls `SumiHost::wakeHost()` in the Qt host - without it a
 background thread's event waited for the next unrelated pump.
+
+**Background**: iOS refuses GL in the background and can kill an app that tries (`OpenGL ES calls are not allowed
+while an application is backgrounded` in the e353f9c log, as the scene was torn down). So `hostRender`
+returns at once while `Application::isSuspended`. That covers drawing, uploads in parts and the pinch
+preview. `SumiCanvas::requestFrame` asks for nothing while suspended, and the settle timer stops.
+`hostShutdown` leaves the GL objects to the ending process when it quits from the background. The `QRhiGles2:
+Failed to make context current` line is Qt's own, at scene invalidation. The many `createExt`/`setExt`
+assertion lines when a Noteful notebook opens are older: the same 1287 lines appear in the 5281c85 capture.
 
 **Verifying**: `SUMI_HOST_VERIFY=1` (desktop) draws each partly redrawn pane again in full, directly
 (`testDirectPaint`), into a scratch FBO and logs `HOSTVERIFY` lines for pixels differing by more than 8 levels.

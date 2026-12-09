@@ -1234,7 +1234,7 @@ bool Application::hostNeedsRender()
 
 // One frame of a pinch: instead of drawing the page at the new zoom (a full redraw every step, as ugui does),
 //  the pane shows what it showed when the pinch began, scaled about the current pan with GL's linear
-//  filtering - the desk color where the copy does not reach.  The copy is taken at the first zoom step, from
+//  filtering; where a zoom out uncovers more, the pages there without their strokes.  The copy is taken at the first zoom step, from
 //  the pane's framebuffer (raw blit); the sharp frame follows when a finger lifts or the zoom stays for
 //  PINCH_SETTLE_MS (hostRender, hostFrameDelay).  The pen never sees this: a pinch is fingers only.
 void Application::hostPinchPreview(HostPaneState& state, ScribbleArea* area, NVGLUframebuffer* paneFB, int width, int height)
@@ -1276,10 +1276,32 @@ void Application::hostPinchPreview(HostPaneState& state, ScribbleArea* area, NVG
   int prev = nvgluBindFramebuffer(paneFB);
   painter->deviceRect = Rect::wh(width, height);
   painter->beginFrame();
-  painter->setColorMap(NULL);
   painter->setsRGBAdjAlpha(false);
-  painter->fillRect(Rect::wh(width, height), area->viewColorMap() ? ScribbleArea::BACKGROUND_COLOR_DARK
-      : ScribbleArea::BACKGROUND_COLOR);
+  const bool covered = left <= 0 && top <= 0 && left + scale*width >= width && top + scale*height >= height;
+  if(covered) {
+    painter->setColorMap(NULL);
+    painter->fillRect(Rect::wh(width, height), ScribbleArea::BACKGROUND_COLOR);  // hidden under the copy
+  }
+  else {
+    // zooming out uncovers what the copy never held: the pages there at the new zoom, cheaply - paper,
+    //  ruling and background images whose textures are cached, no strokes (the content layer is skipped),
+    //  nothing decoded or uploaded in this frame.  The strokes come with the sharp frame
+    painter->save();
+    painter->scale(ps);
+    painter->clipRect(area->screenRect);
+    painter->translate(area->xorigin + area->panxoffset, area->yorigin + area->panyoffset);
+    painter->scale(area->mScale);
+    painter->setColorMap(area->viewColorMap());
+    painter->deferImageDecode = ScribbleView::deferImages;
+    auto prevSkip = SvgPainter::skipNode;
+    SvgPainter::skipNode = [](const SvgNode* node) { return node->hasClass("write-content"); };
+    area->drawImage(painter, area->screenToDim(area->screenRect));
+    SvgPainter::skipNode = prevSkip;
+    painter->deferImageDecode = false;
+    painter->deferredImages = 0;
+    painter->restore();
+  }
+  painter->setColorMap(NULL);
   nvgSave(vg);
   nvgResetTransform(vg);
   nvgShapeAntiAlias(vg, 0);
@@ -1295,7 +1317,8 @@ void Application::hostPinchPreview(HostPaneState& state, ScribbleArea* area, NVG
 
 void Application::hostRender(const int* rects, int paneCount, int fbHeight)
 {
-  if(!painter || !gui || !ScribbleApp::app)
+  // in the background iOS refuses GL (and may kill an app that tries): no drawing, uploads or pinch preview
+  if(!painter || !gui || !ScribbleApp::app || isSuspended)
     return;
   frameStats.begin();
   // SUMI_HOST_FULL_REDRAW=1: every pane drawn in full on every frame, as before the panes were retained (A/B)
@@ -1627,16 +1650,23 @@ void Application::hostShutdown()
   ScribbleApp::app = NULL;
   delete gui;
   gui = NULL;
-  delete painter;
-  painter = NULL;
-  if(nvglFB)
-    nvgluDeleteFramebuffer(nvglFB);
-  nvglFB = NULL;
-  for(NVGLUframebuffer*& paneFB : hostPaneFB) {
-    if(paneFB)
-      nvgluDeleteFramebuffer(paneFB);
-    paneFB = NULL;
+  // quitting from the background (iOS ends a suspended app with the scene): GL is refused there, and the
+  //  process is ending anyway, so the GL objects are left to it
+  if(!isSuspended) {
+    delete painter;
+    if(nvglFB)
+      nvgluDeleteFramebuffer(nvglFB);
+    for(NVGLUframebuffer*& paneFB : hostPaneFB) {
+      if(paneFB)
+        nvgluDeleteFramebuffer(paneFB);
+    }
+    for(HostPaneState& state : hostPaneState)
+      hostEndPreview(state);
   }
+  painter = NULL;
+  nvglFB = NULL;
+  for(NVGLUframebuffer*& paneFB : hostPaneFB)
+    paneFB = NULL;
   SvgDocument::sharedBoundsCalc = NULL;
   delete hostBoundsCalc;
   delete hostBoundsPainter;
