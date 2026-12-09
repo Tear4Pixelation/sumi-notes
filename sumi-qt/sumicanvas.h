@@ -623,6 +623,7 @@ private:
   unsigned long long m_stateHash = 0;
   int m_zoomPercent = -1;
   unsigned long long m_pageHash = 0;  // SumiHost::pageStateHash() last seen
+  QTimer m_settleFrameTimer;  // a sharp frame after a pinch preview (SumiHost::canvasFrameDelay)
   QTimer m_pageSettleTimer;  // the whole UI re-read after the current page settles  // the zoom last announced (zoomChanged), in whole percent as the readout shows it
   int m_tool = Other;
   QColor m_penColor;

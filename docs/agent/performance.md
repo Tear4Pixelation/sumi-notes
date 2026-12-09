@@ -80,7 +80,7 @@ idle "before" are c676660 itself.
 | pen stroke frame | 20.5 | 5.2-6.0 (draws ~4 Kpx, was 850 Kpx) | - |
 | mouse pan frame | 12.8-13.3 | 9.7-11.9 | 22.6-29.7 |
 | two-finger pan frame | 10.8-13.3 | 10.4-10.5 | - |
-| pinch frame (full redraw by design, as ugui) | 16.8-17.1 | 16.6-17.0 | - |
+| pinch frame (full redraw, as ugui; with the pinch preview a scaled copy, equally fill-bound here) | 16.8-17.1 | 16.6-17.0 / preview 17.3 | - |
 | frames after a pan (scroller fade, QML only) | 22.7 | 4.6-5.3 (copy only) | not drawn |
 
 | desktop CPU | before | after |

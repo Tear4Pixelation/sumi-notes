@@ -146,10 +146,18 @@ Numbers and the method are in [performance.md](performance.md#qt-host-pan-zoom-a
   requested only if `SumiHost::canvasNeedsRender()` (pending dirt, same collection as `hostRender`); QML that
   changed asks Qt for its own frame. Idle with a document open: 0 frames/s and 0.2 wakeups/s (the 5 s external
   modification check), was 0.2 frames/s and 125 wakeups/s.
-- **Zoom matches ugui**: ugui does not scale the canvas layer during a pinch; every zoom step is a direct full
-  redraw (`prepareLayer` defers on `mScale != paintedScale`). The host does the same, now once per frame with
-  no UI re-read per step. A scaled-layer preview during the gesture would be faster than ugui but changes what
-  is shown mid gesture - not done.
+- **Pinch preview** (`Application::hostPinchPreview`): ugui redraws the page in full on every zoom step. The
+  host instead copies the pane framebuffer at the first zoom step of a two-finger pinch
+  (`ScribbleView::pinchZooming`, set by `panZoomMove`'s zoom and cleared when a finger lifts, on finish and
+  on cancel) into a snapshot framebuffer (one pane's size, ~22 MB at the 12.9" iPad's 2x). Each later
+  frame fills the pane with the desk color and draws the copy scaled about the current pan with linear
+  filtering, no page drawing. The sharp frame follows when a finger lifts or the zoom stays for 150 ms
+  (`PINCH_SETTLE_MS`; `SumiHost::canvasFrameDelay()` makes the canvas ask for that frame). Then the snapshot is
+  freed. A selection or region frame scales with the copy meanwhile (accepted). `SUMI_PINCH_PREVIEW=0`
+  turns it off (A/B); `SUMI_PINCH_SETTLE_MS` lengthens the settle to look at a held preview. Checked against
+  a sharp frame at the same held zoom: aligned to the pixel (best offset 0,0 over a +-4 px search). The pen
+  never takes this path. Desktop timing tells little: on the RTX 3070 both are ~1 ms a frame, on llvmpipe
+  both ~16-17 ms (it is fill-bound either way). The gain is meant for the iPad, where a full redraw was 40+ ms.
 
 **First iPad run (13b5d05/5281c85, iPad Pro 2018, A12X)**: pan frames with the layer took 1-4 ms, but the
 user scrolled by dragging the **scroller thumb**, which jumps the view by a page or more each step. The current

@@ -42,7 +42,10 @@ public:
   static void hostInvalidate();  // the next hostRender() draws every pane in full
   static bool hostNeedsRender();
   // textures are being uploaded in parts (Painter::continueUploads): the host keeps rendering frames
-  static bool hostUploadsPending();  // a frame would draw something in a pane
+  static bool hostUploadsPending();
+  // when the host must render again by itself: 0 next frame, > 0 in that many ms, -1 not needed
+  static int hostFrameDelay();
+  static void hostPinchPreview(struct HostPaneState& state, ScribbleArea* area, struct NVGLUframebuffer* paneFB, int width, int height);  // a frame would draw something in a pane
   static void hostVerifyPane(int pane, ScribbleArea* area, struct NVGLUframebuffer* paneFB);  // SUMI_HOST_VERIFY
   // pane: index into scribbleAreas; x, y relative to that pane's item.  A press makes the pane the active one
   static void hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure);

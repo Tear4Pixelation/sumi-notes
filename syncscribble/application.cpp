@@ -1079,8 +1079,47 @@ struct HostPaneState
   const ColorMap* colorMap = NULL;
   int colorKey = 0;
   bool valid = false;
+  // what the pane framebuffer shows, in UI units: the zoom and the screen position of document 0,0
+  Dim shownScale = 0, shownOx = 0, shownOy = 0;
+  // pinch preview: a copy of the framebuffer from the gesture's first zoom step, drawn scaled each frame
+  //  instead of redrawing the page (hostPinchPreview)
+  NVGLUframebuffer* snapFB = NULL;
+  Dim snapScale = 0, snapOx = 0, snapOy = 0;
+  bool previewing = false;
+  Dim lastSeenScale = 0;
+  Timestamp lastZoomChange = 0;
 };
 static HostPaneState hostPaneState[2];
+// a pinch shows the scaled snapshot until the fingers lift or the zoom stays this long, then draws sharp
+//  (SUMI_PINCH_SETTLE_MS overrides it, to look at the preview in tests)
+static const Timestamp PINCH_SETTLE_MS = getenv("SUMI_PINCH_SETTLE_MS") ? atoi(getenv("SUMI_PINCH_SETTLE_MS")) : 150;
+// SUMI_PINCH_PREVIEW=0: every pinch step redrawn, as ugui (A/B)
+static bool hostPinchPreviewOn()
+{
+  static const bool on = !getenv("SUMI_PINCH_PREVIEW") || atoi(getenv("SUMI_PINCH_PREVIEW")) > 0;
+  return on;
+}
+
+// whether this frame shows pane's snapshot scaled (a pinch in progress) rather than drawing the page
+static bool hostWantsPreview(HostPaneState& state, Dim scale, bool pinching)
+{
+  const Timestamp now = mSecSinceEpoch();
+  if(scale != state.lastSeenScale) {
+    state.lastSeenScale = scale;
+    state.lastZoomChange = now;
+  }
+  return hostPinchPreviewOn() && pinching && now - state.lastZoomChange < PINCH_SETTLE_MS
+      && (state.previewing || scale != state.shownScale);
+}
+
+static void hostEndPreview(HostPaneState& state)
+{
+  state.previewing = false;
+  if(state.snapFB) {
+    nvgluDeleteFramebuffer(state.snapFB);
+    state.snapFB = NULL;
+  }
+}
 static bool hostRedrawAll = false;
 
 #if PLATFORM_DESKTOP
@@ -1145,6 +1184,25 @@ bool Application::hostUploadsPending()
   return painter && painter->hasPendingUploads();
 }
 
+// when the host must render again although nothing asks: 0 = next frame (a texture uploading in parts),
+//  > 0 = in that many ms (a pinch preview settling into a sharp frame), -1 = not needed
+int Application::hostFrameDelay()
+{
+  if(hostUploadsPending())
+    return 0;
+  int delay = -1;
+  const Timestamp now = mSecSinceEpoch();
+  for(int pane = 0; pane < 2; ++pane) {
+    const HostPaneState& state = hostPaneState[pane];
+    if(!state.previewing)
+      continue;
+    const ScribbleArea* area = hostPaneArea(pane);
+    const int wait = !area || !area->pinchZooming ? 0 : int(std::max(Timestamp(1), PINCH_SETTLE_MS - (now - state.lastZoomChange)));
+    delay = delay < 0 ? wait : std::min(delay, wait);
+  }
+  return delay;
+}
+
 // Whether a frame would draw anything in a pane: the page dirt collected and mapped as hostRender() does, then
 //  the view's pending repaint.  A core timer or background event that changed nothing on the canvas (the 5 s
 //  external modification check) must not cost a frame
@@ -1158,6 +1216,10 @@ bool Application::hostNeedsRender()
       continue;
     if(!hostPaneState[pane].valid || hostPaneState[pane].area != area || hostPaneState[pane].doc != area->scribbleDoc)
       return true;
+    // a preview ends with a sharp frame once the fingers lift or the zoom settles
+    if(hostPaneState[pane].previewing && (!area->pinchZooming
+        || mSecSinceEpoch() - hostPaneState[pane].lastZoomChange >= PINCH_SETTLE_MS))
+      return true;
     if(area->getCurrPageNum() < area->numPages())
       area->scribbleDoc->dirtyPage(area->getCurrPageNum());
     area->reqRepaint();
@@ -1168,6 +1230,67 @@ bool Application::hostNeedsRender()
       return true;
   }
   return false;
+}
+
+// One frame of a pinch: instead of drawing the page at the new zoom (a full redraw every step, as ugui does),
+//  the pane shows what it showed when the pinch began, scaled about the current pan with GL's linear
+//  filtering - the desk color where the copy does not reach.  The copy is taken at the first zoom step, from
+//  the pane's framebuffer (raw blit); the sharp frame follows when a finger lifts or the zoom stays for
+//  PINCH_SETTLE_MS (hostRender, hostFrameDelay).  The pen never sees this: a pinch is fingers only.
+void Application::hostPinchPreview(HostPaneState& state, ScribbleArea* area, NVGLUframebuffer* paneFB, int width, int height)
+{
+  NVGcontext* vg = painter->vg;
+  if(!state.previewing) {
+    if(state.snapFB && (state.snapFB->width != width || state.snapFB->height != height)) {
+      nvgluDeleteFramebuffer(state.snapFB);
+      state.snapFB = NULL;
+    }
+    if(!state.snapFB)
+      state.snapFB = nvgluCreateFramebuffer(vg, width, height, nvglFBFlags);
+    if(!state.snapFB)
+      return;
+    GLint prevRead = 0, prevDraw = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevRead);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDraw);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, paneFB->fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, state.snapFB->fbo);
+    nvgluSetScissor(0, 0, 0, 0);
+    const bool sRGB = nvglFBFlags & NVG_IMAGE_SRGB;
+    if(sRGB)
+      nvgluSetFramebufferSRGB(0);  // a raw copy
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if(sRGB)
+      nvgluSetFramebufferSRGB(1);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, prevRead);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prevDraw);
+    state.snapScale = state.shownScale;
+    state.snapOx = state.shownOx;
+    state.snapOy = state.shownOy;
+    state.previewing = true;
+  }
+  // document point d is at o + s*d (UI units): the copy's device pixel p goes to ps*o1 + k*(p - ps*o0)
+  const Dim ps = gui->paintScale;
+  const Dim scale = state.snapScale > 0 ? area->mScale/state.snapScale : 1;
+  const Dim left = ps*(area->xorigin + area->panxoffset) - scale*ps*state.snapOx;
+  const Dim top = ps*(area->yorigin + area->panyoffset) - scale*ps*state.snapOy;
+  int prev = nvgluBindFramebuffer(paneFB);
+  painter->deviceRect = Rect::wh(width, height);
+  painter->beginFrame();
+  painter->setColorMap(NULL);
+  painter->setsRGBAdjAlpha(false);
+  painter->fillRect(Rect::wh(width, height), area->viewColorMap() ? ScribbleArea::BACKGROUND_COLOR_DARK
+      : ScribbleArea::BACKGROUND_COLOR);
+  nvgSave(vg);
+  nvgResetTransform(vg);
+  nvgShapeAntiAlias(vg, 0);
+  nvgGlobalAlpha(vg, 1);
+  nvgBeginPath(vg);
+  nvgRect(vg, left, top, scale*width, scale*height);
+  nvgFillPaint(vg, nvgImagePattern(vg, left, top, scale*width, scale*height, 0, nvgluGetImageHandle(state.snapFB), 1.0f));
+  nvgFill(vg);
+  nvgRestore(vg);
+  painter->endFrame();
+  nvgluBindFBO(prev);
 }
 
 void Application::hostRender(const int* rects, int paneCount, int fbHeight)
@@ -1188,6 +1311,7 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
   //  pane's origin stays 0,0: the host gives pointer positions relative to the pane's item (qthost.cpp), and
   //  each is drawn in a frame of its own, then blitted to its item's place
   ScribbleArea* areas[2] = {NULL, NULL};
+  bool preview[2] = {false, false};
   Rect dirtyPx[2];  // device pixels of each pane to draw this frame
   Rect allPanes, allDirty;
   for(int pane = 0; pane < paneCount; ++pane) {
@@ -1221,8 +1345,13 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
         || state.doc != area->scribbleDoc || state.width != width
         || state.height != height || state.colorMap != colorMap || state.colorKey != colorKey;
     Rect deviceRect = Rect::wh(width, height);
-    if(full)
-      dirtyPx[pane] = deviceRect;
+    preview[pane] = !full && !alwaysFull && hostWantsPreview(state, area->mScale, area->pinchZooming);
+    if(preview[pane])
+      dirtyPx[pane] = Rect();
+    else if(full || state.previewing) {
+      dirtyPx[pane] = deviceRect;  // the sharp frame after a preview
+      hostEndPreview(state);
+    }
     else {
       Rect dirty = area->pendingRepaint();
       // as SvgGui: a unit around the dirt, out to whole device pixels
@@ -1244,6 +1373,8 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
   // sRGB encoding on while nanovg draws into the (sRGB) pane and layer framebuffers - the ugui app turns it on
   //  once at start, but here the GL context is Qt's, so it is on only inside this function
   const bool sRGB = nvglFBFlags & NVG_IMAGE_SRGB;
+  if(sRGB && (preview[0] || preview[1]) && !allDirty.isValid())
+    nvgluSetFramebufferSRGB(1);
   if(allDirty.isValid()) {
     if(sRGB)
       nvgluSetFramebufferSRGB(1);
@@ -1264,7 +1395,11 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
     if(!paneFB)
       continue;
     int prev = 0;
-    if(dirtyPx[pane].isValid()) {
+    if(preview[pane]) {
+      hostPinchPreview(hostPaneState[pane], area, paneFB, width, height);
+      prev = nvgluBindFramebuffer(paneFB);
+    }
+    else if(dirtyPx[pane].isValid()) {
       const Rect dirty = dirtyPx[pane];
       const bool full = dirty == Rect::wh(width, height);
       painter->deviceRect = Rect::wh(width, height);
@@ -1285,6 +1420,9 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
       painter->endFrame();
       nvgluSetScissor(0, 0, 0, 0);
       hostPaneState[pane].valid = paneFB->width == width && paneFB->height == height;
+      hostPaneState[pane].shownScale = area->mScale;
+      hostPaneState[pane].shownOx = area->xorigin + area->panxoffset;
+      hostPaneState[pane].shownOy = area->yorigin + area->panyoffset;
 #if PLATFORM_DESKTOP
       static const bool verify = getenv("SUMI_HOST_VERIFY") && atoi(getenv("SUMI_HOST_VERIFY")) > 0;
       if(verify && !full) {
@@ -1304,7 +1442,7 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
     int bottom = fbHeight - y - height;
     glBlitFramebuffer(0, 0, width, height, x, bottom, x + width, bottom + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, prev);
-    if(sRGB && pane + 1 < paneCount && dirtyPx[pane + 1].isValid())
+    if(sRGB && pane + 1 < paneCount && (dirtyPx[pane + 1].isValid() || preview[pane + 1]))
       nvgluSetFramebufferSRGB(1);
   }
   // Qt's own drawing must not be encoded

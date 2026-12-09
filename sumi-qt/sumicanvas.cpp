@@ -193,6 +193,8 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   m_pumpTimer.setSingleShot(true);
   m_pumpTimer.setInterval(50);
   // the whole UI is re-read once the current page has stayed this long (syncFromCore, pageChanged)
+  m_settleFrameTimer.setSingleShot(true);
+  connect(&m_settleFrameTimer, &QTimer::timeout, this, &SumiCanvas::requestCanvasFrame);
   m_pageSettleTimer.setSingleShot(true);
   m_pageSettleTimer.setInterval(250);
   connect(&m_pageSettleTimer, &QTimer::timeout, this, [this](){
@@ -347,9 +349,15 @@ void SumiCanvas::renderCanvas()
     qtFrameStats.beginCore();
     SumiHost::render(rects, 2, int(m_window->height()*ratio + 0.5));
     qtFrameStats.endCore();
-    // a page image uploaded in bands: the next band in the next frame
-    if(SumiHost::imagesUploading())
-      QMetaObject::invokeMethod(this, &SumiCanvas::requestFrame, Qt::QueuedConnection);
+    // a page image uploaded in bands wants the next frame; a pinch preview a sharp frame once it settles
+    if(const int delay = SumiHost::canvasFrameDelay(); delay >= 0) {
+      QMetaObject::invokeMethod(this, [this, delay](){
+        if(delay == 0)
+          requestFrame();
+        else
+          m_settleFrameTimer.start(delay);
+      }, Qt::QueuedConnection);
+    }
     for(int pane = 0; pane < 2; ++pane) {
       if(SumiPane* item = paneItem(pane); item && item->isVisible())
         item->pollCore();

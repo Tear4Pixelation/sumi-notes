@@ -38,8 +38,9 @@ void invalidateCanvas();
 // whether the next render() would draw anything (core dirt pending): the host asks for a frame after pumping
 //  only then, so a core timer that changes nothing (the 5 s external modification check) does not render
 bool canvasNeedsRender();
-// a page image is being uploaded across frames: render another frame after this one (nothing else asks)
-bool imagesUploading();
+// after a frame: when the canvas wants another one although nothing asks - 0 next frame (a page image
+//  uploading across frames), > 0 in that many ms (a pinch preview settling into a sharp frame), -1 never
+int canvasFrameDelay();
 // Called from any thread whenever an event is pushed to the core's queue (an SDL event watch): SvgGui's
 //  timers and the background threads all post through it.  The host then pumps (pumpEvents) from its event
 //  loop instead of polling the queue on a timer, so an idle app does not wake up

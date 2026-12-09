@@ -146,9 +146,9 @@ bool canvasNeedsRender()
   return Application::hostNeedsRender();
 }
 
-bool imagesUploading()
+int canvasFrameDelay()
 {
-  return Application::hostUploadsPending();
+  return Application::hostFrameDelay();
 }
 
 // the watch runs on the pushing thread; the handler only posts to the host's event loop

@@ -367,6 +367,7 @@ Dim ScribbleView::pointerDist(const std::vector<InputPoint>& points)
 
 void ScribbleView::panZoomStart(const InputEvent& event)
 {
+  pinchZooming = false;
   initPanOrigin = screenToDim(Point(0,0));
   initPanZoom = mZoom;
   currPanLength = 0;
@@ -403,6 +404,7 @@ void ScribbleView::panZoomMove(const InputEvent& event, int prevpoints, int next
     return;
 
   if(npoints >= 2 && nextpoints < 2) {
+    pinchZooming = false;
     showFitHint(false);
     if(mZoom != initPanZoom)
       roundZoom(prevPointerCOM.x, prevPointerCOM.y);
@@ -422,6 +424,7 @@ void ScribbleView::panZoomMove(const InputEvent& event, int prevpoints, int next
     }
     if(ABS(newPointerDist - prevPointerDist) >= TOUCH_TOLERANCE) {
       zoomBy(newPointerDist / prevPointerDist, com.x, com.y);
+      pinchZooming = true;
       prevPointerDist = newPointerDist;
       // while the fingers are still down: "Fit" if letting go here would snap to fit width
       showFitHint(nearFitWidth());
@@ -449,6 +452,7 @@ void ScribbleView::panZoomMove(const InputEvent& event, int prevpoints, int next
 
 void ScribbleView::panZoomFinish(const InputEvent& event)
 {
+  pinchZooming = false;
   showFitHint(false);
   // any zooming prevents clicking or kinetic scroll
   if(mZoom != initPanZoom) {
@@ -501,6 +505,7 @@ void ScribbleView::panZoomFinish(const InputEvent& event)
 
 void ScribbleView::panZoomCancel()
 {
+  pinchZooming = false;
   showFitHint(false);
   if(mZoom != initPanZoom)
     setZoom(initPanZoom);

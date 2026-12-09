@@ -86,6 +86,9 @@ public:
   // Image::decodedHook, on the main thread: repaint the views that left an image out
   static void imagesDecoded();
 
+  // two fingers are zooming (from the first zoom step until a finger lifts or the gesture ends): the Qt host
+  //  shows a scaled snapshot of the pane meanwhile (Application::hostRender)
+  bool pinchZooming = false;
   // the last doPaintEvent() composited the layer instead of drawing the content (frame stats)
   bool layerComposited() const { return layer && layerValid && layerFrame == guiFrame; }
   // what the next doPaintEvent() has to repaint, in screen coordinates (empty: nothing changed) - what
