@@ -242,8 +242,10 @@ centre.
 - **Paper Patch panel** (`RegionPanel.qml`): patches were made and selected all along (Insert menu's Patch,
   the "..." chip with the select tool), but the ugui region panel is never visible in the host, so a
   selected patch looked like nothing happened. The QML panel shows while `canvas.regionSelected`:
-  connected toolbars, the five kinds as a segmented choice (Lined, Squared, Dotted, Music, Coordinate
-  System; ugui has a dropdown, five buttons fit) beside Background, Outline, Level (enabled only when
+  connected toolbars, the kind as a drop-down (Lined, Squared, Dotted, Music, Coordinate
+  System; like Hiki's block-type button: the current kind's icon, label and a chevron that turns while open,
+  opening a `MenuPopup` of the five kinds with icon + label, the current one marked; `KindButton` in
+  `RegionPanel.qml`, sizes are `Tokens.regionKind*`; picking the current kind does nothing) beside Background, Outline, Level (enabled only when
   `regionAngled`) and Delete, with the spacing slider stacked under both. The frame and handles stay
   core-drawn.
   - **Same code as ugui**: the kind pick, the slider step and the end of a drag were moved out of

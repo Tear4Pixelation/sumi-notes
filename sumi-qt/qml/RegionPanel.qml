@@ -4,8 +4,8 @@ import Sumi
 
 // The Paper Patch panel (ugui's MainWindow::buildRegionPanel, docs/agent/ruling-regions.md): shown while a
 //  patch is selected (its "..." button with the select tool), floating beside the patch.  Connected
-//  toolbars as the SelectionBar: the kind (Lined, Squared, Dotted, Music, Coordinate System - a segmented
-//  choice instead of ugui's dropdown, five buttons fit) and the patch's actions (Background, Outline, Level,
+//  toolbars as the SelectionBar: the kind (Lined, Squared, Dotted, Music, Coordinate System - a drop-down as
+//  Hiki's block type, a menu of the kinds with the current one marked) and the patch's actions (Background, Outline, Level,
 //  Delete), with the line spacing slider stacked under both.  Every control calls the same MainWindow
 //  function as the ugui panel, so undo is the same: one step per tap, one per slider drag.
 Item {
@@ -41,6 +41,73 @@ Item {
 
     // the kinds in the core's order (SumiHost::RegionKind)
     readonly property var kindIcons: ["density_medium", "grid_4x4", "background_dot_small", "music_note", "line_axis"]
+    readonly property var kindNames: [qsTr("Lined"), qsTr("Squared"), qsTr("Dotted"), qsTr("Music"), qsTr("Coordinate System")]
+
+    MenuPopup {
+        id: kindMenu
+        canvas: regionPanel.canvas
+    }
+
+    // the drop-down button: a pill of the bar's height, icon + label + chevron, in the selected colors while
+    //  its menu is open
+    component KindButton: Item {
+        id: kindButton
+        property int kindIndex: 0
+        property bool open: false
+        signal clicked()
+        readonly property color contentColor: open ? Tokens.iconOnSelected : Tokens.iconOnToolbar
+
+        implicitWidth: Tokens.regionKindButtonPaddingH * 2 + Tokens.iconSize + Tokens.regionKindGap
+            + Math.max(Tokens.regionKindLabelMinWidth, label.implicitWidth) + Tokens.regionKindGap + Tokens.iconSize
+        implicitHeight: Tokens.buttonSize
+
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: kindButton.open ? Tokens.selectedContainer : "transparent"
+            Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: kindButton.contentColor
+            opacity: mouse.pressed ? Tokens.pressedStateOpacity : mouse.containsMouse ? Tokens.hoverStateOpacity : 0
+            Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
+        }
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            x: Tokens.regionKindButtonPaddingH
+            spacing: Tokens.regionKindGap
+            Icon {
+                name: regionPanel.kindIcons[kindButton.kindIndex]
+                color: kindButton.contentColor
+                size: Tokens.iconSize
+            }
+            Text {
+                id: label
+                width: Math.max(Tokens.regionKindLabelMinWidth, implicitWidth)
+                anchors.verticalCenter: parent.verticalCenter
+                text: regionPanel.kindNames[kindButton.kindIndex]
+                color: kindButton.contentColor
+                font.family: Tokens.fontFamily
+                font.pixelSize: Tokens.labelLargeSize
+                font.weight: Tokens.labelLargeWeight
+            }
+            Icon {
+                name: "chevron_down"
+                color: kindButton.contentColor
+                size: Tokens.iconSize
+                rotation: kindButton.open ? 180 : 0
+                Behavior on rotation { SpringAnimation { spring: Tokens.spatialSpring; damping: Tokens.spatialDamping } }
+            }
+        }
+        MouseArea {
+            id: mouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: kindButton.clicked()
+        }
+    }
 
     Column {
         id: column
@@ -54,14 +121,23 @@ Item {
                 id: kinds
                 joinRight: true
                 joinBottom: true
-                Repeater {
-                    model: regionPanel.kindIcons
-                    BarButton {
-                        required property string modelData
-                        required property int index
-                        icon: modelData
-                        selected: regionPanel.canvas.regionKind === index
-                        onClicked: if (!selected) regionPanel.canvas.setRegionKind(index)
+                // the kind as a drop-down (Hiki's BlockKindButton): the current kind's icon, label and a
+                //  chevron that turns while the menu is open; the menu lists every kind, current one marked
+                KindButton {
+                    id: kindButton
+                    kindIndex: regionPanel.canvas.regionKind
+                    open: kindMenu.visible
+                    onClicked: {
+                        kindMenu.groups = [regionPanel.kindNames.map((name, index) => ({
+                            text: name,
+                            icon: regionPanel.kindIcons[index],
+                            checked: index === regionPanel.canvas.regionKind,
+                            onTriggered: () => {
+                                if (index !== regionPanel.canvas.regionKind)
+                                    regionPanel.canvas.setRegionKind(index)
+                            }
+                        }))]
+                        kindMenu.openBelow(kindButton)
                     }
                 }
             }

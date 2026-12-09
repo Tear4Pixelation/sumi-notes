@@ -546,6 +546,10 @@ QtObject {
     readonly property int toolbarSliderHandleHeight: buttonSize
     readonly property int toolbarSliderTrackHeight: sliderTrackHeight
     readonly property int toolbarSliderPaddingH: 8     // between the track's ends and the toolbar's
+    // the kind drop-down button (Hiki's BlockKindButton: 12 padding, the label at least 64 wide)
+    readonly property int regionKindButtonPaddingH: 12
+    readonly property int regionKindGap: 8             // between icon, label and chevron
+    readonly property int regionKindLabelMinWidth: 64
     readonly property int regionSpacingLabelWidth: 32  // the spacing's number, at most three digits
     readonly property color toolbarSliderActive: selectedContainer
     readonly property color toolbarSliderInactive: MaterialColors.secondaryContainer
