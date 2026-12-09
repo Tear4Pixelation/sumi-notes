@@ -867,6 +867,24 @@ void SumiCanvas::setSelectionDashStyle(int style)
   update();
 }
 
+void SumiCanvas::setSelectionWidthText(const QString& text)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setSelectionWidthText(text.toUtf8().constData());
+  refreshSelection();
+  afterPenEdit();  // the menu's width field shows the pen state, which is the selection's in this mode
+}
+
+void SumiCanvas::stepSelectionWidth(int steps)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::stepSelectionWidth(steps);
+  refreshSelection();
+  afterPenEdit();
+}
+
 bool SumiCanvas::moveSelectionToLayer(int layerId)
 {
   if(!coreAvailable())
@@ -2063,6 +2081,11 @@ QString SumiCanvas::paperRevision() const
 bool SumiCanvas::addPageWithLayout(const QString& layout)
 {
   return afterCore(SumiHost::addPageWithLayout(layout.toUtf8().constData()));
+}
+
+bool SumiCanvas::convertToSubpage(const QString& layout)
+{
+  return afterCore(SumiHost::convertToSubpageWithLayout(layout.toUtf8().constData()));
 }
 
 bool SumiCanvas::layoutMarginLine() const

@@ -41,7 +41,13 @@ ToolbarSegment {
               tip: "Select everything the selection touches, not only what is inside it",
               title: "Select Touching", desc: "Lasso, rect and ruled select take everything they touch, not only what lies entirely inside." },
             { name: "toggle:selectSwitchBack", icon: "ic_menu_switch_back", tip: "Return to previous tool after selecting",
-              title: "Switch Back", desc: "Returns to the previous tool after one selection." } ],
+              title: "Switch Back", desc: "Returns to the previous tool after one selection." },
+            // keyboard-only in ugui (Ctrl+A, Ctrl+Shift+P): here where selecting is
+            { divider: true },
+            { name: "actionSelect_All", icon: "ic_menu_select_all",
+              title: "Select All", desc: "Selects everything on the page; with Select Pages on, every page." },
+            { name: "actionSelect_Pages", icon: "ic_menu_pagesel",
+              title: "Select Pages", desc: "Selects whole pages: tap pages to pick them, then move, copy or delete them like a selection. Tap again to leave." } ],
         shapes: [
             { name: "actionShape_line", icon: "ic_menu_shape_line", title: "Line", desc: "Drag to draw a straight line." },
             { name: "actionShape_box", icon: "ic_menu_shape_box", title: "Box", desc: "Drag to draw a rectangle." },

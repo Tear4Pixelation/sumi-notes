@@ -613,7 +613,7 @@ static std::vector<PageLayout> recentLayouts()
 }
 
 // a layout just used goes to the front of the recent row, so the same page is one tap away next time
-static void rememberLayout(const PageLayout& layout)
+void rememberLayout(const PageLayout& layout)
 {
   std::vector<PageLayout> recents = recentLayouts();
   // re-using a layout moves it back to the front rather than adding a duplicate

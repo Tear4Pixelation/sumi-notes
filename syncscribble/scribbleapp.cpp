@@ -490,8 +490,15 @@ void ScribbleApp::init()
   if(cfg->Bool("reopenLastDoc") && recentDocs.size() > 0
       && FSPath(recentDocs[0]).exists() && doOpenDocument(recentDocs[0]))
     return;
+  // Not in the Qt host: its first screen is the home screen, which covers the active document, so the help
+  //  document was opened where nobody could see it.  It lives in the shared temp folder, which any other
+  //  instance clears as it starts; the window activation's checkExtModified() then found it deleted and
+  //  reset it to untitled (doNewDocument), which put the theme dialog over the home screen and, once a theme
+  //  was applied, made the first New Notebook ask to save that invisible document.  Help is in Settings.
+#if !SUMI_QT_HOST
   if(runType == "first" && openHelp())
     return;
+#endif
 
   // delay display of doc list of desktop platforms so that it is shown on top of main window
   delayedShowDocList = true;
@@ -3961,6 +3968,11 @@ void ScribbleApp::convertToSubpage()
 {
   if(!activeDoc())
     return;
+#if SUMI_QT_HOST
+  // the QML chooser (ConvertSubpageDialog.qml); a pick comes back through SumiHost::convertToSubpageWithLayout
+  SumiHost::requestDialog(SumiHost::DIALOG_CONVERT_SUBPAGE);
+  return;
+#endif
   AddPageMenu::chooseLayout(_("Convert to Subpage"), [this](const AddPageMenu::PageLayout& layout){
     ScribbleDoc* doc = activeDoc();
     if(!doc)

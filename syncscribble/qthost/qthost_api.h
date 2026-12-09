@@ -225,6 +225,11 @@ struct SelectionState {
 bool selectionState(SelectionState* out);
 void setSelectionColor(unsigned int argb);   // snapped to the theme like a swatch pick
 void setSelectionDashStyle(int style);
+// the selection popup's typed width (ugui's createSingleWidth spin, selectionOnly): the pen toolbar's width
+//  parsing and steps, applied only while the toolbar is on the selection - a commit arriving after the
+//  selection went must never become the pen's width
+void setSelectionWidthText(const char* text);
+void stepSelectionWidth(int steps);
 bool moveSelectionToLayer(int layerId);
 
 // --- the Paper Patch (ruling region) panel (docs/agent/ruling-regions.md, MainWindow::buildRegionPanel):
@@ -417,6 +422,10 @@ unsigned long long paperPreviewRevision();
 // what a tap on an Add Page tile does: a page with this layout after the current one, one undo step,
 //  remembered for the recent row
 bool addPageWithLayout(const char* layout);
+// Convert to Subpage (ruling-regions.md) once its chooser (DIALOG_CONVERT_SUBPAGE) picked the new page's
+//  layout: what the ugui chooseLayout's pick does - remembered for the recent row, then
+//  ScribbleDoc::convertToSubpage on the current page, one undo step
+bool convertToSubpageWithLayout(const char* layout);
 // the Margin line option of the grid (layoutMarginLine)
 bool layoutMarginLine();
 void setLayoutMarginLine(bool on);
@@ -620,7 +629,8 @@ void cameraCancel();
 //  runs the ugui dialog's own apply (RulingDialog::finishProps + setPageProperties, MarginDialog::applyMargin,
 //  ThemeDialog::applyTheme), so undo and storage are the same.
 enum HostDialog { DIALOG_NONE = 0, DIALOG_PAGE_SETUP = 1, DIALOG_MARGIN = 2, DIALOG_THEME = 3,
-    DIALOG_WHITEBOARD_CREATE = 4, DIALOG_WHITEBOARD_JOIN = 5, DIALOG_WHITEBOARD_INFO = 6 };
+    DIALOG_WHITEBOARD_CREATE = 4, DIALOG_WHITEBOARD_JOIN = 5, DIALOG_WHITEBOARD_INFO = 6,
+    DIALOG_CONVERT_SUBPAGE = 7 };
 void requestDialog(int kind);        // called by the core
 int dialogRequest(unsigned int* revision);
 void clearDialogRequest();

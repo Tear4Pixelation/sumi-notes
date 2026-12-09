@@ -6,6 +6,9 @@ import Sumi
 //    typed value) redefines that preset, as an edit with the ugui editor open does, and Relative size
 //    switches the unit (setRelativeWidth: it restores the other rendering rather than converting back)
 //  - "shapes": the shapes row's lone width (createSingleWidth): the presets, the width, solid/dashed/dotted
+//  - "selection": the selection popup's width (createSingleWidth with selectionOnly): the same three, each
+//    applied to the selection only (setSelectionWidthText / setSelectionDashStyle do nothing once the
+//    toolbar is back on the pen, as ugui's setSingleWidth)
 // Every number is the core's: the steps (onStep), the parsing and its percent display, Return on an
 //  unedited value (showsPenWidth), so storage is the ugui app's (pen-storage.md).
 MenuPanel {
@@ -57,8 +60,10 @@ MenuPanel {
         StepperField {
             label: menu.pen.widthLabel || ""
             valueText: menu.pen.widthText || ""
-            onStepped: steps => menu.canvas.stepPenWidth(steps, menu.presetIndex)
-            onEdited: text => menu.canvas.setPenWidthText(text, menu.presetIndex)
+            onStepped: steps => menu.mode === "selection" ? menu.canvas.stepSelectionWidth(steps)
+                : menu.canvas.stepPenWidth(steps, menu.presetIndex)
+            onEdited: text => menu.mode === "selection" ? menu.canvas.setSelectionWidthText(text)
+                : menu.canvas.setPenWidthText(text, menu.presetIndex)
         }
     }
 
@@ -78,7 +83,7 @@ MenuPanel {
 
     // the line style (the shapes row's width popup)
     MenuSegment {
-        visible: menu.mode === "shapes"
+        visible: menu.mode === "shapes" || menu.mode === "selection"
         last: true
         label: qsTr("Line")
         Row {
@@ -91,9 +96,10 @@ MenuPanel {
                     required property int index
                     lineWidth: Tokens.lineStyleWidth
                     dashStyle: index
-                    selected: menu.pen.dashStyle === index
+                    selected: (menu.mode === "selection" ? menu.canvas.selection.dashStyle : menu.pen.dashStyle) === index
                     tooltip: menu.canvas.translate(["Solid", "Dashed", "Dotted"][index])
-                    onClicked: menu.canvas.setPenDashStyle(index)
+                    onClicked: menu.mode === "selection" ? menu.canvas.setSelectionDashStyle(index)
+                        : menu.canvas.setPenDashStyle(index)
                 }
             }
         }

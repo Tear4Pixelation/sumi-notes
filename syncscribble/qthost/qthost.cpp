@@ -981,6 +981,20 @@ void setSelectionDashStyle(int style)
     app->penToolbar->setDashStyle(style);
 }
 
+void setSelectionWidthText(const char* text)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(app && app->penToolbar && app->penToolbar->mode == PenToolbar::SELECTION_MODE)
+    app->penToolbar->hostSetWidthText(text, -1);
+}
+
+void stepSelectionWidth(int steps)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(app && app->penToolbar && app->penToolbar->mode == PenToolbar::SELECTION_MODE)
+    app->penToolbar->hostStepWidth(steps, -1);
+}
+
 bool moveSelectionToLayer(int layerId)
 {
   ScribbleDoc* doc = activeDoc();
@@ -1574,6 +1588,23 @@ bool addPageWithLayout(const char* layoutStr)
   activeDoc()->uiChanged(UIState::Command);
   activeDoc()->doRefresh();
   return true;
+}
+
+bool convertToSubpageWithLayout(const char* layoutStr)
+{
+  AddPageMenu::PageLayout layout;
+  ScribbleDoc* doc = activeDoc();
+  ScribbleArea* area = activeArea();
+  if(!doc || !area || !layoutStr || !AddPageMenu::layoutFromString(layoutStr, &layout))
+    return false;
+  // as ScribbleApp::convertToSubpage's chooseLayout callback, which ugui reaches after rememberLayout
+  AddPageMenu::rememberLayout(layout);
+  PageProperties props = AddPageMenu::layoutToProps(layout, doc->cfg);
+  bool converted = doc->convertToSubpage(area->getCurrPageNum(), props);
+  // the refresh the ugui event loop does after a dialog (see addPageWithLayout)
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+  return converted;
 }
 
 bool layoutMarginLine() { return ScribbleApp::cfg && ScribbleApp::cfg->Bool("layoutMarginLine", true); }

@@ -6,8 +6,8 @@ import Sumi
 // The home screen (docs/agent/qt-spike.md "Home screen"): Hiki's main screen (hiki/docs/ui-sidebar.md) with
 //  the library in it.  The rail on the window surface is the ugui library's sidebar: All Documents, the
 //  pinned tags, then the tag tree (a tag filters to itself and its subtags; docs/agent/pinned-tags.md).
-//  The rounded pane holds the documents of the filter as a grid of cards, newest first, under a header
-//  with the filter's name and a search field; a FAB menu adds (New Notebook, the imports, Join Whiteboard).
+//  The rounded pane holds the documents of the filter as a grid of cards, newest first or by name (Sort),
+//  under a header with the filter's name and a search field; a FAB menu adds (New Notebook, the imports, Join Whiteboard).
 Rectangle {
     id: home
 
@@ -27,6 +27,7 @@ Rectangle {
     property var library: null
     function reload() {
         library = canvas.library()
+        sortOrder = canvas.configInt("docListSort", 1)
         pinnedIds = parseIds(canvas.configValueText("pinnedTags"))
         defaultTagId = String(canvas.configValueText("defaultTag") || "")
         tagUndoLabel = canvas.tagUndoLabel()
@@ -154,7 +155,22 @@ Rectangle {
         collapsedTags = folds
     }
 
-    // the documents of the search and the filter, newest first, as two groups (TagDocList::rebuildDocGrid):
+    // the sort (the ugui document list's Sort menu, documentlist.cpp, config docListSort): 0 by name, 1 newest
+    //  first; a tie or a missing date falls back to the name, case-insensitive, as there
+    property int sortOrder: 1
+    function setSortOrder(order) {
+        canvas.setConfigInt("docListSort", order)
+        sortOrder = order
+    }
+    function docBefore(first, second) {
+        if (sortOrder === 1 && first.modified > 0 && second.modified > 0 && first.modified !== second.modified)
+            return second.modified - first.modified
+        const firstTitle = first.title.toLowerCase()
+        const secondTitle = second.title.toLowerCase()
+        return firstTitle < secondTitle ? -1 : firstTitle > secondTitle ? 1 : 0
+    }
+
+    // the documents of the search and the filter, in the sort order, as two groups (TagDocList::rebuildDocGrid):
     //  those matching every active tag (a tag matched by itself or a subtag), then those matching only some,
     //  more exact matches first (TagStore::matchFilter, partialMatchBefore).  One tag: all match it or none.
     readonly property var shownGroups: {
@@ -180,8 +196,9 @@ Rectangle {
             else if (matched > 0)
                 someGroup.push({ doc: doc, exact: exact })
         }
-        allGroup.sort((first, second) => second.modified - first.modified)
-        someGroup.sort((first, second) => second.exact - first.exact || second.doc.modified - first.doc.modified)
+        const order = sortOrder   // a dependency of the binding
+        allGroup.sort((first, second) => docBefore(first, second))
+        someGroup.sort((first, second) => second.exact - first.exact || docBefore(first.doc, second.doc))
         return { all: allGroup, some: someGroup.map(entry => entry.doc) }
     }
     readonly property bool splitGrid: shownGroups.some.length > 0
@@ -541,6 +558,20 @@ Rectangle {
                 }
             }
 
+            // Sort (the ugui document list's): Name / Last Modified
+            IconButton {
+                id: sortButton
+                anchors.right: selectButton.left
+                anchors.rightMargin: Tokens.buttonSpacing
+                anchors.verticalCenter: parent.verticalCenter
+                visible: home.library !== null
+                icon: "sort"
+                tooltip: home.canvas.translate("Sort")
+                selected: sortMenu.visible
+                contentColor: selected ? Tokens.textOnCurrent : Tokens.homeSubtle
+                onClicked: sortMenu.openBelow(sortButton, true)
+            }
+
             // select mode (the ugui library's Select FAB): on while selected; the bar's Done leaves it too
             IconButton {
                 id: selectButton
@@ -691,6 +722,8 @@ Rectangle {
             { text: qsTr("Import PDF"), icon: "ic_menu_pdf", enabled: home.canvas.pdfImportAvailable(),
               onTriggered: () => home.pickImport("pdf") },
             { text: qsTr("Import Noteful"), icon: "folder_zip", onTriggered: () => home.pickImport("noteful") },
+            // the ugui Import popup's toggles (Folders as tags, Limit memory), in a menu of their own
+            { text: qsTr("Import Options…"), icon: "ic_menu_settings2", onTriggered: () => importOptions.openAbove(addButton.anchorItem) },
             { text: qsTr("Join Whiteboard"), icon: "group_add", onTriggered: () => home.joinWhiteboard() }
         ]
     }
@@ -788,12 +821,32 @@ Rectangle {
     }
     // the core's Open Whiteboard (it saves or asks about the active document, which the whiteboard replaces),
     //  then WhiteboardDialog in join mode; Main.qml leaves the home screen once it has joined
+    // the core's openSharedDoc, as the ugui library's Open Whiteboard: no notebook needs to be open (the
+    //  joined whiteboard takes the active document's place, an untitled one at start).  It is only turned away
+    //  while the core is inside another call (a message box waiting)
     function joinWhiteboard() {
         if (!canvas.requestWhiteboard(false))
-            notice(qsTr("Open a notebook first: the whiteboard replaces it"))
+            notice(qsTr("Join Whiteboard isn't available right now"))
     }
 
     // --- menus ---
+    ImportOptionsMenu {
+        id: importOptions
+        canvas: home.canvas
+    }
+
+    // the sort order: one ticked, a tap picks it (and is kept in the config, as ugui's)
+    MenuPopup {
+        id: sortMenu
+        canvas: home.canvas
+        groups: [[
+            { text: home.canvas.translate("Name"), icon: "", checked: home.sortOrder === 0,
+              onTriggered: () => home.setSortOrder(0) },
+            { text: home.canvas.translate("Last Modified"), icon: "", checked: home.sortOrder === 1,
+              onTriggered: () => home.setSortOrder(1) }
+        ]]
+    }
+
     MenuPopup {
         id: docMenu
         canvas: home.canvas

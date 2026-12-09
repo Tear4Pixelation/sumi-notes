@@ -24,6 +24,7 @@ Item {
     property string icon: ""
     property var menuItems: []    // FabMenuItems' items
     property bool menuOpen: false
+    readonly property Item anchorItem: buttons   // the two buttons, for a menu opened from an item (above them)
     signal clicked()
 
     anchors.fill: parent

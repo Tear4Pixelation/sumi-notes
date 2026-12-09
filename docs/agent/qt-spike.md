@@ -226,9 +226,25 @@ centre.
 - **Selection popup**: `ScribbleApp::showSelToolbar` sets `hostSelPopupOpen/PasteOnly/Pos` instead of
   opening ugui's; QML draws `SelectionBar` there, flipped and clamped into the canvas. A canvas press
   closes it. Segments: clipboard; Resize Handwriting (+ Skip Lines while on), Create Link, Screenshot, Edit
-  Image (one image selected); colour, width and Move to Layer. Colour and width open a row joined under
+  Image (one image selected); colour, width, Move to Layer and More. Colour and width open a row joined under
   the bar (swatches; thickness presets + solid/dashed/dotted). What it offers comes from
   `SumiHost::selectionState`, re-read every poll while the popup is open (a recolor changes no ui hash).
+  - **The rest of ugui's popup** (`createSingleSwatch` / `createSingleWidth` with `selectionOnly`,
+    pentoolbar.cpp; audit 2026-12-09: the rows offered only the pen swatches and presets): the colour row ends
+    in a palette button opening `ColorMenu` in mode `"selection"` (the theme's colours and Custom colour, a pick
+    is `setSelectionColor` with the colour as shown, as ugui's `pickSingleSwatch(toolColor(c))`), the width row
+    in an edit button opening `PenWidthMenu` in mode `"selection"` (presets, the typed / stepped width, line
+    style). The width goes through new `setSelectionWidthText` / `stepSelectionWidth`, which do nothing unless
+    the toolbar is in SELECTION_MODE - ugui's `setSingleWidth` guard, so a commit arriving after the selection
+    went never becomes the pen's width. The swatch row stayed (one tap for the usual colours). Checked: red from
+    the palette, + six times (1.6 -> 3.6), typed 8 + Enter, dashed, each its own undo step; the pen stayed black.
+  - **More** (`ic_menu_overflow`, right-aligned menu): Select All, Select Similar, Invert, Ungroup - ugui's
+    Selection menu (`selMenu2`, a toolbar-config item there) minus what the bar already has, plus Select
+    Similar (commented out of ugui's menu, but its command works). Ungroup is dimmed without a group. The select
+    tool's options row also got Select All and Select Pages (keyboard-only in ugui: Ctrl+A, Ctrl+Shift+P);
+    while Select Pages is on (MODE_PAGESEL, no tool checked) `FloatingToolbar.readMode` keeps the select row
+    up with it shown on, so a tap there leaves it. Checked: Select All from the row and the menu, Invert (empty
+    -> cleared), Select Pages on (page tinted), off (back to the pen).
   - Colour, width and line style edit the selection through the pen toolbar, as ugui's popup does:
     `refreshSelPopup` puts it in SELECTION_MODE, and `updatePenToolbar` keeps it there only while the popup
     is open - which in the host means `hostSelPopupOpen`, since ugui's popup is never visible. Without
@@ -353,8 +369,13 @@ its `chip*` tokens): one control, as ugui had.
   to undo, once per session, only while `historyHintDone` is 0, hidden when the History panel opens; the panel's
   first landed step sets `historyHintDone` (unchanged). Here an M3 rich tooltip (`RichTooltip.qml`: Compose
   `RichTooltipTokens`, `surfaceContainer`, 12 corners, 16 padding, titleSmall subhead, bodyMedium text, max 320)
-  under Undo - below the quick settings when they show - with ugui's text; a tap on it dismisses it. It sits
-  under popups (`richTooltipZ` -1 in the overlay) and is suppressed while the row's Help is open.
+  under Undo - below the quick settings when they show - with ugui's text; a tap on it dismisses it, and so
+  does **the next press on the page** (`canvasPressed`; an M3 persistent tooltip goes on a tap outside). ugui's
+  arrow popup stayed until the panel was used, which here left the card over the writing for the whole session
+  (audit 2026-12-09, seen live). The press that drew the first stroke enables Undo itself and is reported right
+  after (`syncFromCore` then `canvasPressed`), so presses only count from the next event (`historyTipArmed`, set
+  by `Qt.callLater`) - without that the tip never showed. Checked: shown after the first stroke, gone with the
+  second. It sits under popups (`richTooltipZ` -1 in the overlay) and is suppressed while the row's Help is open.
 - **Options rows' Help** (user request: the quick settings lost ugui's help, and the Qt icons differ): ugui
   ends each options row with a Help button (`createHelpButton`) whose popup lists every item - icon, name,
   description. `OptionsRow` now ends every row with Help opening `HelpPopup` (a rich tooltip card under the row,
@@ -891,7 +912,10 @@ documents.
   `.write-tags` cache (filled and saved when a file's mtime changed), the tag tree depth first.
 - **Filter.** All Documents, a pinned tag or a tree tag; a tag matches itself and its subtags. The counts
   beside the rows use the same rule. The default tag (`defaultTag`) is the filter at start.
-  The search field matches every word in the title. Cards are sorted newest first. The Pinned section
+  The search field matches every word in the title. Cards are sorted newest first or by name: the header's
+  Sort button (`sort` symbol, added to `symbols.json`) is the ugui document list's Sort menu (Name / Last
+  Modified, config `docListSort`, ties and missing dates by name, case-insensitive), within each match group.
+  `docListSort` now defaults to 1 (newest first), what the Qt grid always showed. The Pinned section
   (header without "+", like the Tags one) shows only while a tag is pinned.
   - **Several tags** (`activeTags`, TagDocList's rules, [pinned-tags.md](pinned-tags.md)): single-select
     replaces the pick but keeps the default tag (default + one at most); the rail's filter button (bottom
@@ -956,11 +980,19 @@ documents.
   - In the chevron's menu, **Import Document / PDF / Noteful** pick a file with QtQuick.Dialogs `FileDialog`, then run the
     core's own import: `openDocument` (which copies an outside file into the library),
     `importPdfToDocFile`, `importNoteful`. One resulting document opens; several just relist.
-    PDF is dimmed in a `PDF_IMPORT=0` build; Import PDF is verified end to end ("PDF import" below). The Noteful "folders as tags" and memory-limit choices are the
-    config values; the ugui popup's toggles are not here yet. Without a desktop portal (the agent
-    display) Qt falls back to its own unstyled dialog. Not tested end to end.
+    PDF is dimmed in a `PDF_IMPORT=0` build; Import PDF is verified end to end ("PDF import" below).
+    Without a desktop portal (the agent display) Qt falls back to its own unstyled dialog. Noteful not
+    tested end to end.
+  - **Import Options…** (`ImportOptionsMenu.qml`, a `MenuPanel` opened above the FAB, growing upwards): the
+    toggles the ugui Import popup carries under its formats - Folders as tags (`notefulFolderTags`), Limit
+    memory (`importLimitMemory`) and, while on, the limit as five check rows (128 MB - 2 GB,
+    `importMemoryLimitMB`; the configured value snapped to the nearest choice at open, as ugui's combo does).
+    Each tick is written at once and keeps the menu open. Checked: the values round-trip through a reopen.
   - **Join Whiteboard** is the core's `openSharedDoc()`: the active document is saved if needed (or the
-    join refused), then the QML join dialog opens - see "Whiteboard dialogs".
+    join refused), then the QML join dialog opens - see "Whiteboard dialogs". No notebook needs to be open
+    (`activeDoc()` always exists; the joined board takes its place, as from the ugui library). The old
+    "Open a notebook first" notice was wrong: `requestWhiteboard` only fails while the core is inside a
+    message box. Checked from a fresh start and after closing the last tab.
 - **Writing tags** (`setLibraryDocumentTags`) is `TagDocList::setDocumentTags` again: load, every page
   loaded first, the old thumbnail carried over, saved, the cache entry updated. A document open in a tab
   is changed there and saved instead, so the tab and the file agree.
@@ -1026,6 +1058,14 @@ one undo step, remembered in `recentPageLayouts`).
   Left out: tooltips with the layout description (the entries carry `description`).
 - `recentPageLayouts` reaches disk only at a clean exit, like every config change, so a test run that is
   killed starts the next one without its recent layouts.
+- **Convert to Subpage** (overflow menu; [ruling-regions.md](ruling-regions.md)) went through the ugui
+  `AddPageMenu::chooseLayout` dialog, i.e. the skip. Now `ScribbleApp::convertToSubpage` asks for
+  `DIALOG_CONVERT_SUBPAGE` (7) and `HostDialogs` opens `ConvertSubpageDialog.qml`: this `PaperChooser`
+  (recent row, More for the grid, `doc` colours) in an M3 dialog with Cancel. A tap is
+  `SumiHost::convertToSubpageWithLayout`: what the ugui pick does - `rememberLayout` (now exported from
+  addpagemenu.cpp) and `ScribbleDoc::convertToSubpage` on the current page - plus the host's refresh.
+  Checked: a lined page converted onto Squared Medium (old page on the bottom layer, stroke kept), one Ctrl+Z
+  back to the original.
 
 ## Page Setup, margin and theme dialogs (`PageSetupDialog.qml`, `MarginDialog.qml`, `ThemeDialog.qml`)
 
@@ -1564,8 +1604,17 @@ a file of that name is on the default branch; a run uses the dispatched branch's
 - Icons read from the source tree on desktop (from the bundle on iOS - see "iOS build"); no Android build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
   dialog, the message boxes, Page Setup (and layout editing), Change Margin, the theme picker, Create Link,
-  the file pickers, the import busy box, the insert-page prompt, Scan Document and the camera, and the
-  whiteboard dialogs.
+  the file pickers, the import busy box, the insert-page prompt, Scan Document and the camera, the
+  whiteboard dialogs and Convert to Subpage's chooser.
+- **First start shows no help document** (`#if !SUMI_QT_HOST` around `openHelp()` in the constructor): the
+  home screen covers the active document, so the ugui first run's Intro.svg opened invisibly. It lives in the
+  shared `/tmp/.styluslabs/`, which any other instance clears as it starts; the window activation's
+  `checkExtModified()` then found it deleted and reset it to untitled (`doNewDocument` ->
+  `askThemeForNewDoc`): the theme dialog over the home screen, and once a theme was applied the first New
+  Notebook asked to save that invisible document (audit 2026-12-09, reproduced and caught with a backtrace in
+  `requestDialog`). Help stays in Settings > About.
+- **Page tags' This Page waits for Done in ugui too** (`tagmenu.cpp` `State::done`; page-tags.md): the audit's
+  "applies only on Done" is the ugui behaviour, left as is. Whole Notebook applies each tick at once in both.
   The canvas background and paper are still the core's.
 - New (Ctrl+N) skips the core's theme question for a new document, so it posts a "not in the Qt UI" notice
   while the untitled tab opens.
