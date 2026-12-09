@@ -10,6 +10,7 @@ Item {
     id: row
 
     property string text: ""
+    property string tooltip: ""   // on hover (Tooltips.qml): what the item does, where its label does not say
     property string icon: ""
     property bool checkable: false
     property bool checked: false
@@ -108,6 +109,12 @@ Item {
         opacity: row.enabled ? 1 : Tokens.disabledContentOpacity
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.labelLargeSize
+    }
+
+    TooltipHover {
+        target: row
+        text: row.tooltip
+        pressed: mouse.pressed
     }
 
     MouseArea {

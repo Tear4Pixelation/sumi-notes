@@ -172,10 +172,15 @@ Window {
                 // names the side the sidebar opens on (docs/agent/sidebar.md)
                 icon: window.sidebarOnLeft ? "ic_menu_sidebar_left" : "ic_menu_sidebar_right"
                 selected: window.sidebarOpen
+                tooltip: sidebarAction.tooltip
+                shortcut: sidebarAction.shortcut
                 onClicked: window.toggleSidebar()
+                CoreAction { id: sidebarAction; canvas: canvas; name: "actionShow_Sidebar" }
             }
             BarButton {
                 icon: "ic_menu_paste"
+                tooltip: pasteAction.tooltip
+                shortcut: pasteAction.shortcut
                 enabled: pasteAction.enabled
                 onClicked: pasteAction.trigger()
                 CoreAction { id: pasteAction; canvas: canvas; name: "actionPaste" }
@@ -199,6 +204,7 @@ Window {
             BarButton {
                 icon: "ic_tag"
                 selected: pageTagMenu.visible
+                tooltip: canvas.translate("Tag this page or notebook")
                 onClicked: {
                     if (pageTagMenu.visible) {
                         pageTagMenu.close()
@@ -213,16 +219,20 @@ Window {
                 id: addPageButton
                 icon: "ic_menu_file_plus"
                 selected: menus.addPage.visible
+                tooltip: canvas.translate("Add Page")
                 onClicked: menus.toggleBelowToolbar(menus.addPage, addingToolbar)
             }
             BarButton {
                 id: insertButton
                 icon: "ic_menu_plus"
                 selected: menus.insert.visible
+                tooltip: canvas.translate("Add paper, a patch, a document or a photo to this page")
                 onClicked: menus.toggleBelowToolbar(menus.insert, addingToolbar)
             }
             BarButton {
                 icon: "ic_menu_save"
+                tooltip: saveAction.tooltip
+                shortcut: saveAction.shortcut
                 enabled: saveAction.enabled
                 onClicked: saveAction.trigger()
                 CoreAction { id: saveAction; canvas: canvas; name: "actionSave" }
@@ -248,6 +258,7 @@ Window {
             }
             BarButton {
                 icon: "ic_menu_cancel"
+                tooltip: canvas.translate("Cancel")
                 onClicked: canvas.cancelTagPlacement()
             }
         }
@@ -325,6 +336,9 @@ Window {
             y: parent.height - height - Tokens.toolbarMargin
                 - (overNavigation ? navigationBar.height + Tokens.sidebarFloatingGap : 0)
         }
+
+        // the one hover tooltip every button reports to (Tooltips.qml); it moves itself into the overlay
+        PlainTooltip {}
 
         Snackbar {
             id: snackbar

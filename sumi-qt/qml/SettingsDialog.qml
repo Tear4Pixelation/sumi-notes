@@ -294,6 +294,7 @@ T.Popup {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: searchField.text !== ""
                             icon: "ic_menu_cancel"
+                            tooltip: dialog.canvas.translate("Clear")
                             contentColor: Tokens.settingsSubtle
                             onClicked: {
                                 searchField.text = ""
@@ -493,6 +494,7 @@ T.Popup {
                 x: Tokens.settingsCloseInset
                 y: Tokens.settingsCloseInset
                 icon: "ic_menu_back"
+                tooltip: dialog.canvas.translate("Back")
                 onClicked: dialog.pageShown = false
             }
         }
@@ -502,6 +504,7 @@ T.Popup {
             x: (pane.visible ? pane.x + pane.width : parent.width) - width - Tokens.settingsCloseInset
             y: (pane.visible ? pane.y : 0) + Tokens.settingsCloseInset
             icon: "ic_menu_cancel"
+            tooltip: dialog.canvas.translate("Close")
             onClicked: dialog.close()
         }
     }

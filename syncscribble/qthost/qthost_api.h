@@ -118,6 +118,8 @@ bool triggerAction(const char* name);
 int actionState(const char* name);
 // translated title with '&' removed (actions only; a toggle has none); returns the length, 0 if unknown
 int actionTitle(const char* name, char* out, int maxLen);
+// what the ugui button shows on hover: the action's tooltip, else its title ('&' removed); 0 if unknown
+int actionTooltip(const char* name, char* out, int maxLen);
 // the keyboard shortcuts (MainWindow::shortcuts: the built-in ones and the user's shortcutKeys), by index:
 //  the key in QKeySequence's syntax ("Ctrl+Shift+Left"; the strings date from Write's Qt days) and the
 //  action it runs.  The host registers them itself - the core sees no keys.
@@ -179,6 +181,13 @@ float maxZoom();
 //  while dragging, true at the end, as ugui snaps on release) and a typed percent (never snapped, so a
 //  deliberate 105% is not pulled to fit width)
 void setZoom(float zoom, bool snap);
+// the status bar's time range (ugui's clock button and label, MainWindow::timeRangeText): the active pane's
+//  selection's first and last stroke times, else its page's, plus page size and stroke counts when
+//  displayTimeRange is 2; 0 (empty) while displayTimeRange is 0 or there are no timestamps.  Mixed into
+//  uiStateHash.
+int timeRangeText(char* out, int maxLen);
+// the clock button: displayTimeRange on/off, or 2 (detailed; ugui's Shift+click) - MainWindow::toggleTimeRange
+void toggleTimeRange(bool detailed);
 
 // --- the selection popup: the core asks for it where ugui would open its own (ScribbleApp::showSelToolbar);
 //  x, y is the corner it is anchored at, in canvas logical pixels.  pasteOnly: a tap on empty space offering

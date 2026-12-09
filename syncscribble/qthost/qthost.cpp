@@ -396,6 +396,14 @@ int actionTitle(const char* name, char* out, int maxLen)
   return action ? copyOut(action->title, out, maxLen) : 0;
 }
 
+int actionTooltip(const char* name, char* out, int maxLen)
+{
+  Action* action = findAction(name);
+  if(!action)
+    return 0;
+  return copyOut(action->tooltip.empty() ? action->title : action->tooltip, out, maxLen);
+}
+
 int shortcutCount()
 {
   return ScribbleApp::win ? int(ScribbleApp::win->shortcuts.size()) : 0;
@@ -545,6 +553,8 @@ static void mix(unsigned long long& hash, unsigned long long value)
   }
 }
 
+static std::string activeTimeRange();
+
 unsigned long long uiStateHash()
 {
   unsigned long long hash = 14695981039346656037ULL;
@@ -572,6 +582,9 @@ unsigned long long uiStateHash()
   mix(hash, pageCount());
   // the navigation bar's readout shows whole percent; finer steps would re-read the UI on every wheel tick
   mix(hash, int(zoomLevel()*100 + 0.5f));
+  // the navigation bar's time range: its setting and its text (minute precision, so it changes rarely)
+  mix(hash, ScribbleApp::cfg->Int("displayTimeRange"));
+  mix(hash, std::hash<std::string>()(activeTimeRange()));
   mix(hash, app->hostSelPopupOpen);
   mix(hash, app->hostSelPopupPasteOnly);
   mix(hash, std::hash<double>()(app->hostSelPopupPos.x) ^ std::hash<double>()(app->hostSelPopupPos.y));
@@ -768,6 +781,27 @@ void setZoom(float zoom, bool snap)
   if(!area || !(zoom > 0))
     return;
   area->zoomCenter(std::min(std::max(zoom, minZoom()), maxZoom()), snap);
+}
+
+static std::string activeTimeRange()
+{
+  ScribbleArea* area = activeArea();
+  if(!area || !area->scribbleDoc || !ScribbleApp::cfg || ScribbleApp::cfg->Int("displayTimeRange") <= 0)
+    return std::string();
+  UIState state;
+  area->updateUIState(&state);
+  return MainWindow::timeRangeText(&state);
+}
+
+int timeRangeText(char* out, int maxLen)
+{
+  return copyOut(activeTimeRange(), out, maxLen);
+}
+
+void toggleTimeRange(bool detailed)
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->toggleTimeRange(detailed);
 }
 
 // --- selection popup

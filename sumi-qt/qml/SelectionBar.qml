@@ -29,6 +29,10 @@ Item {
         property SumiCanvas canvas
         property alias name: command.name
         property bool keepOpen: false
+        // ugui's setupTooltip words where the popup's button has its own; else the action's tooltip or title
+        property string tip: ""
+        tooltip: tip !== "" ? canvas.translate(tip) : command.tooltip
+        shortcut: command.shortcut
         selected: command.checked
         enabled: command.enabled
         onClicked: {
@@ -95,12 +99,14 @@ Item {
             //  the state comes from the selection
             CommandButton {
                 canvas: selectionBar.canvas; name: "actionSmart_Scale"; icon: "ic_menu_smart_scale"; keepOpen: true
+                tip: "Drag the round handle to resize the handwriting on its lines"
                 visible: selectionBar.hasInk
                 selected: !!selectionBar.selection.smartScaleOn
             }
             // Resize Handwriting by text lines: the Insert Space tool's own toggle (insSpaceSkipLines)
             CommandButton {
                 canvas: selectionBar.canvas; name: "toggle:insSpaceSkipLines"; icon: "ic_menu_toggle_skip_lines"
+                tip: "Text is written on every second line: resize and reflow by text lines"
                 keepOpen: true
                 visible: selectionBar.hasInk && !!selectionBar.selection.smartScaleOn
             }
@@ -123,6 +129,7 @@ Item {
             BarButton {
                 visible: !!selectionBar.selection.inkStyle
                 swatch: selectionBar.selection.color || "transparent"
+                tooltip: selectionBar.canvas.translate("Color")
                 selected: selectionBar.expanded === "color"
                 onClicked: selectionBar.toggleRow("color")
             }
@@ -131,12 +138,14 @@ Item {
                 readonly property int preset: selectionBar.canvas.penWidthSelected
                 lineWidth: Tokens.presetLineWidths[preset < 0 ? 1 : Math.min(preset, Tokens.presetLineWidths.length - 1)]
                 dashStyle: selectionBar.selection.dashStyle || 0
+                tooltip: selectionBar.canvas.translate("Width")
                 selected: selectionBar.expanded === "width"
                 onClicked: selectionBar.toggleRow("width")
             }
             BarButton {
                 id: layerButton
                 icon: "ic_menu_pagesel"
+                tooltip: selectionBar.canvas.translate("Move the selection to another layer")
                 enabled: selectionBar.selection.layerCount > 1
                 selected: layerMenu.visible
                 onClicked: layerMenu.openFor(layerButton)
@@ -156,6 +165,7 @@ Item {
             BarButton {
                 required property color modelData
                 swatch: modelData
+                tooltip: modelData.toString().toUpperCase()
                 selected: Qt.colorEqual(modelData, selectionBar.selection.color)
                 onClicked: selectionBar.canvas.setSelectionColor(modelData)
             }
@@ -166,6 +176,9 @@ Item {
             BarButton {
                 required property int index
                 lineWidth: Tokens.presetLineWidths[Math.min(index, Tokens.presetLineWidths.length - 1)]
+                // the selection's presets are absolute (PenToolbar::presetWidth)
+                tooltip: selectionBar.canvas.pen.presets && selectionBar.canvas.pen.presets[index]
+                    ? Tooltips.penWidth(selectionBar.canvas, selectionBar.canvas.pen.presets[index].width, false) : ""
                 selected: selectionBar.canvas.penWidthSelected === index
                 onClicked: selectionBar.canvas.penWidthSelected = index
             }
@@ -187,6 +200,7 @@ Item {
                 required property int index
                 lineWidth: Tokens.lineStyleWidth
                 dashStyle: index
+                tooltip: selectionBar.canvas.translate(["Solid", "Dashed", "Dotted"][index])
                 selected: selectionBar.selection.dashStyle === index
                 onClicked: selectionBar.canvas.setSelectionDashStyle(index)
             }

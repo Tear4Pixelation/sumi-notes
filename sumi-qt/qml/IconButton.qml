@@ -9,7 +9,8 @@ Item {
     property string icon: ""
     property bool selected: false
     property bool highlighted: false
-    property string tooltip: ""
+    property string tooltip: ""    // shown on hover (Tooltips.qml), with the shortcut in parentheses
+    property string shortcut: ""
     property color contentColor: selected ? Tokens.textOnCurrent : Tokens.iconOnTopBar
     property color containerColor: Tokens.currentContainer
     signal clicked()
@@ -41,6 +42,12 @@ Item {
         color: button.contentColor
         size: Tokens.topBarIconSize
         opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
+    }
+
+    TooltipHover {
+        target: button
+        text: Tooltips.label(button.tooltip, button.shortcut)
+        pressed: mouse.pressed
     }
 
     MouseArea {

@@ -150,17 +150,20 @@ Item {
                 spacing: Tokens.topBarSpacing
                 IconButton {
                     icon: "ic_menu_pin"
+                    tooltip: sidebar.canvas.translate("Pin Sidebar")
                     selected: sidebar.pinned
                     onClicked: sidebar.pinToggled()
                 }
                 // names the side it would move to (as the ugui sidebar's side toggle)
                 IconButton {
                     icon: sidebar.onLeft ? "ic_menu_sidebar_right" : "ic_menu_sidebar_left"
+                    tooltip: sidebar.canvas.translate("Move Sidebar")
                     onClicked: sidebar.sideToggled()
                 }
                 IconButton {
                     visible: sidebar.shownView !== "pages"
                     icon: "ic_menu_search2"
+                    tooltip: sidebar.canvas.translate("Search")
                     selected: sidebar.searchOpen
                     onClicked: {
                         sidebar.searchOpen = !sidebar.searchOpen
@@ -176,6 +179,7 @@ Item {
             IconButton {
                 anchors.right: parent.right
                 icon: "ic_menu_cancel"
+                tooltip: sidebar.canvas.translate("Close")
                 onClicked: sidebar.closeClicked()
             }
         }
@@ -301,6 +305,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: searchField.text !== ""
                     icon: "ic_menu_cancel"
+                    tooltip: sidebar.canvas.translate("Clear")
                     contentColor: Tokens.rowSubtle
                     onClicked: {
                         searchField.text = ""

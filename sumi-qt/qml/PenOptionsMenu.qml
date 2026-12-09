@@ -47,6 +47,7 @@ MenuPanel {
     MenuFieldSegment {
         StepperField {
             label: qsTr("Pressure")
+            tooltip: menu.canvas.translate("How much thinner a light touch draws than a full press")
             valueText: (menu.pen.pressure || 0) + "%"
             onStepped: steps => menu.canvas.setPenPressure((menu.pen.pressure || 0) + 10 * steps)
             onEdited: text => menu.canvas.setPenPressure(menu.percentFrom(text, menu.pen.pressure))
@@ -58,6 +59,8 @@ MenuPanel {
         visible: !!menu.pen.centerOffered
         StepperField {
             label: qsTr("Line offset")
+            // ugui's offset popup has no tooltip; its comment's words (pentoolbar.cpp)
+            tooltip: qsTr("Moves the centred stroke toward the bottom (-) or top (+) ruling of its line")
             valueText: (menu.pen.centerOffset || 0) + "%"
             onStepped: steps => menu.canvas.setPenCenterOffset((menu.pen.centerOffset || 0) + 5 * steps)
             onEdited: text => menu.canvas.setPenCenterOffset(menu.percentFrom(text, menu.pen.centerOffset))

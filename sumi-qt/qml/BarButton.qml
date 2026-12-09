@@ -17,6 +17,11 @@ Item {
     readonly property bool isSwatch: icon === "" && lineWidth <= 0
     property bool selected: false
     property bool danger: false  // a destructive action: the icon in the error color
+    // the hover tooltip (Tooltips.qml): what the button does, and its key when it has one; for a button
+    //  that runs a core action these come from CoreAction.tooltip / shortcut, so the words are the ugui
+    //  app's translated ones.  Mouse and touchpad only: a finger never shows it
+    property string tooltip: ""
+    property string shortcut: ""
     signal clicked()
     // a right click or a long press (a swatch's edit menu), only where something listens: a long press
     //  then takes the place of the click
@@ -117,6 +122,12 @@ Item {
         color: button.swatch
         border.width: 1
         border.color: Tokens.swatchOutline
+    }
+
+    TooltipHover {
+        target: button
+        text: Tooltips.label(button.tooltip, button.shortcut)
+        pressed: mouse.pressed
     }
 
     Timer {

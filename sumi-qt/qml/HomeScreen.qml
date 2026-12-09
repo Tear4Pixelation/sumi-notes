@@ -466,6 +466,7 @@ Rectangle {
                 height: Tokens.iconButtonSize
                 IconButton {
                     icon: "ic_menu_settings"
+                    tooltip: home.canvas.translate("Settings")
                     onClicked: home.settingsClicked()
                 }
                 // the ugui sidebar's bottom row: undo the last tag delete (disabled while there is none), and
@@ -481,7 +482,7 @@ Rectangle {
                     }
                     IconButton {
                         icon: "ic_menu_filter"
-                        tooltip: qsTr("Multi-select Tags")
+                        tooltip: home.canvas.translate("Multi-select Tags")
                         selected: home.multiTagMode
                         onClicked: home.toggleMultiTagMode()
                     }
@@ -547,7 +548,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: home.library !== null
                 icon: "ic_menu_multiselect"
-                tooltip: qsTr("Select")
+                tooltip: home.canvas.translate("Select")
                 selected: home.selectMode
                 contentColor: selected ? Tokens.textOnCurrent : Tokens.homeSubtle
                 onClicked: home.setSelectMode(!home.selectMode)
@@ -595,6 +596,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: searchField.text !== ""
                     icon: "ic_menu_cancel"
+                    tooltip: home.canvas.translate("Clear")
                     contentColor: Tokens.homeSubtle
                     onClicked: {
                         searchField.text = ""
@@ -728,23 +730,28 @@ Rectangle {
             joinRight: true
             BarButton {
                 icon: "ic_menu_select_all"
+                // the ugui library's select bar labels (tagdoclist.cpp)
+                tooltip: home.canvas.translate("Select All")
                 enabled: home.selectedCount < home.shownDocs.length
                 onClicked: home.setAllSelected(true)
             }
             BarButton {
                 icon: "ic_menu_select_none"
+                tooltip: home.canvas.translate("Select None")
                 enabled: home.selectedCount > 0
                 onClicked: home.setAllSelected(false)
             }
             BarButton {
                 id: tagSelectedButton
                 icon: "ic_tag"
+                tooltip: home.canvas.translate("Manage Tags...")
                 enabled: home.selectedCount > 0
                 onClicked: selectedTagsMenu.openAbove(tagSelectedButton, true)
             }
             BarButton {
                 icon: "ic_menu_discard"
                 danger: true
+                tooltip: home.canvas.translate("Delete")
                 enabled: home.selectedCount > 0
                 onClicked: home.deleteSelected()
             }
@@ -753,6 +760,7 @@ Rectangle {
             joinLeft: true
             BarButton {
                 icon: "ic_menu_cancel"
+                tooltip: home.canvas.translate("Done")
                 onClicked: home.setSelectMode(false)
             }
         }

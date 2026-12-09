@@ -81,6 +81,8 @@ Rectangle {
         anchors.leftMargin: Tokens.topBarPaddingH
         anchors.verticalCenter: parent.verticalCenter
         icon: "ic_menu_home"
+        // ugui's title button, which opens the library
+        tooltip: bar.canvas.translate("Documents")
         selected: bar.homeSelected
         onClicked: bar.homeClicked()
     }
@@ -171,6 +173,7 @@ Rectangle {
         anchors.rightMargin: Tokens.topBarSpacing
         anchors.verticalCenter: parent.verticalCenter
         icon: "ic_menu_view"
+        tooltip: bar.canvas.translate("View")
         // the view menu is the editor's
         visible: !bar.homeSelected
         highlighted: bar.viewMenuOpen
@@ -183,6 +186,7 @@ Rectangle {
         anchors.rightMargin: Tokens.topBarPaddingH
         anchors.verticalCenter: parent.verticalCenter
         icon: "ic_menu_overflow"
+        tooltip: bar.canvas.title("actionOverflow_Menu")
         highlighted: bar.overflowMenuOpen
         onPressed: bar.overflowClicked(overflowButton)
     }
