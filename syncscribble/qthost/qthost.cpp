@@ -738,6 +738,20 @@ bool closeTab(int idx)
   return app && idx >= 0 && idx < app->tabs.size() && app->closeTab(idx);
 }
 
+void saveShownDocuments()
+{
+  // without this the home screen left the document modified: a crash or kill there lost it, and renaming or
+  //  deleting it from the library left it open (closeDocs() spares modified documents) to be saved back
+  //  under its old name later
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return;
+  for(ScribbleDoc* doc : app->scribbleDocs) {
+    if(doc->fileName()[0] && doc->isModified())
+      doc->saveDocument();
+  }
+}
+
 bool moveTab(int from, int to)
 {
   ScribbleApp* app = ScribbleApp::app;

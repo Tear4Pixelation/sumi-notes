@@ -149,6 +149,9 @@ int activeTab();  // -1 for an untitled document
 int tabTitle(int idx, char* out, int maxLen);
 bool switchToTab(int idx);
 bool closeTab(int idx);
+// going to the library (the home screen) is a save point, as the ugui app's openDocument() -> maybeSave():
+//  every shown document with a file that is modified is saved; an untitled one waits for Save As or quit
+void saveShownDocuments();
 bool moveTab(int from, int to);   // reorders the tabs; the order is saved (openTabs)
 bool renameTab(int idx, const char* name);  // the tab's file is saved under the new name (ScribbleApp::renameTabToName)
 

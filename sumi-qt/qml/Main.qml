@@ -23,6 +23,9 @@ Window {
     readonly property bool framed: sidebarOpen && sidebarPinned
     // the home screen (the library) over the editor; a start shows it unless the last document reopens
     property bool homeShown: false
+    // going to the library is a save point, as in the ugui app: otherwise the document stayed modified there,
+    //  lost to a crash, and renaming or deleting it from the library left it open to be saved back later
+    onHomeShownChanged: if (homeShown && canvas.ready) canvas.saveShownDocuments()
     function loadSidebarState() {
         sidebarOpen = canvas.configInt("sidebarVisible", 0) !== 0
         sidebarPinned = canvas.configInt("sidebarPinned", 1) !== 0

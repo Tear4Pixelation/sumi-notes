@@ -769,6 +769,15 @@ void SumiCanvas::closeTab(int idx)
   requestFrame();
 }
 
+void SumiCanvas::saveShownDocuments()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::saveShownDocuments();
+  syncFromCore();
+  requestFrame();
+}
+
 bool SumiCanvas::moveTab(int from, int to)
 {
   if(!coreAvailable())
