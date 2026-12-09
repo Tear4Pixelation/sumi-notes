@@ -124,6 +124,7 @@ qt_add_qml_module(SumiQt
     qml/CropDialog.qml
     qml/LinkDialog.qml
     qml/CoreFilePicker.qml
+    qml/FileNameHint.qml
     qml/ToolbarSlider.qml
     qml/PagesView.qml
     qml/TabsView.qml

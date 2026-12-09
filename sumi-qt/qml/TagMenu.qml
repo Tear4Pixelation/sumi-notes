@@ -9,7 +9,8 @@ import Sumi
 //  it to the tags whose name contains the text (exact first, then those starting with it), and offers
 //  "Create tag “…”" first while no tag has that name.  Tags are Hiki's checkbox items: a click ticks or
 //  unticks and the menu stays open.  Up/Down move the highlight, Enter takes the highlighted row (the
-//  create row while a query has no exact match, as the ugui popup's Enter), Escape closes.
+//  create row while a query has no exact match, as the ugui popup's Enter) and clears the field; the menu stays
+//  open and the field keeps focus, Escape or a tap outside closes.
 // Used for a notebook's tags (Create Notebook, a card's Tags…) and the editor's tag button (PageTagMenu):
 //  - `choices` ([{text, icon}]) puts a first step before the tags (This Page / Whole Notebook), `chosen`
 //    says which; the owner then calls showTags().
@@ -196,7 +197,12 @@ T.Popup {
                 anchors.fill: parent
                 placeholderText: qsTr("Find or create a tag")
                 onMoveHighlight: step => menu.moveHighlight(step)
-                onConfirmed: menu.activate(menu.rows[menu.highlighted], true)
+                // Enter adds the highlighted row (or creates the typed tag), clears the field and keeps the menu open
+                //  with the field focused, so several tags can be added in a row; Escape or a tap outside closes
+                onConfirmed: {
+                    menu.activate(menu.rows[menu.highlighted], true)
+                    searchField.forceActiveFocus()
+                }
             }
         }
 

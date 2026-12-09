@@ -52,6 +52,11 @@ T.Popup {
     }
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
     background: null
+    // a template Popup has no implicit size of its own (a style gives it one), and a modal popup whose item
+    //  is 0 x 0 swallows the mouse wheel over its content (the wheel is delivered to a modal popup only where
+    //  the popup item contains the point): scrolling the Add Page grid did nothing
+    implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+    implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
     onClosed: closeSubmenu()
 
     // filtered when the menu opens (and a submenu when it opens): which actions exist does not change while

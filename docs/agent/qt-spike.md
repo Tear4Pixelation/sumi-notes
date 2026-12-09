@@ -553,8 +553,9 @@ original (`__crop`/`__croporig`) and the single undo step are ImageCropDialog's.
   within `cropEdgeTouchRadius`, and the new point is dragged; handles hit within `cropTouchRadius`. The
   rounded outline comes from the core (`cropOutline` = `roundedOutline`), so the preview is the cut. The
   shade is a `Shape` with two `PathPolyline` subpaths, odd-even (a `PathMultiline` reported a binding loop).
-- **Look**: header (close, title, text-button choices), the image on its own `surfaceContainerLowest`
-  surface, then the shape bar as three connected `ToolbarSegment`s (hint + Rectangle/Polygon, rounded icon +
+- **Look**: header (close, title, text-button choices), the image on its own surface (`Tokens.cropBackdrop`:
+  dark `surfaceContainer`, a step below the dialog's `surfaceContainerHigh` - `surfaceContainerLowest` was near-black;
+  light keeps `surfaceContainerLowest`, white; a transparent capture shows on white paper, there is no checker), then the shape bar as three connected `ToolbarSegment`s (hint + Rectangle/Polygon, rounded icon +
   radius slider, Remove last point) and the layer toggles as a connected button group (Settings' choice
   look, a check while on). `ToolbarSlider.qml` is the Paper Patch panel's slider, now shared. Enter =
   Add to page / Apply, Escape and X cancel.
@@ -995,7 +996,9 @@ below it, then one group holding the group label (32 high, labelLarge in `menuIc
 - **Keys**: Up/Down move a highlight (the hover state layer) and scroll it into view, Enter takes the
   highlighted row, which is the create row while one shows (the ugui popup's Enter creates or picks the
   exact name too). So typing "bio" and Enter creates "bio" rather than ticking "biology": click the match
-  or type it whole. Escape closes.
+  or type it whole. **After Enter the menu stays open, the field is cleared and keeps focus** (`onConfirmed`
+  refocuses it), so several tags can be added in a row; Escape or a tap outside closes. `PageTagMenu` is this
+  same component, so it behaves alike (it has no other search).
 - Creating is `canvas.addTag(name, "")` (top level, `libraryChanged`, so the home screen relists), then
   ticked. The tree is read fresh at every open (`SumiCanvas.tagTree()` / `SumiHost::tagTree`, the `.write-tags`
   at `tagBrowserRoot()`, as `TagMenu::State::showChoice` does).
@@ -1009,8 +1012,9 @@ below it, then one group holding the group label (32 high, labelLarge in `menuIc
   and the position is clamped with `implicitHeight`, since a Popup squeezed by its `margins` reports the
   squeezed `height` and so never moved up off the window's bottom. A template `ScrollBar` shows whatever its
   `policy`; `visible` hides it.
-- Not verified: the mouse wheel over the list (the agent display's wheel reached nothing in that popup, on
-  the rail either); drag and keyboard scrolling were.
+- The mouse wheel scrolls the list (checked in the agent display: five Enters in a row added alpha, beta and
+  gamma, then the wheel scrolled them into view). The Add Page grid and the menus did not scroll until
+  `MenuPopup` got an implicit size, see "Traps found".
 
 ## Page tags: the editor's `#` button (`PageTagMenu.qml`)
 
@@ -1204,6 +1208,13 @@ as the core's own thumbnails do (`scribblearea.cpp`: "disable sRGB for better co
   and not the touch path (it faults before queueing the event, with QTest's injector too); keep mouse and
   synthetic touch in separate sessions. Keyboard (`key`) is fine.
 
+- **A popup with no size swallows the wheel.** `MenuPopup` is a template `T.Popup` with no implicit size, so
+  its popup item was 0 x 0 (the content is drawn outside it, which looks fine and clicks still work). A modal
+  popup only lets the wheel through where its popup item contains the point, so the wheel over the Add Page
+  grid (and any scrolling menu content) did nothing. `implicitWidth/Height` from the content (plus
+  padding) fixed it; `TagMenu`, `MenuPanel` and `PickerPopup` already set theirs. A new popup needs this too.
+  (Settings and the other dialogs are sized and scrolled all along.)
+
 ## Create Link
 
 The selection bar's Create Link is `LinkDialog.qml`, the ugui `LinkDialog`'s behaviour on the crop dialog's
@@ -1241,7 +1252,15 @@ name filter per extension and `defaultSuffix` from the chosen filter, so a typed
   item inside the window it survives. A native dialog is unaffected. `PagesController` and `HomeScreen`'s
   own FileDialogs still use the default.
 - Qt's fallback dialog does **not show the suggested name** for a file that does not exist yet (Save As
-  "Untitled", export names); a native dialog does. Setting `selectedFile` after `open()` did not help.
+  "Untitled", export names); a native dialog does. Setting `selectedFile` (before or after `open()`) or
+  `currentFile` did not help (Qt 6.12). **`FileNameHint.qml`** works around it: right after `open()` the
+  caller runs `nameHint.show(name)`, which finds the dialog's `fileNameTextField` in `T.Overlay.overlay`,
+  puts the name in and selects it without its extension (re-applied for ~300 ms in case the first folder
+  listing clears it). `CoreFilePicker` passes the core's `suggestedName` (Save As: the document's file name or
+  "Untitled.svgz"; exports `<doc>.pdf` / `-p1.png`) and `PagesController`'s export dialog its
+  `pagesExportName`; Open dialogs get nothing. It does nothing when no such field exists (a native dialog).
+  Checked: Save As of an untitled document, Export PDF, and the Pages view's PNG export all show and save
+  with the name.
 - New (Ctrl+N) in the host opens an untitled tab (`doNewDocument()`; there is no ugui library to pick from),
   which is what made Save As of an untitled document testable: it wrote the file and renamed the tab.
 - **Drop**: a `DropArea` in `Main.qml` (`dropUrls`). In the editor it calls `ScribbleApp::dropFile(path,

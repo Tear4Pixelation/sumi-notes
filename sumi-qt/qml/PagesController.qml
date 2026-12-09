@@ -106,9 +106,13 @@ Item {
         const folder = exportDialog.lastFolder.toString() !== "" ? exportDialog.lastFolder
             : StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
         exportDialog.currentFolder = folder
-        exportDialog.selectedFile = folder + "/" + canvas.pagesExportName(pageNums) + "." + exportKinds[kind].extension
+        const suggestedName = canvas.pagesExportName(pageNums) + "." + exportKinds[kind].extension
+        exportDialog.selectedFile = folder + "/" + encodeURIComponent(suggestedName)
         exportDialog.open()
+        nameHint.show(suggestedName)  // Qt's own dialog does not show it for a file that does not exist yet
     }
+
+    FileNameHint { id: nameHint }
 
     FileDialog {
         id: exportDialog
