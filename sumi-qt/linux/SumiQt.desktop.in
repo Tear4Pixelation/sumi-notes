@@ -12,5 +12,5 @@ Icon=SumiQt
 #  that would make Sumi the handler of every web page)
 MimeType=image/svg+xml;image/svg+xml-compressed;
 Terminal=false
-Categories=Office;Education;
+Categories=Qt;Education;
 StartupNotify=true
