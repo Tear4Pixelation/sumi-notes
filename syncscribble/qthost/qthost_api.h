@@ -247,6 +247,10 @@ int recentSelectStep(int delta);
 //  ugui dialog, or a message box asked while the host could not show one).  postNotice is the core's side.
 void postNotice(const char* text);
 int takeNotice(char* out, int maxLen);  // 0 when there is none
+// status messages the ugui app shows in its notify bar (ScribbleApp::showNotify: "Connected as ... to
+//  whiteboard ...", import errors), shown as they are
+void postStatus(const char* text);
+int takeStatus(char* out, int maxLen);  // 0 when there is none
 
 // --- message boxes (ScribbleApp::messageBox: confirmations and errors), shown by the host.  Every caller
 //  needs its answer before it goes on (maybeSave returns whether to proceed), so the handler returns it:
@@ -340,7 +344,6 @@ bool createLibraryDocument(const char* name, const char* tagIds);
 bool pdfImportAvailable();
 int importPdf(const char* pdfPath, char* out, int maxLen);
 int importNoteful(const char* path, char* out, int maxLen);
-bool joinWhiteboard(const char* name);
 bool setLibraryDocumentTags(const char* path, const char* tagIds);  // comma-separated ids
 bool renameLibraryDocument(const char* path, const char* newName);  // keeps the extension
 bool deleteLibraryDocument(const char* path);                       // permanently, as TagDocList's Delete
@@ -526,7 +529,8 @@ void cancelCrop();
 //  ugui one; the host polls dialogRequest (it is in uiStateHash), clears it, and shows its own.  Each accept
 //  runs the ugui dialog's own apply (RulingDialog::finishProps + setPageProperties, MarginDialog::applyMargin,
 //  ThemeDialog::applyTheme), so undo and storage are the same.
-enum HostDialog { DIALOG_NONE = 0, DIALOG_PAGE_SETUP = 1, DIALOG_MARGIN = 2, DIALOG_THEME = 3 };
+enum HostDialog { DIALOG_NONE = 0, DIALOG_PAGE_SETUP = 1, DIALOG_MARGIN = 2, DIALOG_THEME = 3,
+    DIALOG_WHITEBOARD_CREATE = 4, DIALOG_WHITEBOARD_JOIN = 5, DIALOG_WHITEBOARD_INFO = 6 };
 void requestDialog(int kind);        // called by the core
 int dialogRequest(unsigned int* revision);
 void clearDialogRequest();
@@ -642,6 +646,43 @@ enum { PAGE_NOT_SHOWN = -1 };
 typedef int (*PageNumberHandler)(void* context, const char* title, const char* prompt, int pageCount);
 void setPageNumberHandler(PageNumberHandler handler, void* context);
 int askPageNumber(const char* title, const char* prompt, int pageCount);
+
+// --- a wait the core ends itself (ScribbleSync's "Connecting to whiteboard" and "Reconnecting" boxes, which in
+//  ugui are one-button message boxes closed by the network thread's data through currDialog).  The handler
+//  shows a box with a cancel button and runs a nested loop that, unlike a message box's, keeps pumping the
+//  core's events (pumpEvents: the sync socket's SDL events, timers) - input and commands stay out.  It returns
+//  WAIT_ENDED once the core calls endWait() (the end handler), WAIT_CANCELLED for the button or Escape,
+//  WAIT_NOT_SHOWN where it cannot wait (no handler, a frame being drawn, another dialog waits).
+enum { WAIT_ENDED = 0, WAIT_CANCELLED = 1, WAIT_NOT_SHOWN = -1 };
+typedef int (*WaitHandler)(void* context, const char* title, const char* message, const char* cancelLabel);
+typedef void (*WaitEndHandler)(void* context);
+void setWaitHandler(WaitHandler handler, WaitEndHandler endHandler, void* context);
+int waitForCore(const char* title, const char* message, const char* cancelLabel);
+void endWait();  // a no-op without a wait
+
+// --- shared whiteboard (docs/agent/qt-spike.md "Whiteboard dialogs").  requestWhiteboard runs the core's
+//  Create Whiteboard / Open Whiteboard (a disconnect question, saving the document), which ask for
+//  DIALOG_WHITEBOARD_CREATE / _JOIN; the dialog then calls whiteboardSubmit with the address (the ugui ID
+//  field's syntax: [user[:pass]@][server/]id[?query]).  WHITEBOARD_FORM: stay on the form, `message` says
+//  why; WHITEBOARD_LOGIN: the server wants a login (whiteboardLoginForm, then whiteboardLogin, which answers
+//  the same way); WHITEBOARD_DONE: created or joined and connecting.  Joining replaces the active document.
+enum { WHITEBOARD_DONE = 0, WHITEBOARD_FORM = 1, WHITEBOARD_LOGIN = 2 };
+bool requestWhiteboard(bool create);
+// a new whiteboard's suggested ID (random) and title (the document's name), and the configured server
+bool whiteboardDefaults(char* id, int idLen, char* title, int titleLen, char* server, int serverLen);
+int whiteboardSubmit(bool create, const char* address, const char* title, bool lectureMode, char* message, int maxLen);
+bool whiteboardLoginForm(char* user, int maxLen, bool* canSavePassword, bool* savePasswordDefault);
+int whiteboardLogin(const char* user, const char* password, bool savePassword, char* message, int maxLen);
+void whiteboardCancel();
+// the active document's session: its server/ID and the users (newline separated); false without one
+bool whiteboardInfo(char* id, int idLen, char* users, int usersLen);
+// WHITEBOARD_SESSION while the active document has a session, WHITEBOARD_ACTIVE once another user is there
+//  (ScribbleSync::isSyncActive, when ugui shows its Whiteboard menu), WHITEBOARD_RX_ONLY in a lecture mode
+//  whiteboard we do not lead; bits 8-15 the user count
+enum { WHITEBOARD_SESSION = 1, WHITEBOARD_ACTIVE = 2, WHITEBOARD_RX_ONLY = 4 };
+unsigned int whiteboardState();
+// asks "Disconnect from current whiteboard?" and ends the session
+bool disconnectWhiteboard();
 
 // --- a file dropped on the editor (ScribbleApp::dropFile, what the ugui app does with SDL_DROPFILE): a document
 //  opens (in a tab), an image is inserted, an external SVG pasted at (x, y) in canvas px

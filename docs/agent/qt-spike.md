@@ -147,8 +147,8 @@ nothing and for `checkExtModified` "Keep Both" every time.
   Discard closes it and leaves the file, Save writes it; the save conflict from Ctrl+S after touching the
   file (Discard Other overwrote it) and from the 5 s timer (Discard Current reloaded the disk version);
   "Document reloaded" from the timer for an unmodified document; "Error opening document" for a corrupt
-  file, dismissed by a tap beside it; quit afterwards exits normally. Not verified: Disconnect Whiteboard,
-  migration, update notice (no server/old library in the scratch setup), a box asked from inside a QML
+  file, dismissed by a tap beside it; quit afterwards exits normally. Disconnect Whiteboard was verified later
+  ("Whiteboard dialogs"). Not verified: migration, update notice (no server/old library in the scratch setup), a box asked from inside a QML
   menu.
 
 ## Toolbar (`sumi-qt/qml/`): Hiki's floating toolbar
@@ -814,9 +814,8 @@ documents.
     PDF is dimmed in a `PDF_IMPORT=0` build; Import PDF is verified end to end ("PDF import" below). The Noteful "folders as tags" and memory-limit choices are the
     config values; the ugui popup's toggles are not here yet. Without a desktop portal (the agent
     display) Qt falls back to its own unstyled dialog. Not tested end to end.
-  - **Join Whiteboard** asks for the name and calls `openSharedDoc(name)`, which replaces the active
-    document. That document is saved first (`maybeSave` is private), and the join is refused when the
-    document is untitled with changes. The sign-in dialog `syncSignIn` may want is a skipped message box.
+  - **Join Whiteboard** is the core's `openSharedDoc()`: the active document is saved if needed (or the
+    join refused), then the QML join dialog opens - see "Whiteboard dialogs".
 - **Writing tags** (`setLibraryDocumentTags`) is `TagDocList::setDocumentTags` again: load, every page
   loaded first, the old thumbnail carried over, saved, the cache entry updated. A document open in a tab
   is changed there and saved instead, so the tab and the file agree.
@@ -1233,6 +1232,55 @@ for an insert.
   verified: Noteful's box, the prompt's Cancel, Insert Document's prompt (same function), the memory-limit
   message.
 
+## Whiteboard dialogs (`WhiteboardDialog.qml`, `WhiteboardInfoDialog.qml`, `WaitDialog.qml`; core: `scribblesync.cpp`)
+
+Create Whiteboard (editor overflow), Join Whiteboard (home FAB menu), the login, the "Connecting" /
+"Reconnecting" wait, Whiteboard Info (users, Disconnect) and a Whiteboard submenu. All networking is still
+the core's (`syncAPICall`, `ScribbleSync`); QML only shows the forms.
+- **Flow.** `shareDocument()` / `openSharedDoc()` do their old checks (disconnect question, `maybeSave`), then
+  `requestDialog(DIALOG_WHITEBOARD_CREATE / _JOIN)` and return. The ugui `syncSignIn` loop was split into
+  `syncSavedLogin`, `syncPasswordHash` and `syncAuth`, so the ugui path is unchanged and the host steps reuse
+  them: `hostWhiteboardDefaults` (random 6-character id, document name, `syncServer`), `hostWhiteboardSubmit`
+  (validates the id, tries the saved login, auths) answers `WHITEBOARD_DONE / FORM / LOGIN` with a message;
+  LOGIN switches the dialog to its login stage (`hostWhiteboardLogin`), FORM shows the error under the form,
+  DONE closes it and `HostDialogs.whiteboardOpened` hides the home screen. Pending state lives in
+  `ScribbleApp::hostSwb`; `whiteboardCancel` clears it. The address syntax is still
+  `[user[:pass]@][server/]id[?query]`: the dialog composes `server/id` unless the ID field already holds a
+  `/`, `@` or `swb://`. The Server row is new (ugui asked for it only inside the address).
+- **The wait** (`SumiHost::waitForCore`, `endWait`; `SumiCanvas::m_waitLoop`): `connectSync` used to re-enter
+  the ugui event loop in a message box until the first page arrived. Here it is a nested `QEventLoop` in which
+  `pumpCore` **keeps running the core** (`waitMayPump`, guarded by `m_waitPumping` against re-entry) - a
+  message box's loop blocks pumping, and the page that ends the wait would never be read. The core ends it with
+  `endWait()` (where ugui called `currDialog->finish`); Cancel answers `WAIT_CANCELLED` and `connectSync`
+  disconnects. Input to the canvas is blocked while waiting (`coreAvailable()`).
+- **Queued socket events after a cancel** (`ScribbleSync::sdlEvent`): events already queued when
+  `disconnectSync()` ran used to be handled - a RECV reads 0 bytes from the closed socket, DISCONNECTED/ERROR
+  schedule a reconnect - and each set `SYNC_DISCONNECTED`, leaving a session that looked open with no timer to
+  reconnect (the bar chip stayed after Cancel). `sdlEvent` now drops socket events once `SYNC_OFF`.
+- **`User-Agent` header** (`syncAPICall`): it was sent as `User Agent:`, which Node's HTTP parser answers with
+  400, so every API call failed against the stylusboard server. Fixed in the core, so ugui benefits too.
+- **State to QML**: `whiteboardState()` (session/active/rx-only bits, user count in bits 8-15; 0 unless
+  `ScribbleSync::isSessionOpen()`) is in `uiStateHash`. It drives the Whiteboard submenu in the editor overflow
+  (Info, Sync View, View Master, Send Immediately, Disconnect - shown for the whole session, not only while
+  syncing) and a navigation bar segment (people icon + count, opens Info). Info lists the users as joined
+  rows (scrolls past `whiteboardUserRowsMax`), follows joins and leaves, and closes when the session ends.
+- **Status lines** (`showNotify`, e.g. "Connected as alice to whiteboard ...", "bob disconnected.") go through
+  `SumiHost::postStatus` to the snackbar.
+- New tokens: `formTextFieldWidth`, `whiteboardDialogWidth`, `whiteboardUserRowsMax`. `TextFieldRow.qml` is a
+  `FormRow` with a text field.
+- **Test server**: the stylusboard Node server (`/home/jan/Documents/AppDev/stylusboard`, `node whiteboard.js`;
+  API port 7000, sync 7001; anonymous mode accepts any login). Run the app with `--syncServer=localhost`.
+- Verified with two instances (`AGENT_DISPLAY_NAME=sync1/sync2`, scratch HOMEs and libraries, dark theme):
+  create form and its ID validation, login stage, a login HTTP error shown in the form, create + connect
+  (snackbar, chip), join from the home FAB with the other side's strokes arriving both ways, join of a
+  nonexistent ID (error), Info with one and two users, the submenu, Disconnect with its question (the other
+  side sees "bob disconnected." and its count drop), the Connecting wait on an empty board and its Cancel
+  (socket closed, chip gone).
+- Not verified: a real 401 "Incorrect password" (the anonymous server accepts everything), lecture mode /
+  rx-only, the Reconnecting wait, the Sync View / View Master toggles, Create while already connected, the
+  light theme. The login dialog stays (dimmed) behind the Connecting wait. A cancelled join keeps the saved
+  placeholder document, as in ugui.
+
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
@@ -1248,7 +1296,7 @@ for an insert.
 - Icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
   dialog, the message boxes, Page Setup (and layout editing), Change Margin, the theme picker, Create Link,
-  the file pickers, the import busy box and the insert-page prompt.
+  the file pickers, the import busy box, the insert-page prompt and the whiteboard dialogs.
   The canvas background and paper are still the core's.
 - New (Ctrl+N) skips the core's theme question for a new document, so it posts a "not in the Qt UI" notice
   while the untitled tab opens.

@@ -108,6 +108,7 @@ void SumiCanvas::renderCanvas()
       SumiHost::setFilePickerHandler(&SumiCanvas::filePickerHandler, this);
       SumiHost::setProgressHandler(&SumiCanvas::progressHandler, this);
       SumiHost::setPageNumberHandler(&SumiCanvas::pageNumberHandler, this);
+      SumiHost::setWaitHandler(&SumiCanvas::waitHandler, &SumiCanvas::waitEndHandler, this);
       m_pumpTimer.start();
       QMetaObject::invokeMethod(this, [this](){ syncFromCore(); emit readyChanged(); }, Qt::QueuedConnection);
       // the start-up questions wait until the screen behind them is up
@@ -162,6 +163,9 @@ void SumiCanvas::shutdownCore()
   SumiHost::setFilePickerHandler(nullptr, nullptr);
   SumiHost::setProgressHandler(nullptr, nullptr);
   SumiHost::setPageNumberHandler(nullptr, nullptr);
+  SumiHost::setWaitHandler(nullptr, nullptr, nullptr);
+  if(m_waitLoop)
+    m_waitLoop->exit();
   if(m_messageBoxLoop)
     m_messageBoxLoop->exit();
   if(m_filePickerLoop)
@@ -173,7 +177,18 @@ void SumiCanvas::shutdownCore()
 
 void SumiCanvas::pumpCore()
 {
-  // not while a message box waits: a timer could run a second core call inside the waiting one
+  // not while a message box waits: a timer could run a second core call inside the waiting one.  A wait for
+  //  the server is the exception: what it waits for arrives as core events (waitForCore)
+  if(waitMayPump()) {
+    m_waitPumping = true;
+    const bool processed = SumiHost::pumpEvents();
+    m_waitPumping = false;
+    if(processed) {
+      syncFromCore();
+      requestFrame();
+    }
+    return;
+  }
   if(coreAvailable() && SumiHost::pumpEvents()) {
     syncFromCore();
     requestFrame();
@@ -342,6 +357,9 @@ void SumiCanvas::setPenDashStyle(int style) { if(!m_ready) return; SumiHost::set
 void SumiCanvas::takeNotices()
 {
   char text[512];
+  // the core's status messages (its notify bar): shown as they are
+  while(SumiHost::takeStatus(text, sizeof(text)) > 0)
+    emit notice(QString::fromUtf8(text).trimmed());
   while(SumiHost::takeNotice(text, sizeof(text)) > 0) {
     const QString message = QString::fromUtf8(text).trimmed();
     // an empty notice is a skipped dialog, named after the command that opened it
@@ -1659,9 +1677,136 @@ QString SumiCanvas::importFile(const QString& kind, const QUrl& file)
   return docPath;
 }
 
-bool SumiCanvas::joinWhiteboard(const QString& name)
+// --- shared whiteboard (docs/agent/qt-spike.md "Whiteboard dialogs")
+
+bool SumiCanvas::requestWhiteboard(bool create)
 {
-  return afterCore(SumiHost::joinWhiteboard(name.toUtf8().constData()));
+  if(!coreAvailable())
+    return false;
+  return afterCore(SumiHost::requestWhiteboard(create));
+}
+
+QVariantMap SumiCanvas::whiteboardDefaults() const
+{
+  char id[256], title[512], server[512];
+  if(!m_ready || !SumiHost::whiteboardDefaults(id, sizeof(id), title, sizeof(title), server, sizeof(server)))
+    return QVariantMap();
+  return QVariantMap{{"id", QString::fromUtf8(id)}, {"title", QString::fromUtf8(title)},
+      {"server", QString::fromUtf8(server)}};
+}
+
+// both can take seconds (the core's API calls block, as in ugui) and joining waits for the server inside
+//  (waitForCore), so they run from a button's handler, never from inside a frame
+QVariantMap SumiCanvas::whiteboardSubmit(bool create, const QString& address, const QString& title, bool lectureMode)
+{
+  if(!coreAvailable())
+    return QVariantMap{{"result", int(SumiHost::WHITEBOARD_FORM)}, {"message", QString()}};
+  char message[512] = "";
+  const int result = SumiHost::whiteboardSubmit(create, address.toUtf8().constData(), title.toUtf8().constData(),
+      lectureMode, message, sizeof(message));
+  afterCore(true);
+  return QVariantMap{{"result", result}, {"message", QString::fromUtf8(message)}};
+}
+
+QVariantMap SumiCanvas::whiteboardLoginForm() const
+{
+  char user[256] = "";
+  bool canSave = false, saveDefault = false;
+  if(!m_ready || !SumiHost::whiteboardLoginForm(user, sizeof(user), &canSave, &saveDefault))
+    return QVariantMap();
+  return QVariantMap{{"user", QString::fromUtf8(user)}, {"canSavePassword", canSave},
+      {"savePasswordDefault", saveDefault}};
+}
+
+QVariantMap SumiCanvas::whiteboardLogin(const QString& user, const QString& password, bool savePassword)
+{
+  if(!coreAvailable())
+    return QVariantMap{{"result", int(SumiHost::WHITEBOARD_FORM)}, {"message", QString()}};
+  char message[512] = "";
+  const int result = SumiHost::whiteboardLogin(user.toUtf8().constData(), password.toUtf8().constData(),
+      savePassword, message, sizeof(message));
+  afterCore(true);
+  return QVariantMap{{"result", result}, {"message", QString::fromUtf8(message)}};
+}
+
+void SumiCanvas::whiteboardCancel()
+{
+  if(m_ready)
+    SumiHost::whiteboardCancel();
+}
+
+QVariantMap SumiCanvas::whiteboardInfo() const
+{
+  char id[512] = "", users[4096] = "";
+  if(!m_ready || !SumiHost::whiteboardInfo(id, sizeof(id), users, sizeof(users)))
+    return QVariantMap();
+  return QVariantMap{{"id", QString::fromUtf8(id)},
+      {"users", QString::fromUtf8(users).split(QLatin1Char('\n'), Qt::SkipEmptyParts)}};
+}
+
+bool SumiCanvas::disconnectWhiteboard()
+{
+  if(!coreAvailable())
+    return false;
+  return afterCore(SumiHost::disconnectWhiteboard());
+}
+
+int SumiCanvas::whiteboardState() const
+{
+  return m_ready ? int(SumiHost::whiteboardState()) : 0;
+}
+
+int SumiCanvas::waitHandler(void* context, const char* title, const char* message, const char* cancelLabel)
+{
+  return static_cast<SumiCanvas*>(context)->waitForCore(QString::fromUtf8(title), QString::fromUtf8(message),
+      QString::fromUtf8(cancelLabel));
+}
+
+void SumiCanvas::waitEndHandler(void* context)
+{
+  static_cast<SumiCanvas*>(context)->endWait();
+}
+
+// ScribbleSync's "Connecting to whiteboard ... please wait" (and "Reconnecting"): in ugui a one-button
+//  message box whose modal loop went on processing SDL events until the socket's data closed it.  Here a
+//  nested loop like askMessageBox's, except that pumpCore keeps running the core's events in it
+//  (waitMayPump): that is how the sync socket's data reaches ScribbleSync, which then calls endWait.
+//  Input and commands stay out (coreAvailable() is false).
+int SumiCanvas::waitForCore(const QString& title, const QString& message, const QString& cancelLabel)
+{
+  if(m_rendering || m_waitLoop || m_messageBoxLoop || m_filePickerLoop || m_pageNumberLoop || m_progressShown
+      || !m_window || !m_window->isVisible())
+    return SumiHost::WAIT_NOT_SHOWN;
+  QEventLoop loop;
+  const int id = ++m_messageBoxSerial;
+  m_waitLoop = &loop;
+  m_waitId = id;
+  m_waitAnswer = SumiHost::WAIT_CANCELLED;
+  QMetaObject::invokeMethod(this, [this, id, title, message, cancelLabel](){
+    emit waitRequested(id, title, message, cancelLabel);
+  }, Qt::QueuedConnection);
+  loop.exec();
+  m_waitLoop = nullptr;
+  m_waitId = 0;
+  // queued too, so a box that was asked and ended before it reached QML still goes away
+  QMetaObject::invokeMethod(this, [this, id](){ emit waitEnded(id); }, Qt::QueuedConnection);
+  return m_waitAnswer;
+}
+
+void SumiCanvas::endWait()
+{
+  if(!m_waitLoop)
+    return;
+  m_waitAnswer = SumiHost::WAIT_ENDED;
+  m_waitLoop->exit();
+}
+
+void SumiCanvas::cancelWait(int id)
+{
+  if(!m_waitLoop || id != m_waitId)
+    return;
+  m_waitAnswer = SumiHost::WAIT_CANCELLED;
+  m_waitLoop->exit();
 }
 
 bool SumiCanvas::setDocumentTags(const QString& path, const QStringList& tagIds)

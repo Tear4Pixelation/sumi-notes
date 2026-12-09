@@ -287,6 +287,24 @@ public:
   bool hostStartupPromptsDue = false;
   // the Qt window gained or lost focus: what SDL_WINDOWEVENT_FOCUS_GAINED/LOST do for the external change check
   void hostWindowActivated(bool active);
+  // the whiteboard dialogs' core half (scribbleapp.cpp, after syncSignIn): the steps of the ugui
+  //  shareDocument/openSharedDoc loops between their dialogs.  Results are SumiHost's WHITEBOARD_* values
+  enum { HOST_SWB_DONE = 0, HOST_SWB_FORM = 1, HOST_SWB_LOGIN = 2 };
+  void hostWhiteboardDefaults(std::string* id, std::string* title, std::string* server);
+  int hostWhiteboardSubmit(bool create, const std::string& address, const std::string& title, bool lectureMode,
+      std::string* message);
+  void hostWhiteboardLoginForm(std::string* user, bool* canSavePassword, bool* savePasswordDefault);
+  int hostWhiteboardLogin(const std::string& user, const std::string& password, bool savePassword,
+      std::string* message);
+  void hostWhiteboardCancel();
+  bool hostDisconnectWhiteboard();
+  // a submit waiting for its login
+  struct HostWhiteboard {
+    bool pending = false;
+    bool create = false;
+    bool saveUser = false;
+    std::string address, query, user;
+  } hostSwb;
 #endif
   void doCommand(int cmd);
   void setClipboard(Clipboard* cb, const Page* srcpage, int flags);
@@ -421,6 +439,13 @@ private:
 #endif
   // sync
   bool syncSignIn(const Url& baseurl);
+  bool syncSavedLogin(const Url& baseurl, std::string* user, std::string* pwHash);
+  static std::string syncPasswordHash(const std::string& password);
+  bool syncAuth(const Url& baseurl, const std::string& user, const std::string& pwHash, bool saveuser, bool savepw,
+      std::string* error);
+#if SUMI_QT_HOST
+  int hostWhiteboardOpen(std::string* message);
+#endif
   std::string syncAPICall(const Url& baseurl, const std::string& route);
   bool doSharedDoc(std::string host, std::string reply, bool master);
 

@@ -123,6 +123,10 @@ qt_add_qml_module(SumiQt
     qml/PageTagMenu.qml
     qml/CropDialog.qml
     qml/LinkDialog.qml
+    qml/TextFieldRow.qml
+    qml/WhiteboardDialog.qml
+    qml/WhiteboardInfoDialog.qml
+    qml/WaitDialog.qml
     qml/CoreFilePicker.qml
     qml/ToolbarSlider.qml
     qml/PagesView.qml

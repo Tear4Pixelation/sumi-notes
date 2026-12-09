@@ -4292,6 +4292,12 @@ static Url parseWhiteboard(std::string sharename)
 
 void ScribbleApp::showSyncInfo()
 {
+#if SUMI_QT_HOST
+  // WhiteboardInfoDialog.qml (docs/agent/qt-spike.md "Whiteboard dialogs")
+  if(activeDoc() && activeDoc()->scribbleSync)
+    SumiHost::requestDialog(SumiHost::DIALOG_WHITEBOARD_INFO);
+  return;
+#endif
   SyncInfoDialog dialog(activeDoc()->scribbleSync);
   execDialog(&dialog);
 }
@@ -4309,6 +4315,11 @@ void ScribbleApp::shareDocument()
   }
   if(!maybeSave())
     return;
+#if SUMI_QT_HOST
+  // the QML dialog asks; its OK is hostWhiteboardSubmit, the loop below without the dialogs
+  SumiHost::requestDialog(SumiHost::DIALOG_WHITEBOARD_CREATE);
+  return;
+#endif
   std::string titlein = FSPath(activeDoc()->fileName()).baseName();
   // show link to styluslabs.com/share if no server or user saved
   bool showLink = !cfg->String("syncServer")[0] && !cfg->String("syncUser", "")[0];
@@ -4339,6 +4350,10 @@ bool ScribbleApp::openSharedDoc()
 {
   if(!maybeSave())
     return false;
+#if SUMI_QT_HOST
+  SumiHost::requestDialog(SumiHost::DIALOG_WHITEBOARD_JOIN);
+  return true;
+#endif
   bool showLink = !cfg->String("syncServer")[0] && !cfg->String("syncUser", "")[0];
   SyncOpenDialog dialog(showLink);
   for(;;) {
@@ -4397,14 +4412,63 @@ bool ScribbleApp::doSharedDoc(std::string host, std::string reply, bool master)
   return true;
 }
 
-bool ScribbleApp::syncSignIn(const Url& baseurl)
+// the login a server URL comes with, or the saved one: saveuser when the saved one applies (the configured
+//  server, no user or password in the URL), which is also when a login typed in may be saved
+bool ScribbleApp::syncSavedLogin(const Url& baseurl, std::string* user, std::string* pwHash)
+{
+  bool saveuser = baseurl.user.empty() && baseurl.pass.empty() && baseurl.host == cfg->String("syncServer");
+  *user = saveuser ? std::string(cfg->String("syncUser", "")) : baseurl.user;
+  *pwHash = saveuser ? cfg->String("syncPass", "") : "";
+  if(!baseurl.pass.empty())
+    *pwHash = syncPasswordHash(baseurl.pass);
+  return saveuser;
+}
+
+// what is sent and saved instead of the password (the "styluslabs" salt is protocol, see CLAUDE.md)
+std::string ScribbleApp::syncPasswordHash(const std::string& password)
 {
   char md5Temp[2*MD5_DIGEST_SIZE+1];
-  bool saveuser = baseurl.user.empty() && baseurl.pass.empty() && baseurl.host == cfg->String("syncServer");
-  std::string user = saveuser ? std::string(cfg->String("syncUser", "")) : baseurl.user;
-  std::string pw = saveuser ? cfg->String("syncPass", "") : "";
-  if(!baseurl.pass.empty())
-    pw = MD5hex(("styluslabs" + baseurl.pass).c_str(), 0, md5Temp);
+  std::string saltedpw = "styluslabs" + password;
+  return MD5hex(saltedpw.c_str(), 0, md5Temp);
+}
+
+// one try at /v1/auth: on success the session cookie is kept (and the password hash saved if asked); on
+//  failure *error says why and a saved password is forgotten
+bool ScribbleApp::syncAuth(const Url& baseurl, const std::string& user, const std::string& pwHash,
+    bool saveuser, bool savepw, std::string* error)
+{
+  char md5Temp[2*MD5_DIGEST_SIZE+1];
+  // we'll let QNetworkAccessManager handle the session cookie returned by /auth
+  std::string ts = fstring("%lld", mSecSinceEpoch());
+  std::string sig = MD5hex((pwHash + ts).c_str(), 0, md5Temp);
+  std::string replystr = syncAPICall(baseurl, "/v1/auth?user=" + user + "&timestamp=" + ts + "&signature=" + sig);
+  StringRef reply(replystr);
+  if(reply.startsWith("HTTP/1.1 200")) {
+    if(savepw && saveuser)
+      cfg->set("syncPass", pwHash.data());
+    const char* setCookieStr = "Set-Cookie: session=";
+    int c0 = reply.find(setCookieStr);
+    if(c0 > 0) {
+      c0 += strlen(setCookieStr);
+      int c1 = reply.findFirstOf("\r;", c0);
+      syncSession = reply.substr(c0, c1 - c0).toString();
+    }
+    return true;
+  }
+  if(reply.isEmpty())
+    *error = _("Could not connect to ") + baseurl.host;
+  else
+    *error = StringRef(reply).startsWith("HTTP/1.1 401") ?
+        std::string(_("Incorrect username or password.")) : (_("HTTP Error: ") + replystr.substr(9, 3));
+  if(saveuser)
+    cfg->set("syncPass", "");
+  return false;
+}
+
+bool ScribbleApp::syncSignIn(const Url& baseurl)
+{
+  std::string user, pw;
+  bool saveuser = syncSavedLogin(baseurl, &user, &pw);
   std::string msg;
   syncSession.clear();
   for(;;) {
@@ -4419,39 +4483,125 @@ bool ScribbleApp::syncSignIn(const Url& baseurl)
       user = trimStr(dialog.userEdit->text());
       if(saveuser)
         cfg->set("syncUser", user.c_str());
-      std::string saltedpw = "styluslabs" + trimStr(dialog.passEdit->text());
-      pw = MD5hex(saltedpw.c_str(), 0, md5Temp);
+      pw = syncPasswordHash(trimStr(dialog.passEdit->text()));
       savepw = saveuser && dialog.savePassword->isChecked();
     }
-
-    // we'll let QNetworkAccessManager handle the session cookie returned by /auth
-    std::string ts = fstring("%lld", mSecSinceEpoch());
-    std::string sig = MD5hex((pw + ts).c_str(), 0, md5Temp);
-    std::string replystr = syncAPICall(baseurl, "/v1/auth?user=" + user + "&timestamp=" + ts + "&signature=" + sig);
-    StringRef reply(replystr);
-    if(reply.startsWith("HTTP/1.1 200")) {
-      if(savepw && saveuser)
-        cfg->set("syncPass", pw.data());
-      const char* setCookieStr = "Set-Cookie: session=";
-      int c0 = reply.find(setCookieStr);
-      if(c0 > 0) {
-        c0 += strlen(setCookieStr);
-        int c1 = reply.findFirstOf("\r;", c0);
-        syncSession = reply.substr(c0, c1 - c0).toString();
-      }
+    if(syncAuth(baseurl, user, pw, saveuser, savepw, &msg))
       return true;
-    }
-    if(reply.isEmpty())
-      msg = _("Could not connect to ") + baseurl.host;
-    else
-      msg = StringRef(reply).startsWith("HTTP/1.1 401") ?
-          std::string(_("Incorrect username or password.")) : (_("HTTP Error: ") + replystr.substr(9, 3));
     // try again
-    if(saveuser)
-      cfg->set("syncPass", "");
     pw.clear();
   }
 }
+
+#if SUMI_QT_HOST
+// The whiteboard dialogs' core half (docs/agent/qt-spike.md "Whiteboard dialogs"): shareDocument() and
+//  openSharedDoc() above did the disconnect question and maybeSave() and asked for the QML dialog; its OK
+//  lands here and runs what the ugui loops run between their dialogs.  HOST_SWB_FORM keeps the form up with
+//  *message, HOST_SWB_LOGIN asks for a login (then hostWhiteboardLogin), HOST_SWB_DONE is connected.
+void ScribbleApp::hostWhiteboardDefaults(std::string* id, std::string* title, std::string* server)
+{
+  ScribbleDoc* doc = activeDoc();
+  *id = toLower(randomStr(6));
+  *title = doc && doc->fileName()[0] ? FSPath(doc->fileName()).baseName() : "";
+  *server = cfg->String("syncServer", "");
+}
+
+int ScribbleApp::hostWhiteboardSubmit(bool create, const std::string& address, const std::string& title,
+    bool lectureMode, std::string* message)
+{
+  hostSwb = HostWhiteboard();
+  if(!activeDoc())
+    return HOST_SWB_FORM;
+  std::string trimmed = trimStr(address);
+  Url url = parseWhiteboard(trimmed);
+  if(url.path.empty())
+    return HOST_SWB_FORM;  // the dialog offers no OK without an ID
+  if(create && url.path != urlEncode(url.path.c_str())) {
+    *message = _("ID cannot contain special characters");
+    return HOST_SWB_FORM;
+  }
+  std::string query;
+  if(create) {
+    query = "&title=" + urlEncode(trimStr(title).c_str());
+    if(lectureMode)
+      query += "&rxonly=1";
+    if(!url.query.empty())
+      query.append("&").append(url.query);
+  }
+  hostSwb.pending = true;
+  hostSwb.create = create;
+  hostSwb.address = trimmed;
+  hostSwb.query = query;
+  syncSession.clear();
+  std::string pw;
+  hostSwb.saveUser = syncSavedLogin(url, &hostSwb.user, &pw);
+  if(hostSwb.user.empty() || pw.empty()) {
+    *message = _("Login to ") + url.host;
+    return HOST_SWB_LOGIN;
+  }
+  if(!syncAuth(url, hostSwb.user, pw, hostSwb.saveUser, false, message))
+    return HOST_SWB_LOGIN;
+  return hostWhiteboardOpen(message);
+}
+
+void ScribbleApp::hostWhiteboardLoginForm(std::string* user, bool* canSavePassword, bool* savePasswordDefault)
+{
+  *user = hostSwb.user;
+  *canSavePassword = hostSwb.saveUser;
+  // SyncLoginDialog: a user filled in but no password means the login was seen before and not saved
+  *savePasswordDefault = hostSwb.saveUser && hostSwb.user.empty();
+}
+
+int ScribbleApp::hostWhiteboardLogin(const std::string& user, const std::string& password, bool savePassword,
+    std::string* message)
+{
+  if(!hostSwb.pending || !activeDoc())
+    return HOST_SWB_FORM;
+  Url url = parseWhiteboard(hostSwb.address);
+  // remove leading and trailing space, which can easily be added accidentally or automatically on Android
+  hostSwb.user = trimStr(user);
+  if(hostSwb.saveUser)
+    cfg->set("syncUser", hostSwb.user.c_str());
+  std::string pw = syncPasswordHash(trimStr(password));
+  if(!syncAuth(url, hostSwb.user, pw, hostSwb.saveUser, savePassword && hostSwb.saveUser, message))
+    return HOST_SWB_LOGIN;
+  return hostWhiteboardOpen(message);
+}
+
+// signed in: create or open it.  Opening one replaces the active document (doSharedDoc), as in ugui
+int ScribbleApp::hostWhiteboardOpen(std::string* message)
+{
+  Url url = parseWhiteboard(hostSwb.address);
+  bool create = hostSwb.create;
+  std::string route = (create ? "/v1/createswb?name=" : "/v1/openswb?name=") + url.path + hostSwb.query;
+  hostSwb = HostWhiteboard();
+  if(doSharedDoc(url.host, syncAPICall(url, route), create))
+    return HOST_SWB_DONE;
+  *message = create ? _("Error creating whiteboard") : _("Error connecting to whiteboard");
+  return HOST_SWB_FORM;
+}
+
+void ScribbleApp::hostWhiteboardCancel()
+{
+  hostSwb = HostWhiteboard();
+}
+
+// the Qt Whiteboard menu's Disconnect: the question Create Whiteboard asks first while connected, on its own
+bool ScribbleApp::hostDisconnectWhiteboard()
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc || !doc->scribbleSync)
+    return false;
+  auto choice = messageBox(Question, _("Disconnect Whiteboard"),
+      _("Disconnect from current whiteboard?"), {_("OK"), _("Cancel")});
+  if(choice != _("OK") || !doc->scribbleSync)
+    return false;
+  delete doc->scribbleSync;
+  doc->scribbleSync = NULL;
+  doc->uiChanged(UIState::SyncEvent);
+  return true;
+}
+#endif
 
 // We want to redisplay login, create SWB, open SWB dialogs on failure because mistyped password or doc name
 //  is expected to be fairly common, we have to show some kind of error info anyway and for the user to
@@ -4489,7 +4639,9 @@ std::string ScribbleApp::syncAPICall(const Url& baseurl, const std::string& rout
   int sock = unet_socket(UNET_TCP, UNET_CONNECT, UNET_NOBLOCK, baseurl.host.c_str(), "7000");
   if(sock != -1) {
     if(unet_select(-1, sock, 4) > 0) {
-      std::string req = fstring("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nUser Agent: %s\r\n",
+      // "User-Agent": the old "User Agent" (a space in a header name) made stylusboard's Node server answer
+      //  400 Bad Request to every call (docs/agent/qt-spike.md "Whiteboard dialogs")
+      std::string req = fstring("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nUser-Agent: %s\r\n",
           route.c_str(), baseurl.host.c_str(), httpUserAgent.c_str());
       if(!syncSession.empty())
         req.append("Cookie: session=").append(syncSession).append("\r\n");
@@ -4533,6 +4685,11 @@ void ScribbleApp::showNotify(const std::string& msg, int level)
   static const char* bg[] = {"#aaa", "#aa0", "#a00"};
 
   if(level < cfg->Int("syncMsgLevel")) return;
+#if SUMI_QT_HOST
+  // the ugui notify bar is never shown: the host's snackbar instead (whiteboard status, import errors)
+  SumiHost::postStatus(msg.c_str());
+  return;
+#endif
   if(!notifyBar) {
     notifyBar = createToolbar();
     notifyBar->node->removeClass("toolbar");  // otherwise CSS fill overrides ours

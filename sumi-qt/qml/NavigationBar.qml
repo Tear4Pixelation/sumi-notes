@@ -82,6 +82,7 @@ Row {
     // zoom
     ToolbarSegment {
         joinLeft: true
+        joinRight: bar.whiteboardSession
         BarButton {
             id: zoomButton
             icon: "ic_menu_zoom"
@@ -106,6 +107,31 @@ Row {
                 if (!isNaN(percent))
                     bar.canvas.setZoom(percent / 100, false)
             }
+        }
+    }
+
+    // whiteboard, while the document has a session (ugui turned its title button into a cloud): how many are
+    //  connected; a tap opens Whiteboard Info (docs/agent/qt-spike.md "Whiteboard dialogs")
+    readonly property int whiteboardState: canvas.whiteboardState
+    readonly property bool whiteboardSession: whiteboardState !== 0
+    readonly property int whiteboardUsers: (whiteboardState >> 8) & 255
+    CoreAction { id: syncInfoAction; canvas: bar.canvas; name: "actionSyncInfo" }
+    ToolbarSegment {
+        visible: bar.whiteboardSession
+        joinLeft: true
+        BarButton {
+            icon: "ic_menu_people"
+            onClicked: syncInfoAction.trigger()
+        }
+        Text {
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            rightPadding: Tokens.navReadoutPaddingH
+            text: bar.whiteboardUsers
+            color: Tokens.navReadoutText
+            font.family: Tokens.fontFamily
+            font.pixelSize: Tokens.labelLargeSize
+            font.weight: Tokens.labelLargeWeight
+            font.features: { "tnum": 1 }
         }
     }
 

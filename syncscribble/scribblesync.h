@@ -26,6 +26,9 @@ public:
 
   void connectSync(const char *server, const pugi::xml_node& xml, bool master);
   bool isSyncActive();
+  // a session that has not ended (connecting, connected or reconnecting); a cancelled connect or an access
+  //  denial leaves the object behind with this false
+  bool isSessionOpen() const { return syncState != SYNC_OFF; }
   bool canSendHist();
   bool canUndo();
   void sendHist(bool force = false);  // public so that it can be called manually when automatic send is disabled

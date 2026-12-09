@@ -698,6 +698,10 @@ QtObject {
     readonly property int themeTileWidth: 150                    // the ugui THUMB_W x THUMB_H
     readonly property int themeTileHeight: 112
     readonly property int themeTilePadding: 6
+    readonly property int formTextFieldWidth: 200                // a text field as a row's control (TextFieldRow)
+    // --- whiteboard (WhiteboardDialog, WhiteboardInfoDialog, WaitDialog; the ugui syncdialog.cpp) ---
+    readonly property int whiteboardDialogWidth: 400
+    readonly property int whiteboardUserRowsMax: 6               // then the info dialog's user list scrolls
     readonly property int themeTileCorner: 16
     readonly property int themePreviewCorner: themeTileCorner - themeTilePadding  // concentric
     readonly property int themeColumns: 4

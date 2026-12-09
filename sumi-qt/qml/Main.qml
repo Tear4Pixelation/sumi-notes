@@ -339,6 +339,7 @@ Window {
         confirmDialog: confirmDialog
         onDocumentOpened: window.homeShown = false
         onSettingsClicked: window.openSettings()
+        onNotice: text => snackbar.show(text)
     }
 
     function toggleSidebar() { sidebarOpen = !sidebarOpen }
@@ -347,10 +348,12 @@ Window {
     ConfirmDialog { id: confirmDialog }
     // Screenshot and Edit Image: opens itself when the core asks for it (canvas.cropKind)
     CropDialog { canvas: canvas }
-    // Page Setup, Change Margin, Theme: open themselves when the core asks (canvas.dialogKind)
+    // Page Setup, Change Margin, Theme, the whiteboard dialogs: open themselves when the core asks
+    //  (canvas.dialogKind)
     HostDialogs {
         id: hostDialogs
         canvas: canvas
+        onWhiteboardOpened: window.homeShown = false
     }
     MessageDialog {
         id: messageDialog
