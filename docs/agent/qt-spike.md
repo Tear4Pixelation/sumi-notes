@@ -1582,6 +1582,12 @@ a file of that name is on the default branch; a run uses the dispatched branch's
 - `Window.Maximized` on iOS/Android (Main.qml), so the window is the screen less the status bar, not 1100 x 820.
 - No Qt image format plugins (`qt_import_plugins(... EXCLUDE_BY_TYPE imageformats)`): the UI decodes no image
   itself, and Qt's libjpeg would meet MuPDF's (libjpeg 9) in one static link.
+- **Minimum iOS 18** (`MinimumOSVersion` 18, Qt 6.12's deployment target; the ugui build allows 15). Xcode 26.6 on
+  the runner. The IPA is ~22 MB (the 64 MB binary is not stripped; symbols also go to the dSYM artifact).
+- First green run: 48293884509 (2026-12-09, commit 3b81ed6). Checked in the IPA: bundle id, Info.plist keys,
+  entitlements (team N3X8XH24MK, `get-task-allow` false), `codesign --verify --strict`, fonts/`Intro.svg` at the top,
+  `icons/` (130 SVGs) and `qtfonts/`, the iOS platform plugin and every QML module the UI imports statically
+  registered, one libjpeg (MuPDF's). Qt also adds its own `LaunchScreen.storyboardc`; the plist names `LaunchView`.
 - Untested on a device (nothing here has run on an iPad): Apple Pencil pressure (Qt delivers the Pencil as
   `QTabletEvent` or as a stylus touch point - both reach `penInput`), palm rejection (`palmThreshold` needs the
   touch diameter, passed when Qt reports `Capability::Area`), the pickers and camera over Qt's view controller,
