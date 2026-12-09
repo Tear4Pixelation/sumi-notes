@@ -43,9 +43,23 @@ document (a temp copy) is never a tab.
   `rebuildShownDocs()` as its last pane lets go, so `closeTab` must not touch it after the loop unless no
   pane held it (`wasShown`) - the first version was a use-after-free. Closing the last tab shows a blank
   untitled document and opens the library.
+- **Dangling else** in `sdlEventHandler`'s `scribbleSDLEvent` chain (fixed): `else if(SAFE_AREA_CHANGED)
+  if(win) ...` had no braces, so every later `else if` bound to `if(win)` and the update check's answer,
+  the simulated pen button, IAP_COMPLETE and Android's APP_SUSPEND save were never handled.
 - `closeSplit()` no longer resets the second pane's document: it stays open as a background tab.
 - Saving: switching away, closing, going to the library (`openDocument()` already did `maybeSave()`), and
-  quit (`maybeQuit` also saves background tabs, which only a whiteboard peer can have changed). Nothing else.
+  quit (`maybeQuit` -> `saveForQuit()` also saves background tabs, which only a whiteboard peer can have
+  changed). Nothing else.
+- **Discard Changes (Ctrl+W, `revert()`) resets the document in place** (`doc->newDocument()`), which closes
+  its tab through `syncTabs()`, then opens the library. It used to call `doNewDocument()`, which with tabs on
+  opens a new untitled document *beside* the still-modified one: the tab kept the "discarded" edits and
+  the next switch or quit saved them into the file. No theme question on that path any more.
+- **Library rename / move / delete close modified documents too** (`closeDocs(path, discardChanges)`). A
+  modified one used to be skipped, so its tab wrote the old path again (a deleted file came back, a renamed
+  one reappeared under its old name). Now its edits are saved first (rename, move, the document list's
+  undoable trash), or dropped for a permanent delete the user confirmed (`discardChanges`); a failed save
+  returns false and the caller leaves the file alone. ScribbleTest `closeDocsTest` pins it (fails against
+  the old skip).
 
 ## Memory
 

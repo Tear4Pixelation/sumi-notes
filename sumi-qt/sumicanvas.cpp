@@ -1627,6 +1627,44 @@ bool SumiCanvas::openHelp()
   return afterCore(SumiHost::openHelp());
 }
 
+bool SumiCanvas::checkForUpdate()
+{
+  if(!coreAvailable())
+    return false;
+  return SumiHost::checkForUpdate();
+}
+
+void SumiCanvas::preferencesOpened()
+{
+  if(coreAvailable())
+    SumiHost::preferencesOpened();
+}
+
+QStringList SumiCanvas::recentDocuments() const
+{
+  if(!m_ready)
+    return {};
+  char text[16384];
+  const int length = SumiHost::recentDocuments(text, sizeof(text));
+  return length > 0 ? QString::fromUtf8(text).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList();
+}
+
+bool SumiCanvas::openRecentDocument(const QString& path)
+{
+  if(!coreAvailable())
+    return false;
+  return afterCore(SumiHost::openRecentDocument(path.toUtf8().constData()));
+}
+
+bool SumiCanvas::requestQuit()
+{
+  if(!m_ready)
+    return true;
+  if(!coreAvailable())
+    return false;
+  return afterCore(SumiHost::requestQuit());
+}
+
 QVariant SumiCanvas::configValueText(const QString& name) const
 {
   char text[1024];

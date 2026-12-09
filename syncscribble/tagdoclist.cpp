@@ -1463,7 +1463,9 @@ void TagDocList::renameDoc(const FSPath& path)
   FSPath newPath = askRenamePath(path);
   if(newPath.isEmpty())
     return;
-  ScribbleApp::app->closeDocs(path);
+  // an open copy's unsaved edits are saved first and go with the rename; if that fails, nothing is moved
+  if(!ScribbleApp::app->closeDocs(path))
+    return;
   if(!moveFile(path, newPath)) {
     ScribbleApp::messageBox(ScribbleApp::Error, _("Rename Document"),
         fstring(_("Unable to rename \"%s\"."), path.baseName().c_str()));
@@ -1487,7 +1489,7 @@ void TagDocList::deleteDoc(const FSPath& path)
       {_("Delete"), _("Cancel")});
   if(res != _("Delete"))
     return;
-  ScribbleApp::app->closeDocs(path);
+  ScribbleApp::app->closeDocs(path, true);  // confirmed as permanent: an open copy's edits go with it
   if(removeFile(path.c_str()))
     UndoPersist::documentDeleted(path.path);  // its erased content must not outlive it
   tagStore.removeDoc(path.c_str());
@@ -1555,7 +1557,7 @@ void TagDocList::deleteSelectedDocs()
     return;
   std::vector<std::string> failed;
   for(const std::string& path : selectedDocs) {
-    ScribbleApp::app->closeDocs(FSPath(path));
+    ScribbleApp::app->closeDocs(FSPath(path), true);
     if(removeFile(path.c_str())) {
       tagStore.removeDoc(path.c_str());
       UndoPersist::documentDeleted(path);

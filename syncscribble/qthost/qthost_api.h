@@ -282,6 +282,10 @@ void runStartupPrompts();
 // the window gained or lost focus: as the ugui app on SDL_WINDOWEVENT_FOCUS_GAINED/LOST, an active window
 //  checks for documents changed on disk (ScribbleApp::checkExtModified) at once and every 5 seconds
 void windowActivated(bool active);
+// the window's close button and Exit (Ctrl+Q): what the ugui app's maybeQuit() does - named documents are
+//  saved without asking (unless savePrompt), an untitled modified one asks Save/Discard/Cancel.  True: quit.
+//  A signal (SIGTERM) does not ask; shutdown() then saves everything as appSuspending() does
+bool requestQuit();
 
 // the app's UI theme (Preferences): true for light
 bool lightTheme();
@@ -316,8 +320,18 @@ int pageSizePresetHeight(int idx);
 // the Advanced page's buttons: Reset Preferences (every pref back to its default) and Clear Doc. Config.
 void resetPrefs();
 void clearDocPrefs();
-// "Sumi 3, build <rev> <date>" for the About section
+// "Sumi 3 · Build <rev>, <date>" for the About section (the ugui About box's version and build ID)
 int buildInfo(char* out, int maxLen);
+// the ugui Preferences' Check for Update (ScribbleApp::updateCheck(true)): the answer arrives later as a
+//  message box (latest version / new version / could not connect).  False where the build has no update check
+bool checkForUpdate();
+// opening Settings: the ugui openPreferences() warning when the config cannot be saved (disableConfigSave,
+//  e.g. some prefs set on the command line), as a message box
+void preferencesOpened();
+// the title button's Recent Documents (ScribbleApp::recentDocs), one path per line, newest first, without
+//  the active document and files that are gone; openRecentDocument is ScribbleApp::openRecentFile
+int recentDocuments(char* out, int maxLen);
+bool openRecentDocument(const char* path);
 // the app's translation of an English UI text (resources.cpp _(), keyed by the English text)
 int translate(const char* text, char* out, int maxLen);
 // opens the help document (ScribbleApp::openHelp), the About page's Help
@@ -601,7 +615,10 @@ void cameraCancel();
 //  runs the ugui dialog's own apply (RulingDialog::finishProps + setPageProperties, MarginDialog::applyMargin,
 //  ThemeDialog::applyTheme), so undo and storage are the same.
 enum HostDialog { DIALOG_NONE = 0, DIALOG_PAGE_SETUP = 1, DIALOG_MARGIN = 2, DIALOG_THEME = 3,
-    DIALOG_WHITEBOARD_CREATE = 4, DIALOG_WHITEBOARD_JOIN = 5, DIALOG_WHITEBOARD_INFO = 6 };
+    DIALOG_WHITEBOARD_CREATE = 4, DIALOG_WHITEBOARD_JOIN = 5, DIALOG_WHITEBOARD_INFO = 6,
+    // the library: whatever reaches the ugui library (Open / Ctrl+O, Discard Changes, closing the last tab,
+    //  openOrCreateDoc()) shows the home screen instead (ScribbleApp::execTagDocList)
+    DIALOG_LIBRARY = 7 };
 void requestDialog(int kind);        // called by the core
 int dialogRequest(unsigned int* revision);
 void clearDialogRequest();

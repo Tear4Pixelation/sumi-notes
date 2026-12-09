@@ -97,6 +97,8 @@ public:
   int libraryResizeTest();
   // the top tab bar follows topTabBar, the tab list and the status bar inset on every path (top-tab-bar.md)
   int topBarStateTest();
+  // a library rename/delete closes a modified open document too, saving it first (ScribbleApp::closeDocs)
+  int closeDocsTest();
   // page tags: placing never leaves one off a page (gap, beside, below the last page), a pen placement is
   //  selected, a tag dragged to another page moves its count there and undoes, and opening another document
   //  drops tags still on the pointer

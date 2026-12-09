@@ -17,6 +17,7 @@ T.Popup {
 
     required property SumiCanvas canvas
     required property TextDialog textDialog
+    required property ConfirmDialog confirmDialog
 
     parent: T.Overlay.overlay
     readonly property real windowWidth: parent ? parent.width : 0
@@ -55,6 +56,8 @@ T.Popup {
         if (pageId)
             currentPageId = pageId
         open()
+        // as the ugui openPreferences(): say so when nothing set here can be saved (disableConfigSave)
+        canvas.preferencesOpened()
     }
 
     Connections {

@@ -23,6 +23,10 @@ Window {
     readonly property bool framed: sidebarOpen && sidebarPinned
     // the home screen (the library) over the editor; a start shows it unless the last document reopens
     property bool homeShown: false
+    // the close button and Exit (Ctrl+Q, through window.close()) quit as the ugui app does (maybeQuit): named
+    //  documents are saved, an untitled modified one asks Save/Discard/Cancel and Cancel keeps the app open.
+    //  SIGTERM quits without this (main.cpp) and the core's shutdown saves everything instead
+    onClosing: close => { close.accepted = canvas.requestQuit() }
     function loadSidebarState() {
         sidebarOpen = canvas.configInt("sidebarVisible", 0) !== 0
         sidebarPinned = canvas.configInt("sidebarPinned", 1) !== 0
@@ -71,6 +75,7 @@ Window {
         homeSelected: window.homeShown
         // home again goes back to the document, if one is open
         onHomeClicked: window.homeShown = !window.homeShown || canvas.tabs.length === 0
+        onHomeMenuRequested: button => recentMenu.openFor(button)
         onTabClicked: window.homeShown = false
         onTabMenuRequested: (index, chip) => {
             tabMenu.tabIndex = index
@@ -386,6 +391,7 @@ Window {
         id: hostDialogs
         canvas: canvas
         onWhiteboardOpened: window.homeShown = false
+        onLibraryRequested: window.homeShown = true
     }
     MessageDialog {
         id: messageDialog
@@ -435,6 +441,7 @@ Window {
         id: settingsDialog
         canvas: canvas
         textDialog: textDialog
+        confirmDialog: confirmDialog
     }
     function openSettings(pageId) { settingsDialog.openSettings(pageId) }
 
@@ -465,6 +472,25 @@ Window {
             { text: qsTr("Manage Tags…"), icon: "ic_tag", onTriggered: () => notebookTagsMenu.openBelow(tabMenu.chip, false) }
         ]]
     }
+    // Recent Documents (ugui's title button menu, MainWindow::menuRecent_Files): the core's recent list,
+    //  newest first, without the open document and files that are gone; a pick opens it as the ugui menu
+    //  did (ScribbleApp::openRecentFile: saves the current document first) and leaves the home screen
+    MenuPopup {
+        id: recentMenu
+        canvas: canvas
+        function openFor(button) {
+            const paths = canvas.recentDocuments()
+            const entries = paths.length === 0
+                ? [{ text: qsTr("No recent documents"), enabled: false }]
+                : paths.map(path => ({
+                    text: path.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, ""),
+                    icon: "ic_menu_document",
+                    onTriggered: () => { if (canvas.openRecentDocument(path)) window.homeShown = false }
+                }))
+            groups = [entries]
+            openBelow(button, false, Tokens.menuOffset)
+        }
+    }
     // the open notebook's tags in the tag menu (the toolbar tag button's Whole Notebook list, opened on it
     // directly): each tick is saved into the document at once and the menu stays open
     TagMenu {
@@ -492,7 +518,7 @@ Window {
     //  action needs the SDL window it does not have run the Qt window's version instead.
     readonly property var shortcutOverrides: ({
         actionFullscreen: () => menus.toggleFullscreen(),
-        actionExit: () => Qt.quit(),
+        actionExit: () => window.close(),
         actionShow_Sidebar: () => window.toggleSidebar(),
         actionPreferences: () => window.openSettings()
     })

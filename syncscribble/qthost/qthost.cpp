@@ -586,6 +586,12 @@ void windowActivated(bool active)
     ScribbleApp::app->hostWindowActivated(active);
 }
 
+bool requestQuit()
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return !app || app->hostRequestQuit();
+}
+
 // FNV-1a over everything the host reads back
 static void mix(unsigned long long& hash, unsigned long long value)
 {
@@ -1153,7 +1159,8 @@ void clearDocPrefs()
 
 int buildInfo(char* out, int maxLen)
 {
-  std::string info = std::string("Build ") + PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER) + ", " + __DATE__
+  // the version first, as the ugui About box has it ("Sumi 3\nBuild ID: ...")
+  std::string info = ScribbleApp::versionText() + " · Build " + PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER) + ", " + __DATE__
       + (IS_DEBUG ? " (debug)" : "");
   return copyOut(info, out, maxLen);
 }
@@ -1166,6 +1173,49 @@ int translate(const char* text, char* out, int maxLen)
 bool openHelp()
 {
   return ScribbleApp::app && ScribbleApp::app->openHelp();
+}
+
+bool checkForUpdate()
+{
+#if ENABLE_UPDATE
+  if(!ScribbleApp::app)
+    return false;
+  PLATFORM_LOG("Qt host: update check requested\n");
+  ScribbleApp::app->updateCheck(true);
+  return true;
+#else
+  return false;
+#endif
+}
+
+void preferencesOpened()
+{
+  if(ScribbleApp::app && ScribbleApp::app->hostConfigSaveDisabled())
+    ScribbleApp::messageBox(ScribbleApp::Warning, _("Sumi"),
+        _("Preferences will not be saved because some were set from command line."));
+}
+
+int recentDocuments(char* out, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return copyOut("", out, maxLen);
+  std::string current = activeDoc() ? activeDoc()->fileName() : "";
+  std::vector<std::string> shown;
+  for(const std::string& path : app->hostRecentDocs()) {
+    if(path != current && FSPath(path).exists())
+      shown.push_back(path);
+  }
+  return copyOut(joinStr(shown, "\n"), out, maxLen);
+}
+
+bool openRecentDocument(const char* path)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || !path || !path[0])
+    return false;
+  app->openRecentFile(path);
+  return activeDoc() && activeDoc()->fileName() == std::string(path);
 }
 
 int configValueText(const char* name, char* out, int maxLen)
@@ -1596,8 +1646,10 @@ int importPdf(const char* pdfPath, char* out, int maxLen)
   if(!app || !PdfImport::isAvailable())
     return 0;
   std::string err, docPath = app->importPdfToDocFile(pdfPath, &err);
+  // the ugui library's Import PDF says so in a message box (importFromBrowser); a notify was easy to miss
   if(docPath.empty())
-    app->showNotify(fstring(_("Error importing %s: %s"), FSPath(pdfPath).fileName().c_str(), err.c_str()));
+    ScribbleApp::messageBox(ScribbleApp::Warning, _("Import PDF"),
+        fstring(_("Error importing %s: %s"), FSPath(pdfPath).fileName().c_str(), err.c_str()));
   return copyOut(docPath, out, maxLen);
 }
 
@@ -1773,11 +1825,20 @@ bool renameLibraryDocument(const char* path, const char* newName)
   FSPath to = from.parent().child(trimmed + "." + from.extension());
   if(to.path == from.path)
     return true;
-  if(to.exists())
+  // as TagDocList::askRenamePath / renameDoc, with their messages (they used to fail silently here)
+  if(to.exists()) {
+    ScribbleApp::messageBox(ScribbleApp::Error, _("Rename Document"),
+        fstring(_("\"%s\" already exists."), to.fileName().c_str()));
     return false;
-  app->closeDocs(from);
-  if(!moveFile(from, to))
+  }
+  // an open copy's unsaved edits are saved first and go with the rename; if that fails, nothing is moved
+  if(!app->closeDocs(from))
     return false;
+  if(!moveFile(from, to)) {
+    ScribbleApp::messageBox(ScribbleApp::Error, _("Rename Document"),
+        fstring(_("Unable to rename \"%s\"."), from.baseName().c_str()));
+    return false;
+  }
   UndoPersist::documentMoved(from.path, to.path);
   TagStore store = loadLibraryTags();
   store.removeDoc(from.c_str());
@@ -1791,7 +1852,7 @@ bool deleteLibraryDocument(const char* path)
   if(!app)
     return false;
   FSPath file(path);
-  app->closeDocs(file);
+  app->closeDocs(file, true);  // confirmed as permanent: an open copy's edits go with it
   bool removed = removeFile(file.c_str());
   if(removed)
     UndoPersist::documentDeleted(file.path);  // its erased content must not outlive it

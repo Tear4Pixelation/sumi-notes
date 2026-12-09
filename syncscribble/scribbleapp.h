@@ -72,6 +72,7 @@ public:
   void sendPDF();
   void sendDocument();
   void about();
+  static std::string versionText();
   void revert();
   void clipboardChange();
   void pasteClipboard();
@@ -145,8 +146,9 @@ public:
   void dismissNotify();
   void appSuspending();
   void insertDocument();
-  void closeDocs(const FSPath& path);
+  bool closeDocs(const FSPath& path, bool discardChanges = false);
   void maybeQuit();
+  bool saveForQuit();
   // android callbacks
   bool openDocument(std::string filename);
   static void storagePermission(bool granted);
@@ -287,6 +289,14 @@ public:
   bool hostStartupPromptsDue = false;
   // the Qt window gained or lost focus: what SDL_WINDOWEVENT_FOCUS_GAINED/LOST do for the external change check
   void hostWindowActivated(bool active);
+  // the window's close button or Exit (Ctrl+Q): maybeQuit() without finish(), true to go on and quit.  After
+  //  a yes, hostQuitConfirmed tells the shutdown that the documents were dealt with (saved, or discarded by
+  //  the user), so it does not save them again as it must on a signal (Application::hostShutdown)
+  bool hostRequestQuit();
+  bool hostQuitConfirmed = false;
+  // read by the host: the Settings warning (as openPreferences()) and the Home button's Recent Documents
+  bool hostConfigSaveDisabled() const { return disableConfigSave; }
+  const std::vector<std::string>& hostRecentDocs() const { return recentDocs; }
   // the whiteboard dialogs' core half (scribbleapp.cpp, after syncSignIn): the steps of the ugui
   //  shareDocument/openSharedDoc loops between their dialogs.  Results are SumiHost's WHITEBOARD_* values
   enum { HOST_SWB_DONE = 0, HOST_SWB_FORM = 1, HOST_SWB_LOGIN = 2 };

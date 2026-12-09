@@ -10,6 +10,8 @@ Rectangle {
 
     required property SumiCanvas canvas
     signal homeClicked()
+    // a right click or long press on Home: ugui's title button opened Recent Documents so
+    signal homeMenuRequested(Item button)
     // a tab was clicked: the editor shows again if the home screen was up
     signal tabClicked()
     // the home screen shows: home is the selected button and no tab is active
@@ -85,6 +87,8 @@ Rectangle {
         tooltip: bar.canvas.translate("Documents")
         selected: bar.homeSelected
         onClicked: bar.homeClicked()
+        hasSecondary: true
+        onSecondaryClicked: bar.homeMenuRequested(home)
     }
 
     Item {
