@@ -51,7 +51,7 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(QVariantMap pen READ pen NOTIFY penChanged)
   Q_PROPERTY(QStringList tabs READ tabs NOTIFY uiChanged)
   Q_PROPERTY(int activeTab READ activeTab NOTIFY uiChanged)
-  Q_PROPERTY(int currentPage READ currentPage NOTIFY uiChanged)
+  Q_PROPERTY(int currentPage READ currentPage NOTIFY pageChanged)
   Q_PROPERTY(int pageCount READ pageCount NOTIFY uiChanged)
   // the navigation bar's zoom readout and its field's range (1 = 100%)
   Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
@@ -59,7 +59,7 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(qreal maxZoom READ maxZoom NOTIFY readyChanged)
   // the navigation bar's time range (ugui's clock button and label): the first and last stroke times of the
   //  selection, else of the page, "" while it is off (displayTimeRange 0) or there are none
-  Q_PROPERTY(QString timeRange READ timeRange NOTIFY uiChanged)
+  Q_PROPERTY(QString timeRange READ timeRange NOTIFY pageChanged)
   Q_PROPERTY(int timeRangeMode READ timeRangeMode NOTIFY uiChanged)  // displayTimeRange: 0 off, 1 on, 2 + size and strokes
   Q_PROPERTY(bool selectionPopupOpen READ selectionPopupOpen NOTIFY uiChanged)
   Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY uiChanged)  // in this item's coordinates
@@ -499,6 +499,7 @@ signals:
   void windowInsetsChanged();
   void uiChanged();
   void zoomChanged();  // not uiChanged: a pinch changes it on every step
+  void pageChanged();  // the current page or its time range; not uiChanged: dragging the scroller changes it every frame
   void selectionChanged();
   void toolChanged();
   void penColorChanged();
@@ -620,7 +621,9 @@ private:
   bool m_panesMoved = false;  // a pane moved or resized: positions read from the core are read again
   int m_revision = 0;
   unsigned long long m_stateHash = 0;
-  int m_zoomPercent = -1;  // the zoom last announced (zoomChanged), in whole percent as the readout shows it
+  int m_zoomPercent = -1;
+  unsigned long long m_pageHash = 0;  // SumiHost::pageStateHash() last seen
+  QTimer m_pageSettleTimer;  // the whole UI re-read after the current page settles  // the zoom last announced (zoomChanged), in whole percent as the readout shows it
   int m_tool = Other;
   QColor m_penColor;
   QVariantList m_swatches;

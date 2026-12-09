@@ -134,10 +134,10 @@ Numbers and the method are in [performance.md](performance.md#qt-host-pan-zoom-a
   else `dirtyRectScreen` + overlay dirt - plus unmapped `dirtyRectDim`), and draws only that, scissored and
   padded exactly as SvgGui does, or nothing. The pane is then copied to Qt's framebuffer (Qt clears it every
   frame, so the copy stays). `prepareLayers()` runs only for a frame that draws. Full redraw when the FBO is
-  new or resized, the pane shows another area, the night-mode map (pointer or `imageKey()`) changed, or
-  `SumiHost::invalidateCanvas()` was called - which `syncFromCore()` does whenever `uiStateHash` changes, as a
-  safety net for a canvas change the core did not mark (a theme, a tab switch); that is rare and never on a
-  pan or pinch step. `SUMI_HOST_FULL_REDRAW=1` restores drawing everything every frame (A/B).
+  new or resized, the pane shows another area or another document (a tab switch), the night-mode map (pointer
+  or `imageKey()`) changed, or `SumiHost::invalidateCanvas()` was called (nothing calls it now). A first
+  version also redrew in full whenever `uiStateHash` changed, as a safety net - see the iPad run below for why
+  that went. `SUMI_HOST_FULL_REDRAW=1` restores drawing everything every frame (A/B).
 - **Zoom out of `uiStateHash`**: `SumiCanvas.zoom` has its own `zoomChanged` (whole percent, as the
   readout shows). Pinch event 1.2 -> 0.29 ms.
 - **No polling, no idle frames**: `SumiHost::setWakeHandler` installs an SDL event watch; every push to the
@@ -150,6 +150,21 @@ Numbers and the method are in [performance.md](performance.md#qt-host-pan-zoom-a
   redraw (`prepareLayer` defers on `mScale != paintedScale`). The host does the same, now once per frame with
   no UI re-read per step. A scaled-layer preview during the gesture would be faster than ugui but changes what
   is shown mid gesture - not done.
+
+**First iPad run (13b5d05/5281c85, iPad Pro 2018, A12X)**: pan frames with the layer took 1-4 ms, but the
+user scrolled by dragging the **scroller thumb**, which jumps the view by a page or more each step. The current
+page and its time range were in `uiStateHash`, so every step re-read the whole UI (`ui` 7-13/s in the readout)
+and - through the safety net above - redrew the page in full: canvas 40-140 ms, worst 375 ms, 7-18 fps. Fix:
+`SumiHost::pageStateHash()` (current page, time range) is apart from `uiStateHash`; it drives `pageChanged`
+(the navigation bar's `currentPage`/`timeRange`), and the whole UI is re-read once the page has stayed for
+250 ms (`m_pageSettleTimer`). Desktop scroller drags: 0-2 `uiChanged` per drag (was one per step). The safety
+net is gone (a tab switch is caught by the document pointer).
+**Still slow there**: the first frame that shows a page not seen before decodes its background image on the
+spot (`Image::bytesOnce`, a 2481x3508 JPEG; `prefetchDecode` only runs ahead for the next page) and uploads
+~35 MB of texture - 60-125 ms on the desktop, worse on the A12X. Dragging the scroller through unseen pages
+therefore still stalls per new page, in ugui too. Next step, not done: draw a page whose image is not decoded
+yet with its paper colour and decode it off the frame (the decode-ahead worker already exists), redrawing that
+page when it is ready.
 
 **Verifying**: `SUMI_HOST_VERIFY=1` (desktop) draws each partly redrawn pane again in full, directly
 (`testDirectPaint`), into a scratch FBO and logs `HOSTVERIFY` lines for pixels differing by more than 8 levels.

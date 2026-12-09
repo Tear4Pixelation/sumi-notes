@@ -32,7 +32,8 @@ int msUntilNextTimer();
 void render(const int* rects, int paneCount, int fbHeight);
 // Each pane's framebuffer is kept between frames and a frame redraws only what the core marked dirty (as the
 //  ugui app does), or nothing; this makes the next render() draw every pane in full - for a change the core
-//  may not have marked (the Qt side calls it whenever the UI state hash changes, as a safety net)
+//  cannot mark.  A full redraw happens anyway on a new pane size, a tab switch or a night-mode change; nothing
+//  calls this now (it used to follow every uiStateHash change, which redrew the page on every scroller step)
 void invalidateCanvas();
 // whether the next render() would draw anything (core dirt pending): the host asks for a frame after pumping
 //  only then, so a core timer that changes nothing (the 5 s external modification check) does not render
@@ -153,6 +154,9 @@ int actionShortcut(const char* name, char* out, int maxLen);
 // changes whenever anything the host shows from the core may have changed - action states, tabs, pen,
 //  page, selection popup, pending notices - so the host re-reads only then
 unsigned long long uiStateHash();
+// the current page and its time range (the navigation bar), left out of uiStateHash: it changes on every step
+//  while the scroller is dragged
+unsigned long long pageStateHash();
 
 // --- editor tabs (docs/agent/editor-tabs.md)
 int tabCount();

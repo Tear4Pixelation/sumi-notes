@@ -1071,6 +1071,7 @@ static NVGLUframebuffer* hostPaneFB[2] = {NULL, NULL};
 struct HostPaneState
 {
   const ScribbleArea* area = NULL;
+  const ScribbleDoc* doc = NULL;  // the document the area showed (a tab switch keeps the area)
   int width = 0, height = 0;
   const ColorMap* colorMap = NULL;
   int colorKey = 0;
@@ -1130,7 +1131,7 @@ void Application::hostVerifyPane(int pane, ScribbleArea* area, NVGLUframebuffer*
 }
 #endif
 
-// the Qt side's safety net: the next frame draws every pane in full (SumiHost::invalidateCanvas)
+// the next frame draws every pane in full (SumiHost::invalidateCanvas): for a host-side change the core cannot mark
 void Application::hostInvalidate()
 {
   hostRedrawAll = true;
@@ -1147,7 +1148,7 @@ bool Application::hostNeedsRender()
     ScribbleArea* area = hostPaneArea(pane);
     if(!area)
       continue;
-    if(!hostPaneState[pane].valid || hostPaneState[pane].area != area)
+    if(!hostPaneState[pane].valid || hostPaneState[pane].area != area || hostPaneState[pane].doc != area->scribbleDoc)
       return true;
     if(area->getCurrPageNum() < area->numPages())
       area->scribbleDoc->dirtyPage(area->getCurrPageNum());
@@ -1204,7 +1205,8 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
     HostPaneState& state = hostPaneState[pane];
     const ColorMap* colorMap = area->viewColorMap();
     const int colorKey = colorMap ? colorMap->imageKey() : 0;
-    const bool full = alwaysFull || hostRedrawAll || !state.valid || state.area != area || state.width != width
+    const bool full = alwaysFull || hostRedrawAll || !state.valid || state.area != area
+        || state.doc != area->scribbleDoc || state.width != width
         || state.height != height || state.colorMap != colorMap || state.colorKey != colorKey;
     Rect deviceRect = Rect::wh(width, height);
     if(full)
@@ -1218,6 +1220,7 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
         dirtyPx[pane] = Rect();
     }
     state.area = area;
+    state.doc = area->scribbleDoc;
     state.width = width;
     state.height = height;
     state.colorMap = colorMap;

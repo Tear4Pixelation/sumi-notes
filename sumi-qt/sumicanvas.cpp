@@ -192,6 +192,13 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   //  take yet (a message box waiting)
   m_pumpTimer.setSingleShot(true);
   m_pumpTimer.setInterval(50);
+  // the whole UI is re-read once the current page has stayed this long (syncFromCore, pageChanged)
+  m_pageSettleTimer.setSingleShot(true);
+  m_pageSettleTimer.setInterval(250);
+  connect(&m_pageSettleTimer, &QTimer::timeout, this, [this](){
+    m_stateHash = 0;
+    syncFromCore();
+  });
   connect(&m_pumpTimer, &QTimer::timeout, this, &SumiCanvas::pumpCore);
   // direct: on iOS the state change arrives inside UIKit's callback, and the save must be done before it
   //  returns (the app may be killed once in the background)
@@ -454,12 +461,19 @@ void SumiCanvas::syncFromCore()
     emit zoomChanged();
   }
   const unsigned long long hash = SumiHost::uiStateHash();
+  // The current page alone (dragging the scroller, a fast pan: a new page every frame) updates the navigation
+  //  bar through pageChanged; the whole UI is re-read once the page has stayed for a moment, for anything else
+  //  showing the page (pageSettled).  Re-reading it every frame cost more than the frame on the iPad
+  const unsigned long long pageHash = SumiHost::pageStateHash();
+  if(pageHash != m_pageHash) {
+    m_pageHash = pageHash;
+    emit pageChanged();
+    if(hash == m_stateHash)
+      m_pageSettleTimer.start();
+  }
   if(hash != m_stateHash) {
     m_stateHash = hash;
-    // the panes' framebuffers are kept and only what the core marked dirty is redrawn; a change big enough
-    //  to show in the UI state may also show on the canvas without having marked it (a theme, a tab), so the
-    //  next frame draws everything - rare, and never on a pan or pinch step
-    SumiHost::invalidateCanvas();
+    m_pageSettleTimer.stop();
     QStringList tabs;
     char title[512];
     for(int i = 0; i < SumiHost::tabCount(); ++i) {

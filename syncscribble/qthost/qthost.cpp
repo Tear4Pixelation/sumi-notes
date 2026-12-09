@@ -708,14 +708,13 @@ unsigned long long uiStateHash()
   PenState pen;
   penState(&pen);
   mix(hash, std::hash<std::string>()(std::string(reinterpret_cast<const char*>(&pen), sizeof(pen))));
-  mix(hash, currentPage());
+  // not the current page: pageStateHash() (scrolling through pages changed it on every step)
   mix(hash, pageCount());
   // not the zoom: it changes on every step of a pinch, and re-reading the whole UI for each cost more than the
   //  pinch itself (SumiCanvas emits zoomChanged for the navigation bar instead; docs/agent/qt-spike.md,
   //  "Pan and zoom performance")
-  // the navigation bar's time range: its setting and its text (minute precision, so it changes rarely)
+  // the navigation bar's time range setting; its text is the current page's (pageStateHash)
   mix(hash, ScribbleApp::cfg->Int("displayTimeRange"));
-  mix(hash, std::hash<std::string>()(activeTimeRange()));
   mix(hash, app->hostSelPopupOpen);
   mix(hash, app->hostSelPopupPasteOnly);
   mix(hash, std::hash<double>()(app->hostSelPopupPos.x) ^ std::hash<double>()(app->hostSelPopupPos.y));
@@ -762,6 +761,17 @@ unsigned long long uiStateHash()
   // the split: layout, which half is active, what each shows, the second pane's placeholder
   mix(hash, splitLayout() | (activePane() << 4) | (splitPlaceholderShown() << 5));
   mix(hash, (unsigned long long)(paneTab(0) + 1) | ((unsigned long long)(paneTab(1) + 1) << 32));
+  return hash;
+}
+
+// The current page and what the navigation bar shows for it (the page's time range): apart from
+//  uiStateHash, since dragging the scroller or a fast pan crosses a page every frame, and re-reading the whole
+//  UI for each cost more than the frame (docs/agent/qt-spike.md, "Pan and zoom performance")
+unsigned long long pageStateHash()
+{
+  unsigned long long hash = 14695981039346656037ULL;
+  mix(hash, currentPage());
+  mix(hash, std::hash<std::string>()(activeTimeRange()));
   return hash;
 }
 
