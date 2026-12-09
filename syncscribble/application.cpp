@@ -904,7 +904,11 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   // the host handles SIGTERM/SIGINT (sumi-qt main.cpp); SDL's handlers would turn them into an SDL_QUIT
   //  event the host never reads, so the app ignored them
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-  SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER);
+  // where SDL wants its own main (iOS: SDL_MAIN_NEEDED), SDL_Init refuses to start until SDL_SetMainReady() -
+  //  the host's main is Qt's, so say so here; without it no event queue, so no timers.  A no-op elsewhere
+  SDL_SetMainReady();
+  if(SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0)
+    PLATFORM_LOG("SDL_Init failed: %s\n", SDL_GetError());
   const char* sdlBasePath = SDL_GetBasePath();
   appDir = sdlBasePath ? sdlBasePath : "";
   SDL_free((void*)sdlBasePath);
