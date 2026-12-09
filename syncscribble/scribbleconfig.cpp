@@ -140,8 +140,9 @@ void ScribbleConfig::init()
   cfg["useTagDocList"] = 1;
   // doc list icon (thumbnail) size
   cfg["thumbnailSize"] = 140;
-  // doc list sort order; 0 = name; 1 = last modified time
-  cfg["docListSort"] = 0;
+  // doc list sort order; 0 = name; 1 = last modified time.  Newest first by default: what the Qt home screen
+  //  always showed before it had a Sort menu (docs/agent/qt-spike.md "Home screen")
+  cfg["docListSort"] = 1;
   // disallow browsing out of base directory
   cfg["docListSiloed"] = PLATFORM_IOS;
   // show thumbnail in document list

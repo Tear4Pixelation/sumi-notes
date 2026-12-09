@@ -229,6 +229,9 @@ public:
   Q_INVOKABLE void closeSelectionPopup();
   Q_INVOKABLE void setSelectionColor(const QColor& color);
   Q_INVOKABLE void setSelectionDashStyle(int style);
+  // the selection's width typed or stepped in its width menu (only while the pen toolbar is on the selection)
+  Q_INVOKABLE void setSelectionWidthText(const QString& text);
+  Q_INVOKABLE void stepSelectionWidth(int steps);
   Q_INVOKABLE bool moveSelectionToLayer(int layerId);
   // the document's layers now, top first ({id, name, locked, hidden, zIndex}), for a menu opened outside
   //  the sidebar (the `layers` property is kept only while listsWanted)
@@ -336,6 +339,8 @@ public:
   Q_INVOKABLE QVariantList pageLayouts(int view) const;
   Q_INVOKABLE QString paperRevision() const;
   Q_INVOKABLE bool addPageWithLayout(const QString& layout);  // a tap on a chooser tile: one undo step
+  // Convert to Subpage's chooser picked a layout: the current page becomes a subpage of a new one (one undo step)
+  Q_INVOKABLE bool convertToSubpage(const QString& layout);
   Q_INVOKABLE bool layoutMarginLine() const;
   Q_INVOKABLE void setLayoutMarginLine(bool on);
   // Create Notebook (CreateNotebookDialog.qml): what the dialog starts from, {name, coverOn, coverSeed,

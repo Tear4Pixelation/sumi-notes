@@ -86,6 +86,9 @@ void showAddPagePopup();
 //  a page's layout for something other than adding a page (Convert to Subpage).  onChosen runs after the
 //  dialog closes on a tap; Cancel calls nothing.
 void chooseLayout(const char* title, const std::function<void(const PageLayout&)>& onChosen);
+// a layout just picked goes to the front of the recent row (what a pick in chooseLayout does; the Qt host's
+//  Convert to Subpage chooser calls it itself)
+void rememberLayout(const PageLayout& layout);
 
 // The "+" beside Add Page: a menu of things to add to this page, one entry per action given (Paper, Patch,
 //  Insert Document, Insert Photo - docs/agent/paper.md)

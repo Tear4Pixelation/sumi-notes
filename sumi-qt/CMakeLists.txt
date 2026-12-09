@@ -118,6 +118,8 @@ qt_add_qml_module(SumiQt
     qml/SwitchRow.qml
     qml/NumberField.qml
     qml/HostDialogs.qml
+    qml/ConvertSubpageDialog.qml
+    qml/ImportOptionsMenu.qml
     qml/PageSetupDialog.qml
     qml/MarginDialog.qml
     qml/ThemeDialog.qml

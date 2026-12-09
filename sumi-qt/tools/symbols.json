@@ -116,6 +116,7 @@
     "border_outer",
     "straighten",
     "rotate_right",
-    "photo_camera"
+    "photo_camera",
+    "sort"
   ]
 }

@@ -6,7 +6,8 @@ import Sumi
 //  connected toolbars as in the ugui popup's two groups: the clipboard (Cut, Copy, Duplicate, Delete) and
 //  the tools (Resize Handwriting and its Skip Lines, Create Link, Screenshot, Edit Image), then the
 //  selection's style: its colour and width, each opening a row stacked under the bar (the swatches; the
-//  thickness presets and solid/dashed/dotted), and Move to Layer, a menu of the layers.  A tap on empty
+//  thickness presets and solid/dashed/dotted; each row ends in ugui's palette / typed width as a menu), Move
+//  to Layer, a menu of the layers, and More (Select All, Select Similar, Invert, Ungroup).  A tap on empty
 //  space asks for Paste alone.  As ugui's refreshSelPopup: an empty selection gesture offers only
 //  Screenshot, and colour/width only show while the pen toolbar is on the selection (canvas.selection).
 Item {
@@ -150,6 +151,14 @@ Item {
                 selected: layerMenu.visible
                 onClicked: layerMenu.openFor(layerButton)
             }
+            // the rest of ugui's Selection menu (selMenu2: Ungroup, Invert, Select All) and Select Similar
+            BarButton {
+                id: moreButton
+                icon: "ic_menu_overflow"
+                tooltip: selectionBar.canvas.translate("Selection")
+                selected: moreMenu.visible
+                onClicked: moreMenu.openBelow(moreButton, true)   // the bar ends at its right edge, often near the window's
+            }
         }
     }
 
@@ -169,6 +178,15 @@ Item {
                 selected: Qt.colorEqual(modelData, selectionBar.selection.color)
                 onClicked: selectionBar.canvas.setSelectionColor(modelData)
             }
+        }
+        // the rest of ugui's selection colour popup (createSingleSwatch): the theme's palette and a custom colour
+        BarButton {
+            id: moreColorsButton
+            visible: selectionBar.expanded === "color"
+            icon: "ic_menu_add_color"
+            tooltip: qsTr("Palette and custom colour")
+            selected: colorMenu.visible
+            onClicked: colorMenu.openFor(optionsRow, moreColorsButton, "selection")
         }
 
         Repeater {
@@ -205,8 +223,32 @@ Item {
                 onClicked: selectionBar.canvas.setSelectionDashStyle(index)
             }
         }
+        // ugui's selection width popup (createSingleWidth): the width typed or stepped
+        BarButton {
+            id: typedWidthButton
+            visible: selectionBar.expanded === "width"
+            icon: "ic_menu_editbox"
+            tooltip: qsTr("Type a width")
+            selected: widthMenu.visible
+            onClicked: widthMenu.openFor(optionsRow, typedWidthButton, "selection", -1)
+        }
     }
     }
+
+    // a menu entry runs its core action; the popup is the core's to move or close (a new selection moves it)
+    MenuPopup {
+        id: moreMenu
+        canvas: selectionBar.canvas
+        groups: [
+            [ { action: "actionSelect_All", icon: "ic_menu_select_all" },
+              { action: "actionSelect_Similar" },
+              { action: "actionInvert_Selection" },
+              { action: "actionUngroup" } ]
+        ]
+    }
+
+    ColorMenu { id: colorMenu; canvas: selectionBar.canvas }
+    PenWidthMenu { id: widthMenu; canvas: selectionBar.canvas }
 
     // Move to Layer: top layer first, as the sidebar; the layer already holding the whole selection is ticked
     //  and disabled, a locked one shows its lock (moving there is allowed: it is how a locked layer is filled)

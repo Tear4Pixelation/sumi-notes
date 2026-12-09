@@ -11,6 +11,8 @@ import Sumi
 //  - "edit": the selected swatch tapped again, or any swatch right clicked / long pressed (setSwatchColor in
 //    place; Delete Swatch keeps one, Insert Current is the ugui context menu's)
 //  - "pen": the shapes row's lone swatch (createSingleSwatch: the pen's colour, no swatch added)
+//  - "selection": the selection popup's colour (its createSingleSwatch: recolours the selection, through
+//    setSelectionColor, which does nothing once the toolbar is back on the pen)
 // Without a theme there is no grid, and the custom part opens at once (openPaletteGrid's fallback).
 MenuPanel {
     id: menu
@@ -28,7 +30,8 @@ MenuPanel {
         mode = newMode
         swatchIndex = index === undefined ? -1 : index
         current = mode === "edit" && swatchIndex >= 0 && swatchIndex < canvas.swatches.length
-            ? canvas.swatches[swatchIndex] : canvas.penColor
+            ? canvas.swatches[swatchIndex]
+            : mode === "selection" && canvas.selection.color ? canvas.selection.color : canvas.penColor
         themeColors = canvas.themeColors()
         customOpen = themeColors.length === 0
         startCustom(current)
@@ -75,6 +78,8 @@ MenuPanel {
             canvas.addSwatch(rawColor)
         else if (mode === "edit")
             canvas.setSwatch(swatchIndex, rawColor)
+        else if (mode === "selection")
+            canvas.setSelectionColor(shownColor)
         else
             canvas.pickPenColor(shownColor)
     }
@@ -84,7 +89,7 @@ MenuPanel {
     }
 
     readonly property string title: mode === "add" ? qsTr("Add a colour")
-        : mode === "edit" ? qsTr("Edit swatch") : qsTr("Pen colour")
+        : mode === "edit" ? qsTr("Edit swatch") : mode === "selection" ? qsTr("Selection colour") : qsTr("Pen colour")
 
     // the theme's colours
     MenuSegment {

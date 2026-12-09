@@ -116,5 +116,6 @@ var codepoints = {
     "music_note": 0xE3A1,
     "photo_camera": 0xE3B0,
     "rotate_right": 0xE41A,
+    "sort": 0xE164,
     "straighten": 0xE41C
 }

@@ -34,6 +34,10 @@ Item {
             if (canvas.isChecked(tool.action))
                 return tool.mode
         }
+        // Select Pages (MODE_PAGESEL) is on the select tool's row: the row stays, showing it on, so a tap there
+        //  turns it off again
+        if (canvas.isChecked("actionSelect_Pages"))
+            return "select"
         return ""
     }
     Connections {
@@ -158,9 +162,9 @@ Item {
     //  the moment there is something to undo - on a blank document it would point at a disabled button -
     //  once per session, only while historyHintDone is 0 (shared with ugui; the panel's first landed step
     //  sets it, HistoryPanel), and taken down as soon as the panel opens (the panel's own hint takes over).
-    //  Here an M3 rich tooltip under Undo, below the quick settings when they show; a tap on it also
-    //  dismisses it.  ugui's text, translated by the core: tap undoes, a press held then dragged sideways
-    //  scrubs, up and down switches lanes - all true of the Qt Undo / Redo buttons too.
+    //  Here an M3 rich tooltip under Undo, below the quick settings when they show; a tap on it, or the next
+    //  press on the page, dismisses it.  ugui's text, translated by the core: tap undoes, a press held then
+    //  dragged sideways scrubs, up and down switches lanes - all true of the Qt Undo / Redo buttons too.
     property bool historyTipUsed: false   // shown this session (ugui: historyTipShown)
     Connections {
         target: undoAction
@@ -170,7 +174,20 @@ Item {
                 return
             toolbar.historyTipUsed = true
             historyTip.shown = true
+            // the press that started the first stroke enables Undo already and reports itself right after: it
+            //  must not take the tip down again, so presses count from the next event on
+            toolbar.historyTipArmed = false
+            Qt.callLater(() => toolbar.historyTipArmed = true)
         }
+    }
+    // the next press on the page puts it away: an M3 persistent tooltip goes on a tap outside it.  ugui's arrow
+    //  popup stayed until the panel was used, which here left the card over the page for the whole session
+    //  (seen live: it covered the writing under the toolbar)
+    property bool historyTipArmed: false
+    Connections {
+        target: toolbar.canvas
+        enabled: historyTip.shown && toolbar.historyTipArmed
+        function onCanvasPressed() { historyTip.shown = false }
     }
     RichTooltip {
         id: historyTip
