@@ -388,7 +388,7 @@ T.Popup {
                     onClicked: dialog.setShapeKind(0)
                 }
                 BarButton {
-                    icon: "ic_menu_shape_polyline"
+                    icon: "ic_crop_polygon"   // a closed polygon crop, not the Polyline tool
                     selected: dialog.shapeKind === 1
                     onClicked: dialog.setShapeKind(1)
                 }
