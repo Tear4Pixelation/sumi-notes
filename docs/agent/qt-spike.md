@@ -1499,6 +1499,56 @@ the core's (`syncAPICall`, `ScribbleSync`); QML only shows the forms.
   the only home for the library button, View and the overflow menu, which ugui's Off moves onto the toolbar,
   and Qt has no such toolbar section. Library only already did what it does in ugui (tabs in the Tabs view).
 
+## iOS build (`.github/workflows/ios-qt.yml`, `sumi-qt/ios/`)
+
+An ad hoc signed iPad IPA of the Qt frontend, built on GitHub's macOS runner, **dispatch only**:
+`gh api -X POST repos/Tear4Pixelation/sumi-notes/actions/workflows/ios-qt.yml/dispatches -f ref=qt`. The file
+also sits on master (one commit, the file alone) because a `workflow_dispatch` workflow can only be started once
+a file of that name is on the default branch; a run uses the dispatched branch's copy. Artifact
+`sumi-qt-ios-adhoc-ipa` (`Sumi-qt.ipa`) plus `sumi-qt-ios-dsym-<build>`; signing secrets and installing as in
+[ios-build.md](ios-build.md).
+
+- **Same app as the ugui iOS build**: bundle id `de.gipflig.sumi` (taken from the profile, as `ios.yml` does), so
+  installing it replaces that app and keeps its container: config `Library/write.xml`, library `Documents/Sumi/`,
+  undo history. The core is built with `PLATFORM_IOS`, so every path is the ugui app's code
+  (`ScribbleApp` constructor, `initLibrary()`, the container-move fix) - nothing host-specific there.
+- **Pipeline**: SDL `write-mac` (`SDL-Makefile.ios`) → `make IOS=1 QT_HOST=1 DEBUG=0 corelib`
+  (`QtHostRelease/libsumicore.a`: the core, ugui, MuPDF and `ios/ioshelper.m`) → Qt 6.12.0 for iOS via aqt
+  (6.12.1's iOS repository fails aqt's checksum; desktop Linux is 6.12.1) → `qt-cmake -G Xcode` (`ios/ios.cmake`)
+  → `xcodebuild` with `CODE_SIGNING_ALLOWED=NO` → `codesign` with `syncscribble/ios/Sumi.app.xcent` filled in, as
+  `Makefile.ios` does. Qt is static on iOS, so nothing nested needs signing.
+- **No `main` to rename**: on iOS `SDL_main.h` already turns the core's `main` into `SDL_main`, and SDL's own
+  `main` (`SDL_uikit_main.o`) is never pulled since the host defines one. But SDL then refuses `SDL_Init` until
+  `SDL_SetMainReady()` - `hostInit` calls it (without it: no event queue, so no core timers).
+- **GLES 3**: `main.cpp` asks for an OpenGL ES 3.0 context on iOS (Qt Quick's default there is Metal); the core
+  uses nanovg's GLES 3 backend and no GL loader. Framebuffer fetch stays on, as in the ugui iOS app.
+  **No sRGB pane framebuffer on iOS**: a GLES 3 blit always decodes an sRGB source (no `GL_FRAMEBUFFER_SRGB`
+  switch), so the copy into Qt's linear framebuffer would come out dark. The iOS host blends in gamma space,
+  without touching the shared `sRGB` config value - translucent colours (rule lines, highlighter) can look a little
+  different from the ugui app.
+- **Pickers, camera, share sheet**: the core's iOS code (`FilePicker` → `iosPickFile`/`iosShareFile`, Insert Image →
+  `showImagePicker`, scan → `showScanImagePicker`) presents over `presenterViewController()`, which in the host is
+  whatever Qt's root view controller (found through the window scenes, not `UIApplication.delegate.window`: the
+  delegate is Qt's) is showing on top. Start-up in the host calls `initLibraryMode()` only, never
+  `initDocumentBrowser()` (it would replace Qt's root view controller), then goes on as on desktop (open tabs, last
+  document). `ScribbleApp::dropFile` does not exist on iOS; `SumiHost::dropFile` is a no-op there.
+- **Suspend save**: `QGuiApplication::applicationStateChanged` (direct connection: it arrives inside UIKit's
+  callback) calls `SumiHost::appSuspending()` on Inactive and Suspended - the ugui app's save on
+  `SDL_APP_WILLENTERBACKGROUND`, which SDL sends on every resign active. Suspended also sets
+  `Application::isSuspended` and `SumiCanvas` draws nothing until Active.
+- **Resources from the bundle**: `sumiResourcePath()` (`iconprovider.cpp`) - on iOS `icons/` and `qtfonts/` beside
+  the executable and the scribbleres fonts plus `Intro.svg` at the bundle's top, where the core's `appDir`
+  (`SDL_GetBasePath()`) finds them; copied by a POST_BUILD step in `ios.cmake`. Desktop still reads the source tree.
+- `Window.Maximized` on iOS/Android (Main.qml), so the window is the screen less the status bar, not 1100 x 820.
+- No Qt image format plugins (`qt_import_plugins(... EXCLUDE_BY_TYPE imageformats)`): the UI decodes no image
+  itself, and Qt's libjpeg would meet MuPDF's (libjpeg 9) in one static link.
+- Untested on a device (nothing here has run on an iPad): Apple Pencil pressure (Qt delivers the Pencil as
+  `QTabletEvent` or as a stylus touch point - both reach `penInput`), palm rejection (`palmThreshold` needs the
+  touch diameter, passed when Qt reports `Capability::Area`), the pickers and camera over Qt's view controller,
+  the share sheet's popover anchor, "Open in Sumi" from Files (Qt's app delegate gets the URL, not ioshelper's
+  `SDLUIKitDelegate(Drop)`: very likely not handled), the home screen's and Pages view's own Qt `FileDialog`s
+  (Qt's iOS document picker; security-scoped URLs), safe areas with the status bar shown, rotation, and resume.
+
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
@@ -1511,7 +1561,7 @@ the core's (`syncAPICall`, `ScribbleSync`); QML only shows the forms.
   window is gone by then, so there is no "Save changes?" prompt on quit yet.
 - The whole canvas is redrawn on every Qt frame (both panes while split); the ugui app only redraws dirty areas.
 - Every pane's `screenOrigin` is 0 (positions are pane-local); modifiers from `SDL_GetModState()` are 0.
-- Icons read from the source tree, no mobile build.
+- Icons read from the source tree on desktop (from the bundle on iOS - see "iOS build"); no Android build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
   dialog, the message boxes, Page Setup (and layout editing), Change Margin, the theme picker, Create Link,
   the file pickers, the import busy box, the insert-page prompt, Scan Document and the camera, and the

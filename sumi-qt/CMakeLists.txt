@@ -10,13 +10,23 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 6.7 REQUIRED COMPONENTS Gui Quick Svg)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED sdl2)
+if(NOT IOS)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL2 REQUIRED sdl2)
+endif()
 qt_standard_project_setup(REQUIRES 6.7)
 
 set(SUMI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
-set(SUMI_CORE_LIB "${SUMI_ROOT}/syncscribble/QtHostDebug/libsumicore.a" CACHE FILEPATH
-    "The core library (make QT_HOST=1 corelib)")
+if(IOS)
+  # iOS (docs/agent/qt-spike.md, "iOS build"): the core from `make IOS=1 QT_HOST=1 DEBUG=0 corelib`, SDL from
+  #  `make -f ../scribbleres/SDL-Makefile.ios` on SDL's write-mac branch
+  set(SUMI_CORE_LIB "${SUMI_ROOT}/syncscribble/QtHostRelease/libsumicore.a" CACHE FILEPATH
+      "The core library (make IOS=1 QT_HOST=1 corelib)")
+  set(SUMI_SDL_LIB "${SUMI_ROOT}/SDL/Release/libSDL2.a" CACHE FILEPATH "SDL for iOS (SDL-Makefile.ios)")
+else()
+  set(SUMI_CORE_LIB "${SUMI_ROOT}/syncscribble/QtHostDebug/libsumicore.a" CACHE FILEPATH
+      "The core library (make QT_HOST=1 corelib)")
+endif()
 
 # Material color roles: Google's material-color-utilities (submodule), C++ port - the scheme code and what
 #  it needs (temperature, and the quantizer's lab.cc for LabFromInt).  Its includes are "cpp/...", so the
@@ -52,7 +62,7 @@ qt_add_executable(SumiQt
 )
 # synthetic touch input for the agent display (touchtest.h), left out of a Release build
 #  (GuiPrivate: QWindowSystemInterface::registerInputDevice for its stylus device; skipped without it)
-if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT IOS)
   find_package(Qt6 QUIET COMPONENTS GuiPrivate)
   if(TARGET Qt6::GuiPrivate)
     target_compile_definitions(SumiQt PRIVATE SUMI_TOUCHTEST=1)
@@ -157,11 +167,16 @@ qt_add_qml_module(SumiQt
 )
 
 target_include_directories(SumiQt PRIVATE "${SUMI_ROOT}/syncscribble/qthost")
-# icons are read from the source tree for now (a real build embeds them)
+
+if(IOS)
+  # bundle, Info.plist, resources, frameworks: docs/agent/qt-spike.md, "iOS build"
+  include("${CMAKE_CURRENT_SOURCE_DIR}/ios/ios.cmake")
+else()
+
+# icons are read from the source tree for now (a real build embeds them); sumiResourcePath() in iconprovider.cpp
 target_compile_definitions(SumiQt PRIVATE SUMI_ICON_DIR="${SUMI_ROOT}/scribbleres/icons"
     SUMI_FONT_DIR="${SUMI_ROOT}/scribbleres/fonts"
-    SUMI_SYMBOL_FONT="${CMAKE_CURRENT_SOURCE_DIR}/fonts/MaterialSymbolsSumi.ttf"
-    SUMI_TITLE_FONT="${CMAKE_CURRENT_SOURCE_DIR}/fonts/Satoshi-Variable.ttf")
+    SUMI_QT_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fonts")
 # the help document beside the executable, where ScribbleApp::openHelp looks for it (appDir, SDL's base
 #  path); the ugui build's Makefile copies it the same way
 configure_file("${SUMI_ROOT}/scribbleres/Intro.svg" "${CMAKE_CURRENT_BINARY_DIR}/Intro.svg" COPYONLY)
@@ -180,3 +195,5 @@ target_link_libraries(SumiQt PRIVATE
 #  core archive out of the dynamic table.  --gc-sections drops the parts of MuPDF nothing reaches (the core
 #  is compiled with -ffunction-sections -fdata-sections; docs/agent/pdf-import.md).
 target_link_options(SumiQt PRIVATE "LINKER:--exclude-libs,libsumicore.a" "LINKER:--gc-sections")
+
+endif()

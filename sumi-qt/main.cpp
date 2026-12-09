@@ -59,9 +59,16 @@ int main(int argc, char* argv[])
   // nanovg's GL backend draws the canvas into Qt's framebuffer, so Qt Quick must render with OpenGL
   QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
   QSurfaceFormat format = QSurfaceFormat::defaultFormat();
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
+  // Qt Quick's default there is Metal (iOS) / Vulkan-or-GLES; the core's nanovg GLES 3 backend needs a GLES 3
+  //  context (the core is built with NANOVG_GLES3_IMPLEMENTATION on mobile, application.cpp)
+  format.setRenderableType(QSurfaceFormat::OpenGLES);
+  format.setVersion(3, 0);
+#else
   format.setRenderableType(QSurfaceFormat::OpenGL);
   format.setVersion(3, 3);  // nanovg's gl3 backend
   format.setProfile(QSurfaceFormat::CoreProfile);
+#endif
   QSurfaceFormat::setDefaultFormat(format);
 
   QGuiApplication app(argc, argv);
@@ -72,12 +79,12 @@ int main(int argc, char* argv[])
   quitOnSignals(app);
 #endif
   SumiCanvas::setCommandLine(argc, argv);
-  // the UI font, from the source tree like the icons (Tokens.fontFamily)
-  QFontDatabase::addApplicationFont(QStringLiteral(SUMI_FONT_DIR "/Satoshi-Medium.otf"));
+  // the UI font, from the source tree like the icons (Tokens.fontFamily; the app bundle on iOS)
+  QFontDatabase::addApplicationFont(sumiResourcePath(QStringLiteral("fonts/Satoshi-Medium.otf")));
   // the icons: Material Symbols Rounded, cut down to the glyphs the UI uses (tools/make-symbols.py)
-  QFontDatabase::addApplicationFont(QStringLiteral(SUMI_SYMBOL_FONT));
+  QFontDatabase::addApplicationFont(sumiResourcePath(QStringLiteral("qtfonts/MaterialSymbolsSumi.ttf")));
   // variable Satoshi (wght 300-900) for titles, which want a weight between the static Medium and Bold
-  QFontDatabase::addApplicationFont(QStringLiteral(SUMI_TITLE_FONT));
+  QFontDatabase::addApplicationFont(sumiResourcePath(QStringLiteral("qtfonts/Satoshi-Variable.ttf")));
 
   QQmlApplicationEngine engine;
   engine.addImageProvider("icon", new IconProvider());

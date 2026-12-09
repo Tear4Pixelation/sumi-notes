@@ -13,6 +13,8 @@ Window {
     id: window
     width: 1100
     height: 820
+    // iOS/Android: the screen less the status bar and the other safe area edges, not the desktop's 1100 x 820
+    visibility: Qt.platform.os === "ios" || Qt.platform.os === "android" ? Window.Maximized : Window.AutomaticVisibility
     visible: true
     title: qsTr("Sumi")
     // the sidebar's state, kept where the ugui sidebar keeps it (sidebarVisible/Pinned/Left/View)

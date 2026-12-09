@@ -120,6 +120,14 @@ Why the layer can be empty on resume (hypotheses, not verified on a device):
 Untested: none of this has run on an iPad. To verify, lock/unlock and use the app switcher (including
 rotating the iPad while Sumi is in the switcher) with a document open and with the document list open.
 
+## The Qt Quick build (`ios-qt.yml`)
+
+`.github/workflows/ios-qt.yml` builds the Qt frontend (`sumi-qt/`) as an IPA with the same secrets and the same
+bundle id, so it installs over this app and keeps its data. Dispatch only, on the `qt` branch:
+`gh api -X POST repos/Tear4Pixelation/sumi-notes/actions/workflows/ios-qt.yml/dispatches -f ref=qt`; artifact
+`sumi-qt-ios-adhoc-ipa` (`Sumi-qt.ipa`). Installing either IPA replaces the other. Details and what is untested:
+[qt-spike.md](qt-spike.md), "iOS build".
+
 ## Gaps
 
 - No TestFlight / App Store upload: that needs an App Store profile and an upload step with an App Store

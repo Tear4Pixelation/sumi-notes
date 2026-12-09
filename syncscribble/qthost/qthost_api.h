@@ -296,6 +296,11 @@ void runStartupPrompts();
 // the window gained or lost focus: as the ugui app on SDL_WINDOWEVENT_FOCUS_GAINED/LOST, an active window
 //  checks for documents changed on disk (ScribbleApp::checkExtModified) at once and every 5 seconds
 void windowActivated(bool active);
+// the app is leaving the foreground (iOS/Android: inactive or suspended): saves every modified document, as the
+//  ugui app on SDL_APP_WILLENTERBACKGROUND.  Must run before the platform callback returns (iOS may kill the app)
+void appSuspending();
+// in the background no GL may be touched (iOS kills an app that draws there): Application::isSuspended
+void setSuspended(bool suspended);
 
 // the app's UI theme (Preferences): true for light
 bool lightTheme();

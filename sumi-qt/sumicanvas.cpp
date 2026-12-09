@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QEventLoop>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QDir>
@@ -59,6 +60,42 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   //  its background threads; nothing here can wait on it, so it is polled
   m_pumpTimer.setInterval(8);
   connect(&m_pumpTimer, &QTimer::timeout, this, &SumiCanvas::pumpCore);
+  // direct: on iOS the state change arrives inside UIKit's callback, and the save must be done before it
+  //  returns (the app may be killed once in the background)
+  connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &SumiCanvas::onApplicationStateChanged,
+      Qt::DirectConnection);
+}
+
+// The ugui app saves on SDL_APP_WILLENTERBACKGROUND, which SDL sends on every resign active (Control Center, the
+//  app switcher, a call, the home gesture) and stops drawing on DIDENTERBACKGROUND; Qt's Inactive and Suspended
+//  are those two.  Desktop only gets Inactive when another window is focused: nothing to do there (window close
+//  and SIGTERM save through shutdownCore)
+void SumiCanvas::onApplicationStateChanged(Qt::ApplicationState state)
+{
+#if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
+  if(!m_ready)
+    return;
+  if(state == Qt::ApplicationActive) {
+    if(m_appSuspended) {
+      m_appSuspended = false;
+      SumiHost::setSuspended(false);
+      requestFrame();
+    }
+    return;
+  }
+  // inside a frame the core is mid-call; never seen in practice since Qt does not render in this callback.  A
+  //  waiting message box or picker does not stop it: the ugui app saved from its event filter in any state too
+  if(!m_rendering)
+    SumiHost::appSuspending();
+  else
+    qWarning("Sumi: app suspending during a frame, not saved");
+  if(state == Qt::ApplicationSuspended || state == Qt::ApplicationHidden) {
+    m_appSuspended = true;
+    SumiHost::setSuspended(true);
+  }
+#else
+  Q_UNUSED(state);
+#endif
 }
 
 void SumiCanvas::setCommandLine(int argc, char** argv)
@@ -102,7 +139,7 @@ void SumiCanvas::itemChange(ItemChange change, const ItemChangeData& value)
 
 void SumiCanvas::renderCanvas()
 {
-  if(!m_window || m_initFailed)
+  if(!m_window || m_initFailed || m_appSuspended)
     return;
   m_window->beginExternalCommands();
   m_rendering = true;

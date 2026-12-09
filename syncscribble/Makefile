@@ -290,7 +290,27 @@ ifneq ($(IAP), 0)
   DEFS += SCRIBBLE_IAP
 endif
 
+# QT_HOST=1: the core as a static library for the Qt Quick host on iOS (sumi-qt/, docs/agent/qt-spike.md,
+#  "iOS build") - `make IOS=1 QT_HOST=1 DEBUG=0 corelib` writes QtHostRelease/libsumicore.a.  ioshelper.m
+#  stays in: the library path, the system pickers and the camera sheet are the ugui app's
+QT_HOST ?= 0
+ifneq ($(QT_HOST),0)
+  DEFS += SUMI_QT_HOST=1
+  SOURCES += qthost/qthost.cpp
+endif
+
 include Makefile.ios
+
+ifneq ($(QT_HOST),0)
+.PHONY: corelib
+corelib: $(BUILDDIR)/libsumicore.a
+
+# no main to rename (unlike Linux): on iOS SDL_main.h turns the core's main() into SDL_main, and the host's
+#  link never pulls SDL's own main (SDL_uikit_main.o) since the host defines main
+$(BUILDDIR)/libsumicore.a: $(OBJ)
+	rm -f $@
+	$(AR) -o $@ $^ $(ARFLAGS)
+endif
 
 else ifneq ($(BUILD_SHARED_LIBRARY),)
 # Android

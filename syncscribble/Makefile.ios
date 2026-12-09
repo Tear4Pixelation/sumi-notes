@@ -65,6 +65,11 @@ ifneq ($(SIM), 0)
   BUILDDIR := Sim$(BUILDDIR)
 endif
 
+# the core for the Qt Quick host (Makefile, QT_HOST=1): its objects differ (SUMI_QT_HOST), so its own dir
+ifneq ($(filter-out 0,$(QT_HOST)),)
+  BUILDDIR := QtHost$(BUILDDIR)
+endif
+
 SANITIZE ?= 0
 ifneq ($(SANITIZE), 0)
   CFLAGS += -fsanitize=address -fsanitize=undefined -fsanitize=float-divide-by-zero
