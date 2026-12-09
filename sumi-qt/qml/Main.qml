@@ -362,6 +362,7 @@ Window {
         confirmDialog: confirmDialog
         onDocumentOpened: window.homeShown = false
         onSettingsClicked: window.openSettings()
+        onNotice: text => snackbar.show(text)
     }
 
     function toggleSidebar() { sidebarOpen = !sidebarOpen }
@@ -379,10 +380,12 @@ Window {
     //  when the core opens a camera (canvas.cameraOpen)
     ScanDialog { canvas: canvas }
     CameraDialog { canvas: canvas }
-    // Page Setup, Change Margin, Theme: open themselves when the core asks (canvas.dialogKind)
+    // Page Setup, Change Margin, Theme, the whiteboard dialogs: open themselves when the core asks
+    //  (canvas.dialogKind)
     HostDialogs {
         id: hostDialogs
         canvas: canvas
+        onWhiteboardOpened: window.homeShown = false
     }
     MessageDialog {
         id: messageDialog

@@ -16,6 +16,7 @@ Rectangle {
     required property ConfirmDialog confirmDialog
     signal documentOpened()
     signal settingsClicked()
+    signal notice(string text)  // for the snackbar
 
     color: Tokens.windowFrame
 
@@ -785,11 +786,11 @@ Rectangle {
         importDialog.kind = kind
         importDialog.open()
     }
+    // the core's Open Whiteboard (it saves or asks about the active document, which the whiteboard replaces),
+    //  then WhiteboardDialog in join mode; Main.qml leaves the home screen once it has joined
     function joinWhiteboard() {
-        textDialog.ask(qsTr("Join Whiteboard"), "", qsTr("Join"), name => {
-            if (canvas.joinWhiteboard(name))
-                documentOpened()
-        })
+        if (!canvas.requestWhiteboard(false))
+            notice(qsTr("Open a notebook first: the whiteboard replaces it"))
     }
 
     // --- menus ---

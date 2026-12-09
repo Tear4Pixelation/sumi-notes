@@ -128,6 +128,7 @@ Row {
     //  press, so touch reaches it too.  The label is MainWindow::timeRangeText's, the same as ugui's.
     ToolbarSegment {
         joinLeft: true
+        joinRight: bar.whiteboardSession
         BarButton {
             icon: "ic_menu_clock"
             selected: bar.canvas.timeRangeMode > 0
@@ -150,6 +151,32 @@ Row {
                 font.weight: Tokens.labelLargeWeight
                 font.features: { "tnum": 1 }
             }
+        }
+    }
+
+    // whiteboard, while the document has a session (ugui turned its title button into a cloud): how many are
+    //  connected; a tap opens Whiteboard Info (docs/agent/qt-spike.md "Whiteboard dialogs")
+    readonly property int whiteboardState: canvas.whiteboardState
+    readonly property bool whiteboardSession: whiteboardState !== 0
+    readonly property int whiteboardUsers: (whiteboardState >> 8) & 255
+    CoreAction { id: syncInfoAction; canvas: bar.canvas; name: "actionSyncInfo" }
+    ToolbarSegment {
+        visible: bar.whiteboardSession
+        joinLeft: true
+        BarButton {
+            icon: "ic_menu_people"
+            tooltip: bar.canvas.translate("Whiteboard Info")
+            onClicked: syncInfoAction.trigger()
+        }
+        Text {
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            rightPadding: Tokens.navReadoutPaddingH
+            text: bar.whiteboardUsers
+            color: Tokens.navReadoutText
+            font.family: Tokens.fontFamily
+            font.pixelSize: Tokens.labelLargeSize
+            font.weight: Tokens.labelLargeWeight
+            font.features: { "tnum": 1 }
         }
     }
 

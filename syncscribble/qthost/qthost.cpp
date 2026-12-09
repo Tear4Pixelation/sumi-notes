@@ -26,6 +26,7 @@
 #include "linkdialog.h"
 #include "scandialog.h"
 #include "ulib/imagewarp.h"
+#include "scribblesync.h"
 #include "qthost_core.h"
 #include "usvg/svgparser.h"
 #include "usvg/svgpainter.h"
@@ -455,6 +456,23 @@ int takeNotice(char* out, int maxLen)
   return copyOut(text.empty() ? std::string(" ") : text, out, maxLen);
 }
 
+static std::deque<std::string> statuses;
+
+void postStatus(const char* text)
+{
+  if(text && text[0])
+    statuses.emplace_back(text);
+}
+
+int takeStatus(char* out, int maxLen)
+{
+  if(statuses.empty())
+    return 0;
+  std::string text = statuses.front();
+  statuses.pop_front();
+  return copyOut(text, out, maxLen);
+}
+
 static MessageBoxHandler messageBoxHandler = NULL;
 static void* messageBoxContext = NULL;
 
@@ -524,6 +542,30 @@ int askPageNumber(const char* title, const char* prompt, int pageCount)
     return PAGE_NOT_SHOWN;
   int pageNum = pageNumberHandler(pageNumberContext, title ? title : "", prompt ? prompt : "", pageCount);
   return pageNum == PAGE_NOT_SHOWN ? pageNum : std::min(std::max(pageNum, 0), pageCount);
+}
+
+static WaitHandler waitHandler = NULL;
+static WaitEndHandler waitEndHandler = NULL;
+static void* waitContext = NULL;
+
+void setWaitHandler(WaitHandler handler, WaitEndHandler endHandler, void* context)
+{
+  waitHandler = handler;
+  waitEndHandler = endHandler;
+  waitContext = context;
+}
+
+int waitForCore(const char* title, const char* message, const char* cancelLabel)
+{
+  if(!waitHandler)
+    return WAIT_NOT_SHOWN;
+  return waitHandler(waitContext, title ? title : "", message ? message : "", cancelLabel ? cancelLabel : "");
+}
+
+void endWait()
+{
+  if(waitEndHandler)
+    waitEndHandler(waitContext);
 }
 
 void dropFile(const char* path, float x, float y)
@@ -603,6 +645,8 @@ unsigned long long uiStateHash()
   else
     mix(hash, 0x5e1ec7ed);
   mix(hash, notices.size());
+  mix(hash, statuses.size());
+  mix(hash, whiteboardState());
   mix(hash, editorTabBar());
   mix(hash, cropSession.kind | (cropSession.revision << 2));
   mix(hash, dialogKind | (dialogRevision << 4));
@@ -1563,24 +1607,104 @@ int importNoteful(const char* path, char* out, int maxLen)
   return app ? copyOut(app->importNoteful(path), out, maxLen) : 0;
 }
 
-// ScribbleApp::openSharedDoc() without its dialog: the Qt UI asks for the name.  The whiteboard replaces the
-//  active document, so that is saved first (maybeSave(), which is private, minus its prompts); an untitled
-//  one with changes would be lost, so then nothing happens.
-bool joinWhiteboard(const char* name)
+// --- whiteboard (docs/agent/qt-spike.md "Whiteboard dialogs"): the core's own entry points, which save or
+//  ask first and then request the QML dialog; its buttons come back through the ScribbleApp::hostWhiteboard*
+//  steps, which run the ugui loops' network calls
+bool requestWhiteboard(bool create)
 {
   ScribbleApp* app = ScribbleApp::app;
-  ScribbleDoc* doc = app ? activeDoc() : NULL;
-  if(!doc)
+  if(!app || !activeDoc())
     return false;
-  if(doc->isModified()) {
-    if(!doc->fileName()[0]) {
-      app->showNotify(_("Save the current document first"));
-      return false;
-    }
-    if(!doc->saveDocument((IOStream*)NULL, Document::SAVE_NORMAL))
-      return false;
-  }
-  return app->openSharedDoc(std::string(name));
+  if(create)
+    app->shareDocument();
+  else
+    app->openSharedDoc();
+  return true;
+}
+
+bool whiteboardDefaults(char* id, int idLen, char* title, int titleLen, char* server, int serverLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return false;
+  std::string idText, titleText, serverText;
+  app->hostWhiteboardDefaults(&idText, &titleText, &serverText);
+  copyOut(idText, id, idLen);
+  copyOut(titleText, title, titleLen);
+  copyOut(serverText, server, serverLen);
+  return true;
+}
+
+int whiteboardSubmit(bool create, const char* address, const char* title, bool lectureMode,
+    char* message, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return WHITEBOARD_FORM;
+  std::string text;
+  int result = app->hostWhiteboardSubmit(create, address ? address : "", title ? title : "", lectureMode, &text);
+  copyOut(text, message, maxLen);
+  return result;
+}
+
+bool whiteboardLoginForm(char* user, int maxLen, bool* canSavePassword, bool* savePasswordDefault)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return false;
+  std::string userText;
+  app->hostWhiteboardLoginForm(&userText, canSavePassword, savePasswordDefault);
+  copyOut(userText, user, maxLen);
+  return true;
+}
+
+int whiteboardLogin(const char* user, const char* password, bool savePassword, char* message, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return WHITEBOARD_FORM;
+  std::string text;
+  int result = app->hostWhiteboardLogin(user ? user : "", password ? password : "", savePassword, &text);
+  copyOut(text, message, maxLen);
+  return result;
+}
+
+void whiteboardCancel()
+{
+  if(ScribbleApp::app)
+    ScribbleApp::app->hostWhiteboardCancel();
+}
+
+bool whiteboardInfo(char* id, int idLen, char* users, int usersLen)
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc || !doc->scribbleSync)
+    return false;
+  copyOut(doc->scribbleSync->getDocPath(), id, idLen);
+  copyOut(joinStr(doc->scribbleSync->clients(), "\n"), users, usersLen);
+  return true;
+}
+
+unsigned int whiteboardState()
+{
+  ScribbleDoc* doc = activeDoc();
+  ScribbleSync* sync = doc ? doc->scribbleSync : NULL;
+  if(!sync || !sync->isSessionOpen())
+    return 0;
+  unsigned int state = WHITEBOARD_SESSION;
+  if(sync->isSyncActive())
+    state |= WHITEBOARD_ACTIVE;
+  if(!sync->enableTX)
+    state |= WHITEBOARD_RX_ONLY;
+  // the client count, so the info dialog and the bar follow joins and leaves
+  state |= (unsigned int)std::min<size_t>(sync->clients().size(), 255) << 8;
+  return state;
+}
+
+bool disconnectWhiteboard()
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app && app->hostDisconnectWhiteboard();
 }
 
 // TagDocList::rewriteDocument: a document's own config (tags, cover) and its page tags are in the file, so

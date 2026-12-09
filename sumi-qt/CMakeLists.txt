@@ -132,6 +132,10 @@ qt_add_qml_module(SumiQt
     qml/ScanDialog.qml
     qml/CameraDialog.qml
     qml/LinkDialog.qml
+    qml/TextFieldRow.qml
+    qml/WhiteboardDialog.qml
+    qml/WhiteboardInfoDialog.qml
+    qml/WaitDialog.qml
     qml/CoreFilePicker.qml
     qml/FileNameHint.qml
     qml/ToolbarSlider.qml

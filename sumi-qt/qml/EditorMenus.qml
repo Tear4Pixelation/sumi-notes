@@ -6,7 +6,7 @@ import Sumi
 //  mainwindow.cpp createViewPopup, addMenuActions, AddPageMenu).  Entries name the core's actions, so a
 //  title, a shortcut and whether an item is on or available come from the core; an action that opens a
 //  ugui dialog runs, and the Qt UI tells that the dialog is not here yet (Main.qml, notice).
-// Left out on purpose, because the Qt UI has no ugui chrome: Status Bar, Whiteboard while syncing, Testing.
+// Left out on purpose, because the Qt UI has no ugui chrome: Status Bar, Testing.
 //  Editing a layout (right click or long press on a chooser tile, "New layout") opens layoutEditor, the Page
 //  Setup dialog in layout mode.
 Item {
@@ -80,7 +80,17 @@ Item {
                     { action: "actionSend_Page", visible: menus.mobile },
                     { action: "actionExport_PNG" } ],
                   [ { action: "actionSave_As" } ] ] },
-              { action: "actionShare_Document", icon: "ic_menu_people" } ],
+              { action: "actionShare_Document", icon: "ic_menu_people" },
+              // the ugui Whiteboard submenu, here for the whole session (ugui shows it only once a second
+              //  user is there; Sync View and View Master stay dimmed until then, as the core enables them)
+              { text: qsTr("Whiteboard"), icon: "ic_menu_people", visible: menus.canvas.whiteboardState !== 0,
+                submenu: [
+                  [ { action: "actionSyncInfo" },
+                    { action: "actionViewSync" },
+                    { action: "actionViewSyncMaster" },
+                    { action: "actionSendImmed" } ],
+                  [ { text: qsTr("Disconnect"), icon: "ic_menu_cancel", danger: true,
+                      onTriggered: () => menus.canvas.disconnectWhiteboard() } ] ] } ],
             [ { action: "actionPage_Setup", icon: "ic_menu_document" },
               { action: "actionConvert_Subpage", icon: "ic_menu_pages" },
               { action: "actionChange_Margin", icon: "ic_menu_stretch" } ],

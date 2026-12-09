@@ -113,6 +113,9 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int scanRevision READ scanRevision NOTIFY uiChanged)
   // the desktop camera (CameraDialog.qml, SumiHost::cameraState): open while the core has a camera session
   Q_PROPERTY(bool cameraOpen READ cameraOpen NOTIFY uiChanged)
+  // the active document's whiteboard session (SumiHost::whiteboardState): bit 1 a session, 2 another user is
+  //  there (ScribbleSync::isSyncActive), 4 lecture mode and not leading; bits 8-15 the user count
+  Q_PROPERTY(int whiteboardState READ whiteboardState NOTIFY uiChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -298,7 +301,21 @@ public:
   //  library document to open, or "" (nothing to open: several came in, or it failed and said so).
   Q_INVOKABLE QString importFile(const QString& kind, const QUrl& file);
   Q_INVOKABLE bool pdfImportAvailable() const;
-  Q_INVOKABLE bool joinWhiteboard(const QString& name);
+  // shared whiteboard (docs/agent/qt-spike.md "Whiteboard dialogs"; SumiHost's whiteboard calls): the core's
+  //  Create / Open Whiteboard, which ask for dialogKind 4 / 5; the form's defaults {id, title, server}; its
+  //  OK and the login's, each {result: 0 done, 1 stay on the form, 2 log in; message}; the login form's start
+  //  {user, canSavePassword, savePasswordDefault}; the session {id, users: [names]}, empty without one
+  Q_INVOKABLE bool requestWhiteboard(bool create);
+  Q_INVOKABLE QVariantMap whiteboardDefaults() const;
+  Q_INVOKABLE QVariantMap whiteboardSubmit(bool create, const QString& address, const QString& title, bool lectureMode);
+  Q_INVOKABLE QVariantMap whiteboardLoginForm() const;
+  Q_INVOKABLE QVariantMap whiteboardLogin(const QString& user, const QString& password, bool savePassword);
+  Q_INVOKABLE void whiteboardCancel();
+  Q_INVOKABLE QVariantMap whiteboardInfo() const;
+  Q_INVOKABLE bool disconnectWhiteboard();
+  int whiteboardState() const;
+  // the button of waitRequested's box (WaitDialog.qml): the core stops waiting for the server
+  Q_INVOKABLE void cancelWait(int id);
   Q_INVOKABLE bool setDocumentTags(const QString& path, const QStringList& tagIds);
   Q_INVOKABLE bool deleteDocument(const QString& path);
   Q_INVOKABLE QString addTag(const QString& name, const QString& parentId);
@@ -458,6 +475,10 @@ signals:
   //  navigation readout close on it.  Their full-canvas MouseAreas (pressThrough) only see presses Qt
   //  delivers; the pen and fingers over the canvas are taken in the window event filter before that
   void canvasPressed();
+  // a wait the core ends itself (SumiHost::waitForCore: "Connecting to whiteboard"): show the box until
+  //  waitEnded(id); its button is cancelWait(id)
+  void waitRequested(int id, const QString& title, const QString& message, const QString& cancelLabel);
+  void waitEnded(int id);
 
 protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
@@ -479,6 +500,17 @@ private:
   void reportProgress(const char* title, const char* message);
   static int pageNumberHandler(void* context, const char* title, const char* prompt, int pageCount);
   int askPageNumber(const QString& title, const QString& prompt, int pageCount);
+  static int waitHandler(void* context, const char* title, const char* message, const char* cancelLabel);
+  static void waitEndHandler(void* context);
+  int waitForCore(const QString& title, const QString& message, const QString& cancelLabel);
+  void endWait();
+  // inside a wait for the server, with no other dialog over it: the pump timer may run the core's events,
+  //  which is what the wait waits for (the sync socket's data, timers) - nothing else reaches the core
+  bool waitMayPump() const
+  {
+    return m_ready && m_waitLoop && !m_waitPumping && !m_messageBoxLoop && !m_filePickerLoop && !m_pageNumberLoop
+        && !m_progressShown;
+  }
   int askFilePath(bool save, const QString& title, const QString& suggestedName, const QString& exts, QString* path);
   void runStartup();
   void onActiveChanged();
@@ -486,7 +518,7 @@ private:
   //  with its busy box up: nothing but rendering may call into it then
   bool coreAvailable() const
   {
-    return m_ready && !m_messageBoxLoop && !m_filePickerLoop && !m_pageNumberLoop && !m_progressShown;
+    return m_ready && !m_messageBoxLoop && !m_filePickerLoop && !m_pageNumberLoop && !m_progressShown && !m_waitLoop;
   }
   SumiPane* paneAt(const QPointF& scenePos) const;  // the pane topmost under the point, if any
   bool tabletInput(QTabletEvent* tablet);
@@ -567,4 +599,8 @@ private:
   QString m_progressTitle;
   QString m_progressMessage;
   qint64 m_progressFrameTime = 0;  // when reportProgress last let a frame be drawn (ms since epoch)
+  QEventLoop* m_waitLoop = nullptr;  // the nested loop of a wait for the server (waitForCore)
+  int m_waitId = 0;
+  int m_waitAnswer = 0;
+  bool m_waitPumping = false;  // pumpCore is running the core's events inside that wait
 };

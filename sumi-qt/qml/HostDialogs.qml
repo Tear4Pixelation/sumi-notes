@@ -2,7 +2,8 @@ import QtQuick
 import Sumi
 
 // The dialogs the core asks for instead of opening ugui's (SumiHost::requestDialog, docs/agent/qt-spike.md
-//  "Page Setup, margin and theme dialogs"): Page Setup, Change Margin and Theme.  A request is a new
+//  "Page Setup, margin and theme dialogs", "Whiteboard dialogs"): Page Setup, Change Margin, Theme, Create /
+//  Join Whiteboard and Whiteboard Info, plus the core's wait for the whiteboard server.  A request is a new
 //  canvas.dialogRevision; it is cleared and the dialog opened after the core call that asked returns.
 //  `pageSetup` is also the layout editor (the Add Page chooser's long press, "New layout").
 Item {
@@ -24,7 +25,24 @@ Item {
             marginDialog.ask()
         else if (kind === 3)
             themeDialog.ask()
+        else if (kind === 4 || kind === 5)
+            whiteboardDialog.ask(kind === 4)
+        else if (kind === 6)
+            whiteboardInfoDialog.ask()
     }
+    // joined a whiteboard: it replaced the active document, so the home screen steps aside
+    signal whiteboardOpened()
+
+    WhiteboardDialog {
+        id: whiteboardDialog
+        canvas: hostDialogs.canvas
+        onJoined: hostDialogs.whiteboardOpened()
+    }
+    WhiteboardInfoDialog {
+        id: whiteboardInfoDialog
+        canvas: hostDialogs.canvas
+    }
+    WaitDialog { canvas: hostDialogs.canvas }
 
     PageSetupDialog {
         id: pageSetupDialog

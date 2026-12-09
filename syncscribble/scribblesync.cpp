@@ -4,6 +4,34 @@
 #include "application.h"
 #include "scribbledoc.h"
 #include "scribbleapp.h"
+#if SUMI_QT_HOST
+#include "qthost/qthost_api.h"
+#endif
+
+// A box that waits for the server ("Connecting", "Reconnecting") until the network brings what it waits for
+//  (endServerWait) or the user cancels.  ugui: a one-button message box whose modal loop keeps processing
+//  events, closed through currDialog.  The Qt host's message box with one button does not wait, so there it
+//  is SumiHost::waitForCore, whose loop goes on pumping the core's events (docs/agent/qt-spike.md
+//  "Whiteboard dialogs").
+static void waitForServer(const char* title, const char* message)
+{
+#if SUMI_QT_HOST
+  if(SumiHost::waitForCore(title, message, _("Cancel")) == SumiHost::WAIT_NOT_SHOWN)
+    PLATFORM_LOG("Qt host: whiteboard wait not shown: %s\n", title);
+#else
+  ScribbleApp::messageBox(ScribbleApp::Warning, title, message, {_("Cancel")});
+#endif
+}
+
+static void endServerWait()
+{
+#if SUMI_QT_HOST
+  SumiHost::endWait();
+#else
+  if(ScribbleApp::currDialog)
+    ScribbleApp::currDialog->finish(Dialog::ACCEPTED);
+#endif
+}
 
 // shared whiteboarding
 // - for now, server is trivial: just rebroadcasts everything it receives
@@ -58,8 +86,7 @@ void ScribbleSync::connectSync(const char* server, const pugi::xml_node& xml, bo
 
   if(deletePlaceholderPage) {
     // reenter event loop
-    ScribbleApp::messageBox(ScribbleApp::Warning, _("Connecting"),
-        _("Connecting to whiteboard ... please wait."), {_("Cancel")});
+    waitForServer(_("Connecting"), _("Connecting to whiteboard ... please wait."));
     if(deletePlaceholderPage)
       disconnectSync();  // user cancelled dialog
   }
@@ -122,6 +149,11 @@ bool ScribbleSync::sdlEvent(SDL_Event* event)
 {
   if(event->type != sdlEventType)
     return false;
+  // socket events are queued, so some can arrive after disconnectSync() ended the session (a cancelled
+  //  connect); handled, a RECV reads 0 bytes from the closed socket and a DISCONNECTED/ERROR schedules a
+  //  reconnect, each setting SYNC_DISCONNECTED - a session that looks open but has no timer left to reconnect
+  if(syncState == SYNC_OFF)
+    return true;
   if(event->user.code == SOCKET_CONNECTED) {
     onConnected();
     netSem->post();  //SDL_SemPost(netSem);  // net thread can now select() again
@@ -296,8 +328,8 @@ void ScribbleSync::syncClearUndone()
     else
       sendHist();
     // reenter event loop
-    ScribbleApp::messageBox(ScribbleApp::Warning, _("Reconnecting"),
-      _("Connection to server required to complete this whiteboard action ... please wait."), {_("Cancel")});
+    waitForServer(_("Reconnecting"),
+        _("Connection to server required to complete this whiteboard action ... please wait."));
     blockingClearUndone = false;
     if(rcvdPos > history->pos) {
       userMessage(_("Unable to reconnect - whiteboard session closed."), 1);
@@ -424,8 +456,8 @@ void ScribbleSync::processRecvBuff()
   while(history->pos < origpos) history->redo();
   while(history->pos > origpos) history->undo();
 
-  if(blockingClearUndone && ScribbleApp::currDialog && rcvdPos == history->pos)
-    ScribbleApp::currDialog->finish(Dialog::ACCEPTED);
+  if(blockingClearUndone && rcvdPos == history->pos)
+    endServerWait();
 
   scribbleDoc->uiChanged(UIState::SyncEvent);
   scribbleDoc->doRefresh();
@@ -744,8 +776,7 @@ void ScribbleSync::processItem(pugi::xml_node& node)
         scribbleDoc->document->deletePage(0);
         delete pp;  // Document::deletePage() just removes page from document; doesn't actually delete it
         deletePlaceholderPage = false;
-        if(ScribbleApp::currDialog)
-          ScribbleApp::currDialog->finish(Dialog::ACCEPTED);  // close blocking dialog
+        endServerWait();  // close blocking dialog
       }
       // assign UUID to any strokes included with page
       UUID_t seqUUID = strToUuid(node.attribute("firstuuid").as_string());
