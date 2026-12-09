@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The Qt Quick build's Info.plist: the keys of the ugui app's (syncscribble/ios/Info.plist), same bundle id,
      so the two are one app to iOS.  $(VAR) are Xcode build settings (sumi-qt/ios/ios.cmake); Xcode adds
-     MinimumOSVersion, CFBundleSupportedPlatforms and the DT* keys itself. -->
+     MinimumOSVersion, CFBundleSupportedPlatforms, UIDeviceFamily (TARGETED_DEVICE_FAMILY) and the DT* keys. -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
@@ -64,11 +64,6 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<key>UIDeviceFamily</key>
-	<array>
-		<integer>1</integer>
-		<integer>2</integer>
-	</array>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>
