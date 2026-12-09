@@ -1,0 +1,153 @@
+name: iOS Qt build
+
+# iPad / iPhone IPA of the Qt Quick frontend (sumi-qt/, docs/agent/qt-spike.md "iOS build"), run by hand only:
+#   gh api -X POST repos/Tear4Pixelation/sumi-notes/actions/workflows/ios-qt.yml/dispatches -f ref=qt
+# It builds the branch it is dispatched on, with that branch's copy of this file.  Same signing secrets as
+#  ios.yml (docs/agent/ios-build.md); without them the IPA is unsigned.  The bundle id comes from the profile
+#  (de.gipflig.sumi, the ugui app's), so the Qt build replaces that app on the device and keeps its data.
+on:
+  workflow_dispatch:
+
+jobs:
+  ios-qt-build:
+    runs-on: macos-latest
+    env:
+      IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+      IOS_CERTIFICATE_P12_PASSWORD: ${{ secrets.IOS_CERTIFICATE_P12_PASSWORD }}
+      IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+      # aqt has 6.12.0 for iOS (6.12.1's iOS repository fails its checksum); desktop Linux builds use 6.12.1
+      QT_VERSION: 6.12.0
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      with:
+        # full history: the app version is derived from the commit count
+        fetch-depth: 0
+    - name: Checkout submodules
+      # mupdf is skipped by the recursive update and then fetched with only the five parts we build
+      run: |
+        git -c submodule.mupdf.update=none submodule update --init --recursive
+        git submodule update --init --checkout mupdf
+        git -C mupdf submodule update --init --depth 1 thirdparty/freetype thirdparty/libjpeg thirdparty/zlib thirdparty/jbig2dec thirdparty/mujs
+    - name: Cache Qt
+      id: cache-qt
+      uses: actions/cache@v4
+      with:
+        path: ~/Qt
+        key: qt-ios-${{ env.QT_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+    - name: Install Qt for iOS (and the macOS host tools)
+      if: steps.cache-qt.outputs.cache-hit != 'true'
+      run: |
+        python3 -m venv "$RUNNER_TEMP/aqt"
+        "$RUNNER_TEMP/aqt/bin/pip" install -q aqtinstall==3.3.0
+        "$RUNNER_TEMP/aqt/bin/aqt" install-qt mac ios "$QT_VERSION" ios --autodesktop -O "$HOME/Qt"
+        ls "$HOME/Qt/$QT_VERSION"
+    - name: Build SDL
+      working-directory: SDL
+      run: |
+        git fetch origin write-mac
+        git checkout FETCH_HEAD
+        make -f ../scribbleres/SDL-Makefile.ios DEBUG=0 -j$(sysctl -n hw.ncpu)
+    - name: Build the core library
+      working-directory: syncscribble
+      run: |
+        echo "SUMI_BUILD_NUMBER=$(git rev-list --count HEAD)" >> $GITHUB_ENV
+        make IOS=1 QT_HOST=1 DEBUG=0 -j$(sysctl -n hw.ncpu) corelib
+        ls -l QtHostRelease/libsumicore.a
+    - name: Install signing certificate and profile
+      if: env.IOS_CERTIFICATE_P12_BASE64 != '' && env.IOS_PROFILE_BASE64 != ''
+      # as ios.yml
+      run: |
+        CERTIFICATE_PATH=$RUNNER_TEMP/signing.p12
+        PROFILE_PATH=$RUNNER_TEMP/sumi.mobileprovision
+        KEYCHAIN_PATH=$RUNNER_TEMP/signing.keychain-db
+        KEYCHAIN_PASSWORD=$(uuidgen)
+        echo -n "$IOS_CERTIFICATE_P12_BASE64" | base64 --decode -o $CERTIFICATE_PATH
+        echo -n "$IOS_PROFILE_BASE64" | base64 --decode -o $PROFILE_PATH
+
+        security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+        security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+        security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+        security import $CERTIFICATE_PATH -P "$IOS_CERTIFICATE_P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+        security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+        security list-keychain -d user -s $KEYCHAIN_PATH
+
+        SIGN_ID=$(security find-identity -v -p codesigning $KEYCHAIN_PATH | awk 'NR==1 {print $2}')
+        security cms -D -i $PROFILE_PATH > $RUNNER_TEMP/profile.plist
+        TEAM_ID=$(plutil -extract TeamIdentifier.0 raw $RUNNER_TEMP/profile.plist)
+        APP_ID=$(plutil -extract Entitlements.application-identifier raw $RUNNER_TEMP/profile.plist)
+        echo "Signing $APP_ID with $SIGN_ID; profile expires $(plutil -extract ExpirationDate raw $RUNNER_TEMP/profile.plist)"
+        {
+          echo "SIGN_ID=$SIGN_ID"
+          echo "TEAM_ID=$TEAM_ID"
+          echo "BUNDLE_ID=${APP_ID#$TEAM_ID.}"
+          echo "PROFILE_PATH=$PROFILE_PATH"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH"
+        } >> $GITHUB_ENV
+    - name: Configure sumi-qt for iOS
+      run: |
+        QT_IOS="$HOME/Qt/$QT_VERSION/ios"
+        QT_MAC="$HOME/Qt/$QT_VERSION/macos"
+        "$QT_IOS/bin/qt-cmake" -S sumi-qt -B build-ios -G Xcode \
+          -DQT_HOST_PATH="$QT_MAC" \
+          -DSUMI_IOS_BUNDLE_ID="${BUNDLE_ID:-de.gipflig.sumi}" \
+          -DSUMI_VERSION="3.1.$SUMI_BUILD_NUMBER" -DSUMI_BUILD_NUMBER="$SUMI_BUILD_NUMBER" \
+          -DSUMI_CORE_LIB="$GITHUB_WORKSPACE/syncscribble/QtHostRelease/libsumicore.a" \
+          -DSUMI_SDL_LIB="$GITHUB_WORKSPACE/SDL/Release/libSDL2.a"
+    - name: Build sumi-qt
+      run: |
+        # xcodebuild's log is long: the errors, then its end
+        set +e
+        cmake --build build-ios --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO -jobs $(sysctl -n hw.ncpu) \
+          > $RUNNER_TEMP/xcodebuild.log 2>&1
+        status=$?
+        grep -E 'error:|ld: |duplicate symbol|Undefined symbols' -A3 $RUNNER_TEMP/xcodebuild.log | head -n 200
+        tail -n 60 $RUNNER_TEMP/xcodebuild.log
+        exit $status
+    - name: Sign and package
+      run: |
+        APP=$(find build-ios -maxdepth 4 -type d -path '*Release-iphoneos/Sumi.app' | head -1)
+        test -n "$APP" || { echo "Sumi.app not found"; find build-ios -maxdepth 5 -name '*.app'; exit 1; }
+        echo "APP=$APP" >> $GITHUB_ENV
+        if [ -n "$SIGN_ID" ]; then
+          cp "$PROFILE_PATH" "$APP/embedded.mobileprovision"
+          CURRENT_PROJECT_VERSION= TEAM_ID=$TEAM_ID PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID GET_TASK_ALLOW=false \
+            perl -pe 's{\$\((\w+)\)}{$ENV{$1} // $&}ge' < syncscribble/ios/Sumi.app.xcent > $RUNNER_TEMP/entitlements.xcent
+          cat $RUNNER_TEMP/entitlements.xcent
+          # anything nested (frameworks, plugins) first; a static Qt normally has none
+          find "$APP" -mindepth 1 \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' \) -prune -print0 \
+            | xargs -0 -I{} /usr/bin/codesign --force --sign "$SIGN_ID" --timestamp=none {}
+          /usr/bin/codesign --force --sign "$SIGN_ID" --timestamp=none --generate-entitlement-der \
+            --entitlements $RUNNER_TEMP/entitlements.xcent "$APP"
+          /usr/bin/codesign --verify --strict --verbose=2 "$APP"
+          echo "IPA_NAME=sumi-qt-ios-adhoc-ipa" >> $GITHUB_ENV
+        else
+          echo "IPA_NAME=sumi-qt-ios-unsigned-ipa" >> $GITHUB_ENV
+        fi
+        mkdir -p ipa/Payload
+        cp -R "$APP" ipa/Payload/
+        (cd ipa && zip -qry Sumi-qt.ipa Payload)
+        ls -l ipa/Sumi-qt.ipa
+    - name: Inspect the app
+      run: |
+        plutil -p "$APP/Info.plist"
+        ls -la "$APP" "$APP/icons" | head -60
+        ls "$APP/qtfonts"
+        lipo -info "$APP/Sumi"
+        otool -L "$APP/Sumi"
+        /usr/bin/codesign -d --entitlements - "$APP" || true
+    - name: Upload IPA
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ env.IPA_NAME }}
+        path: ipa/Sumi-qt.ipa
+    - name: Upload dSYM
+      # debug symbols of exactly this build (docs/agent/ios-build.md, "Crash logs and symbols")
+      uses: actions/upload-artifact@v4
+      with:
+        name: sumi-qt-ios-dsym-${{ env.SUMI_BUILD_NUMBER }}
+        path: build-ios/**/Sumi.app.dSYM
+        if-no-files-found: warn
+    - name: Remove keychain
+      if: always() && env.KEYCHAIN_PATH != ''
+      run: security delete-keychain $KEYCHAIN_PATH
