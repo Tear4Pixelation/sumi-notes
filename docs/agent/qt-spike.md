@@ -157,8 +157,12 @@ A scripted session (strokes, undo/redo, marker, eraser, lasso move, deselect, pa
 ~1400 partial frames, 0 differing. Checked to fail: halving the dirty rect gave 1453 bad frames.
 
 **Frame statistics on a device**: with Settings > Advanced > Input diagnostics on, the readout's first line is
-`fps (longest gap) | frame ms (max) | canvas ms (max) | touch ms` once a second (`QtFrameStats`, sumicanvas.cpp;
-CPU times, no `glFinish`, so a low fps with short times means the GPU or vsync holds it). On desktop
+`fps (longest gap) | frame ms (max) | canvas ms (max) | touch ms | ui N` once a second (`QtFrameStats`,
+sumicanvas.cpp; CPU times, no `glFinish`, so a low fps with short times means the GPU or vsync holds it; `ui` counts
+whole-UI re-reads, `uiChanged`). The same goes to the system log as `perf:` lines (every frame, each summary, each
+`uiChanged`, each wakeup of the core's queue): `idevicesyslog -u <udid> -p Sumi | grep perf:`. Desktop, counted
+with these: a pan step emits no `uiChanged` (one per gesture, from the press) and one `scrollChanged` (the
+scroller only); a pinch none (was one per zoom percent before the zoom left the hash). On desktop
 `SUMI_FRAME_STATS=1` logs the same with `glFinish` (GPU included) plus the core's own `FRAMESTATS`;
 `=2` logs every frame (`FRAME`, `QTFRAME`, `QTINPUT`, `QTPUMP` lines). The ugui app logs `FRAME`/`FRAMESTATS`
 too (`layoutAndDrawGL`).

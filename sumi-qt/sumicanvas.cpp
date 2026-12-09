@@ -48,7 +48,7 @@ struct QtFrameStats
   bool readout = false;  // the input diagnostics readout is shown
   QElapsedTimer clock;
   qint64 frameStart = -1, coreStart = -1, previousEnd = -1, windowStart = -1;
-  int frames = 0, inputEvents = 0;
+  int frames = 0, inputEvents = 0, uiChanges = 0;
   double lastCoreMs = 0;
   double totalMs = 0, maxMs = 0, coreMs = 0, maxCoreMs = 0, intervalSumMs = 0, maxIntervalMs = 0, inputMs = 0;
   QString summary;
@@ -90,6 +90,17 @@ struct QtFrameStats
     ++inputEvents;
     inputMs += ms;
   }
+  // the whole UI re-read (uiChanged): should be rare - not once per pan or pinch step
+  void uiChanged()
+  {
+    if(!active())
+      return;
+    ++uiChanges;
+    if(level > 1)
+      std::fprintf(stderr, "QTUI\n");
+    if(readout)
+      qInfo("perf: uiChanged");
+  }
   // true when a new summary is ready
   bool end()
   {
@@ -123,10 +134,10 @@ struct QtFrameStats
     maxMs = std::max(maxMs, frameMs);
     if(end - windowStart < 1000000000LL || frames < 2)
       return false;
-    summary = QStringLiteral("%1 fps (longest gap %2 ms) | frame %3 ms (max %4) | canvas %5 ms (max %6) | touch %7 ms")
+    summary = QStringLiteral("%1 fps (longest gap %2 ms) | frame %3 ms (max %4) | canvas %5 ms (max %6) | touch %7 ms | ui %8")
         .arg(1000.0*(frames - 1)/intervalSumMs, 0, 'f', 0).arg(maxIntervalMs, 0, 'f', 0)
         .arg(totalMs/frames, 0, 'f', 1).arg(maxMs, 0, 'f', 1).arg(coreMs/frames, 0, 'f', 1).arg(maxCoreMs, 0, 'f', 1)
-        .arg(inputEvents ? inputMs/inputEvents : 0, 0, 'f', 2);
+        .arg(inputEvents ? inputMs/inputEvents : 0, 0, 'f', 2).arg(uiChanges);
     if(level > 0)
       std::fprintf(stderr, "QTFRAMESTATS %s\n", qPrintable(summary));
     if(readout)
@@ -136,7 +147,7 @@ struct QtFrameStats
   }
   void reset(qint64 at)
   {
-    frames = inputEvents = 0;
+    frames = inputEvents = uiChanges = 0;
     totalMs = maxMs = coreMs = maxCoreMs = intervalSumMs = maxIntervalMs = inputMs = 0;
     windowStart = at;
   }
@@ -495,6 +506,7 @@ void SumiCanvas::syncFromCore()
     ++m_revision;
     if(m_listsWanted)
       rebuildLists();
+    qtFrameStats.uiChanged();
     emit uiChanged();
   }
   if(m_selectionPopupOpen)
