@@ -7,7 +7,9 @@ and OpenCV would cost ~1.5-3 MB per ABI plus a CMake build to wire into six tool
 five functions. Writing it in `ulib` also means it works identically on Android, iOS, desktop and wasm.
 
 Imaging lives in `ulib` (no dependency on `Painter`/nanovg, so it is unit testable on its own), UI in
-`syncscribble/scandialog.cpp`:
+`syncscribble/scandialog.cpp` - the set itself (photo, quad, filter, rotation, pending pages, render and
+commit) in its widget-free `ScanModel`, which the ugui `ScanDialog` and the Qt host's QML dialog both drive
+(qt-spike.md "Document scanning"):
 
 - `homography.h`/`.cpp` - `Transform3D`, a 3x3 projective transform. `Transform2D` stays affine (6
   elements) since that is all the renderer needs; perspective correction cannot reuse it. Square-to-quad
@@ -135,7 +137,8 @@ Where the photo comes from is per platform (`ScribbleApp::scanDocument()`); in e
   with Capture, a camera combo when there are several, and Choose File... to fall back to the picker.
   No camera means the file picker, exactly as before. `SUMI_CAMERA=none` skips the camera; with
   `SUMI_FILE_PICKER=fixed:/path/photo.jpg` that drives the whole dialog in the agent display without
-  opening the host's webcam. Backends, all with the largest frame size the
+  opening the host's webcam; `SUMI_CAMERA=fail` instead offers one camera at a path that does not exist, to
+  see the dialog's failure path. Backends, all with the largest frame size the
   camera offers, since a scan wants pixels:
   - Linux `linux/camera_v4l2.cpp` - raw V4L2 mmap streaming, MJPEG preferred over YUYV (bandwidth limited
     to a few fps at full size). Filters on `device_caps`, because a UVC camera exposes a second

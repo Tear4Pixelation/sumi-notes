@@ -347,6 +347,10 @@ Window {
     ConfirmDialog { id: confirmDialog }
     // Screenshot and Edit Image: opens itself when the core asks for it (canvas.cropKind)
     CropDialog { canvas: canvas }
+    // Scan Document: opens itself when the core has a scan session (canvas.scanStep), the camera over it
+    //  when the core opens a camera (canvas.cameraOpen)
+    ScanDialog { canvas: canvas }
+    CameraDialog { canvas: canvas }
     // Page Setup, Change Margin, Theme: open themselves when the core asks (canvas.dialogKind)
     HostDialogs {
         id: hostDialogs

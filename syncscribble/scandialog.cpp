@@ -28,10 +28,10 @@ static const Color OUTLINE_COLOR = Color(0xFF00C0FF);
 class ScanCornerWidget : public CustomWidget
 {
 public:
-  explicit ScanCornerWidget(const Image* photo);
+  ScanCornerWidget(const Image* photo, Point* corners);
   void draw(SvgPainter* svgp) const override;
 
-  Point quad[4];
+  Point* quad;  // the model's four corners, edited in place
 
 private:
   real photoScale() const;
@@ -53,9 +53,8 @@ static void initialQuad(const Image& photo, Point quad[4])
     defaultDocumentQuad(photo.width, photo.height, 0.1, quad);
 }
 
-// photo is the dialog's own source image, which is replaced (not reallocated) for each photo; the dialog
-//  sets quad whenever it does that
-ScanCornerWidget::ScanCornerWidget(const Image* photo) : image(photo)
+// photo and corners are the model's, which are replaced in place (not reallocated) for each photo
+ScanCornerWidget::ScanCornerWidget(const Image* photo, Point* corners) : quad(corners), image(photo)
 {
   onPrepareLayout = [this](){ return Rect::wh(400, 400); };
 
@@ -244,13 +243,13 @@ const char* ScanDialog::stylesheet = R"#(
 //  empty - so on a tablet, a thumb reaching for Done cannot land on Add More.
 static const real BOTTOM_BUTTON_WIDTH = 150;
 
-ScanDialog::ScanDialog(Image photo) : PopupDialog(createPopupDialogNode(false)), source(std::move(photo))
+ScanDialog::ScanDialog(Image photo) : PopupDialog(createPopupDialogNode(false))
 {
   node->addClass("scan-dialog");
   setTitle(_("Scan Document"));
-  cornerWidget = new ScanCornerWidget(&source);
+  model.setPhoto(std::move(photo));
+  cornerWidget = new ScanCornerWidget(&model.source, model.quad);
   cornerWidget->node->setAttribute("box-anchor", "fill");
-  initialQuad(source, cornerWidget->quad);
   previewWidget = new ScanPreviewWidget;
   previewWidget->node->setAttribute("box-anchor", "fill");
 
@@ -272,12 +271,15 @@ ScanDialog::ScanDialog(Image photo) : PopupDialog(createPopupDialogNode(false)),
     filterNames.push_back(_(FILTERS[ii].name));
   }
   comboFilter = createComboBox(filterNames);
-  comboFilter->setIndex(SCAN_COLOR);
-  comboFilter->onChanged = [this](const char*){ updatePreview(); };
+  comboFilter->setIndex(model.filter);
+  comboFilter->onChanged = [this](const char*){
+    model.filter = comboFilter->index();
+    updatePreview();
+  };
 
   rotateBtn = createPushbutton(_("Rotate"));
   rotateBtn->onClicked = [this](){
-    quarterTurns = (quarterTurns + 1) % 4;
+    model.quarterTurns = (model.quarterTurns + 1) % 4;
     updatePreview();
   };
 
@@ -370,8 +372,7 @@ ScanDialog::ScanDialog(Image photo) : PopupDialog(createPopupDialogNode(false)),
     }
     // from the corners of a new or reopened page back to the grid: the photo is dropped, a reopened
     //  page keeps what it had
-    source = Image(0, 0);
-    editIndex = -1;
+    model.dropPhoto();
     showStep(GRID);
   };
   // cancelBtn is also what Dialog runs for Escape / Android back; it drops every pending page
@@ -392,7 +393,7 @@ ScanDialog::ScanDialog(Image photo) : PopupDialog(createPopupDialogNode(false)),
   acceptBtn = addButton(_("Done"), [this](){
     if(step == FILTER)
       finishCurrent();
-    else if(!pending.empty())
+    else if(!model.pending.empty())
       finish(ACCEPTED);
   });
   for(Button* button : {addMoreBtn, nextBtn, acceptBtn}) {
@@ -411,84 +412,48 @@ ScanDialog::ScanDialog(Image photo) : PopupDialog(createPopupDialogNode(false)),
 
 void ScanDialog::addPhoto(Image photo)
 {
-  if(photo.isNull() || photo.width <= 0 || photo.height <= 0)
+  if(!model.setPhoto(std::move(photo)))
     return;
-  source = std::move(photo);
-  initialQuad(source, cornerWidget->quad);
-  // the filter carries over from the previous page - a set is nearly always one kind of paper
-  quarterTurns = 0;
-  editIndex = -1;
   showStep(CORNERS);
 }
 
 std::vector<Image> ScanDialog::takeResults()
 {
-  std::vector<Image> results;
-  for(PendingScan& scan : pending)
-    results.push_back(std::move(scan.result));
-  pending.clear();
-  return results;
+  return model.takeResults();
 }
 
 void ScanDialog::showStep(Step newStep)
 {
   step = newStep;
   if(step == GRID) {
-    gridShown = true;
+    model.gridShown = true;
     rebuildGrid();
   }
+  const bool hasPending = !model.pending.empty();
   cornerWidget->setVisible(step == CORNERS);
   previewWidget->setVisible(step == FILTER);
   gridPanel->setVisible(step == GRID);
   comboFilter->setVisible(step == FILTER);
   rotateBtn->setVisible(step == FILTER);
   // from the corners, Back returns to the grid when there is one to return to
-  backBtn->setVisible(step == FILTER || (step == CORNERS && !pending.empty()));
+  backBtn->setVisible(step == FILTER || (step == CORNERS && hasPending));
   nextBtn->setVisible(step == CORNERS);
   addMoreBtn->setVisible(step != CORNERS);
   acceptBtn->setVisible(step != CORNERS);
-  acceptBtn->setEnabled(step != GRID || !pending.empty());
+  acceptBtn->setEnabled(step != GRID || hasPending);
   if(step == FILTER)
     updatePreview();
 }
 
 void ScanDialog::updatePreview()
 {
-  previewWidget->preview = renderScan(PREVIEW_MAX_DIM, true);
+  previewWidget->preview = model.renderPreview();
   previewWidget->node->invalidate(true);
 }
 
-// Flattens the page being edited at output size and files it under pending: in place of the page it
-//  reopened, or after the others.  The photo is kept JPEG-encoded so the corners can be reopened.
 bool ScanDialog::commitCurrent()
 {
-  PendingScan scan;
-  scan.result = renderScan(OUTPUT_MAX_DIM, false);
-  if(scan.result.isNull() || scan.result.width <= 0 || scan.result.height <= 0)
-    return false;
-  std::copy(cornerWidget->quad, cornerWidget->quad + 4, scan.quad);
-  scan.filter = comboFilter->index();
-  scan.quarterTurns = quarterTurns;
-  // a supersampled warp of the whole result is a box-filtered downscale, so text does not alias
-  real thumbScale = real(THUMB_PIXELS)/std::max(scan.result.width, scan.result.height);
-  int thumbWidth = std::max(1, int(scan.result.width*thumbScale + 0.5));
-  int thumbHeight = std::max(1, int(scan.result.height*thumbScale + 0.5));
-  scan.thumbnail = Image(thumbWidth, thumbHeight, Image::JPEG);
-  Point wholeResult[4] = { Point(0, 0), Point(scan.result.width, 0),
-      Point(scan.result.width, scan.result.height), Point(0, scan.result.height) };
-  warpQuadRGBA(scan.result.constPixels(), scan.result.width, scan.result.height,
-      scan.thumbnail.pixels(), thumbWidth, thumbHeight, wholeResult, NULL);
-  bool reopened = editIndex >= 0 && editIndex < int(pending.size());
-  // a reopened page's photo is the one already stored; a photo decoded from a JPEG file returns its own
-  //  bytes here, so only a camera frame is actually encoded
-  scan.photoJpeg = reopened ? std::move(pending[editIndex].photoJpeg) : source.encodeJPEG(92);
-  source = Image(0, 0);
-  if(reopened)
-    pending[editIndex] = std::move(scan);
-  else
-    pending.push_back(std::move(scan));
-  editIndex = -1;
-  return true;
+  return model.commitCurrent();
 }
 
 // Done on the filter step: a lone page is inserted right away, as before there was a grid; once the set
@@ -498,7 +463,7 @@ void ScanDialog::finishCurrent()
 {
   if(!commitCurrent())
     return;
-  if(pending.size() == 1 && !gridShown)
+  if(model.pending.size() == 1 && !model.gridShown)
     finish(ACCEPTED);
   else
     showStep(GRID);
@@ -518,28 +483,15 @@ void ScanDialog::addMore()
 
 void ScanDialog::editPending(int index)
 {
-  if(index < 0 || index >= int(pending.size()))
+  if(!model.editPending(index))
     return;
-  const PendingScan& scan = pending[index];
-  Image photo = Image::decodeBuffer(scan.photoJpeg.data(), scan.photoJpeg.size());
-  if(photo.isNull() || photo.width <= 0 || photo.height <= 0)
-    return;
-  source = std::move(photo);
-  std::copy(scan.quad, scan.quad + 4, cornerWidget->quad);
-  comboFilter->setIndex(scan.filter);
-  quarterTurns = scan.quarterTurns;
-  editIndex = index;
+  comboFilter->setIndex(model.filter);
   showStep(CORNERS);
 }
 
 void ScanDialog::discardSelected()
 {
-  std::vector<PendingScan> kept;
-  for(size_t ii = 0; ii < pending.size(); ++ii) {
-    if(ii >= cellSelected.size() || !cellSelected[ii])
-      kept.push_back(std::move(pending[ii]));
-  }
-  pending.swap(kept);
+  model.discard(cellSelected);
   showStep(GRID);
 }
 
@@ -552,6 +504,7 @@ int ScanDialog::selectedCount() const
 //  starts empty each time
 void ScanDialog::rebuildGrid()
 {
+  const std::vector<PendingScan>& pending = model.pending;
   ScribbleApp::gui->deleteContents(gridView);
   gridCells.clear();
   cellSelected.assign(pending.size(), 0);
@@ -615,37 +568,56 @@ void ScanDialog::rebuildGrid()
 void ScanDialog::updateGridBar()
 {
   int nselected = selectedCount();
+  size_t pendingCount = model.pending.size();
   std::string label = nselected > 0 ? fstring(_("%d selected"), nselected)
-      : pending.size() == 1 ? std::string(_("1 page")) : fstring(_("%d pages"), int(pending.size()));
+      : pendingCount == 1 ? std::string(_("1 page")) : fstring(_("%d pages"), int(pendingCount));
   gridCountText->clearText();
   gridCountText->addText(label.c_str());
   editCornersBtn->setEnabled(nselected == 1);
   discardBtn->setEnabled(nselected > 0);
-  acceptBtn->setEnabled(step != GRID || !pending.empty());
+  acceptBtn->setEnabled(step != GRID || pendingCount > 0);
+}
+
+// --- ScanModel
+
+bool ScanModel::setPhoto(Image photo)
+{
+  if(photo.isNull() || photo.width <= 0 || photo.height <= 0)
+    return false;
+  source = std::move(photo);
+  initialQuad(source, quad);
+  quarterTurns = 0;
+  editIndex = -1;
+  return true;
+}
+
+Image ScanModel::renderPreview() const
+{
+  return render(PREVIEW_MAX_DIM, true);
 }
 
 // fast skips supersampling and the thread pool: at preview size the difference is invisible, and it keeps
 //  changing a filter feeling immediate
-Image ScanDialog::renderScan(int maxDimension, bool fast)
+Image ScanModel::render(int maxDimension, bool fast) const
 {
-  if(source.isNull() || source.width <= 0 || source.height <= 0)
+  if(!hasPhoto())
     return Image(0, 0);
   int dstw = 0, dsth = 0;
-  quadOutputSize(cornerWidget->quad, maxDimension, &dstw, &dsth);
+  quadOutputSize(quad, maxDimension, &dstw, &dsth);
   if(dstw <= 0 || dsth <= 0)
     return Image(0, 0);
   Image flattened(dstw, dsth, Image::JPEG);
   if(fast) {
     Point dstQuad[4] = { Point(0, 0), Point(dstw, 0), Point(dstw, dsth), Point(0, dsth) };
     warpPerspectiveRGBA(source.constPixels(), source.width, source.height,
-        flattened.pixels(), dstw, dsth, Transform3D::quadToQuad(dstQuad, cornerWidget->quad), 1, NULL);
+        flattened.pixels(), dstw, dsth, Transform3D::quadToQuad(dstQuad, quad), 1, NULL);
   }
   else {
     ThreadPool pool(0);
     warpQuadRGBA(source.constPixels(), source.width, source.height,
-        flattened.pixels(), dstw, dsth, cornerWidget->quad, &pool);
+        flattened.pixels(), dstw, dsth, quad, &pool);
   }
-  enhanceDocument(flattened.pixels(), dstw, dsth, ScanFilter(comboFilter->index()));
+  enhanceDocument(flattened.pixels(), dstw, dsth, ScanFilter(filter));
 
   int turns = quarterTurns % 4;
   if(turns == 0)
@@ -656,3 +628,77 @@ Image ScanDialog::renderScan(int maxDimension, bool fast)
   rotateQuarterTurns(flattened.constPixels(), dstw, dsth, rotated.pixels(), turns);
   return rotated;
 }
+
+// The photo is kept JPEG-encoded so the corners can be reopened.
+bool ScanModel::commitCurrent()
+{
+  PendingScan scan;
+  scan.result = render(OUTPUT_MAX_DIM, false);
+  if(scan.result.isNull() || scan.result.width <= 0 || scan.result.height <= 0)
+    return false;
+  std::copy(quad, quad + 4, scan.quad);
+  scan.filter = filter;
+  scan.quarterTurns = quarterTurns;
+  // a supersampled warp of the whole result is a box-filtered downscale, so text does not alias
+  real thumbScale = real(THUMB_PIXELS)/std::max(scan.result.width, scan.result.height);
+  int thumbWidth = std::max(1, int(scan.result.width*thumbScale + 0.5));
+  int thumbHeight = std::max(1, int(scan.result.height*thumbScale + 0.5));
+  scan.thumbnail = Image(thumbWidth, thumbHeight, Image::JPEG);
+  Point wholeResult[4] = { Point(0, 0), Point(scan.result.width, 0),
+      Point(scan.result.width, scan.result.height), Point(0, scan.result.height) };
+  warpQuadRGBA(scan.result.constPixels(), scan.result.width, scan.result.height,
+      scan.thumbnail.pixels(), thumbWidth, thumbHeight, wholeResult, NULL);
+  bool reopened = editIndex >= 0 && editIndex < int(pending.size());
+  // a reopened page's photo is the one already stored; a photo decoded from a JPEG file returns its own
+  //  bytes here, so only a camera frame is actually encoded
+  scan.photoJpeg = reopened ? std::move(pending[editIndex].photoJpeg) : source.encodeJPEG(92);
+  source = Image(0, 0);
+  if(reopened)
+    pending[editIndex] = std::move(scan);
+  else
+    pending.push_back(std::move(scan));
+  editIndex = -1;
+  return true;
+}
+
+bool ScanModel::editPending(int index)
+{
+  if(index < 0 || index >= int(pending.size()))
+    return false;
+  const PendingScan& scan = pending[index];
+  Image photo = Image::decodeBuffer(scan.photoJpeg.data(), scan.photoJpeg.size());
+  if(photo.isNull() || photo.width <= 0 || photo.height <= 0)
+    return false;
+  source = std::move(photo);
+  std::copy(scan.quad, scan.quad + 4, quad);
+  filter = scan.filter;
+  quarterTurns = scan.quarterTurns;
+  editIndex = index;
+  return true;
+}
+
+void ScanModel::dropPhoto()
+{
+  source = Image(0, 0);
+  editIndex = -1;
+}
+
+void ScanModel::discard(const std::vector<char>& selected)
+{
+  std::vector<PendingScan> kept;
+  for(size_t ii = 0; ii < pending.size(); ++ii) {
+    if(ii >= selected.size() || !selected[ii])
+      kept.push_back(std::move(pending[ii]));
+  }
+  pending.swap(kept);
+}
+
+std::vector<Image> ScanModel::takeResults()
+{
+  std::vector<Image> results;
+  for(PendingScan& scan : pending)
+    results.push_back(std::move(scan.result));
+  pending.clear();
+  return results;
+}
+

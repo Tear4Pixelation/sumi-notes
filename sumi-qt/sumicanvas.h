@@ -103,6 +103,12 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int dialogRevision READ dialogRevision NOTIFY uiChanged)
   // Create Link (LinkDialog.qml, SumiHost::linkState): a new number each time the core opens it, 0 while closed
   Q_PROPERTY(int linkRevision READ linkRevision NOTIFY uiChanged)
+  // Scan Document (ScanDialog.qml, SumiHost::scanState): the step the core's scan session shows (0 closed,
+  //  1 corners, 2 filter, 3 review grid) and a number that changes with anything the core changed in it
+  Q_PROPERTY(int scanStep READ scanStep NOTIFY uiChanged)
+  Q_PROPERTY(int scanRevision READ scanRevision NOTIFY uiChanged)
+  // the desktop camera (CameraDialog.qml, SumiHost::cameraState): open while the core has a camera session
+  Q_PROPERTY(bool cameraOpen READ cameraOpen NOTIFY uiChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -373,6 +379,33 @@ public:
   Q_INVOKABLE int linkAddDocument(const QUrl& file);
   Q_INVOKABLE bool acceptLink(const QColor& color, int type, int outlineIdx, int docIdx, int page, const QString& url);
   Q_INVOKABLE void cancelLink();
+  // Scan Document (docs/agent/document-scanning.md; qthost_api.h "document scanning"): the session as {step,
+  //  photoRevision, previewRevision, photoWidth, photoHeight, quad: [4 QPointF], filter, quarterTurns,
+  //  pendingCount, editIndex, gridShown, asPage}, or {} while closed; images are image://scan/...
+  //  (ScanProvider).  The edits run the ugui ScanDialog's code on the core's ScanModel.
+  int scanStep() const { return m_scanStep; }
+  int scanRevision() const { return m_scanRevision; }
+  Q_INVOKABLE QVariantMap scanState() const;
+  Q_INVOKABLE bool scanQuadValid(const QVariantList& quad) const;
+  Q_INVOKABLE void scanSetQuad(const QVariantList& quad);
+  Q_INVOKABLE void scanNext();
+  Q_INVOKABLE void scanSetFilter(int filter);
+  Q_INVOKABLE void scanRotate();
+  Q_INVOKABLE void scanBack();
+  Q_INVOKABLE bool scanDone();     // true: the set went into the document, the dialog closes
+  Q_INVOKABLE void scanAddMore();  // may wait in the file picker before it returns
+  Q_INVOKABLE void scanEditPending(int index);
+  Q_INVOKABLE void scanDiscard(const QVariantList& indices);
+  Q_INVOKABLE void scanCancel();
+  // the desktop camera: {cameras: [names], current, frameRevision, frameWidth, frameHeight, message}; poll is
+  //  CameraDialog's timer (true when a new frame came: image://scan/camera/<frameRevision>)
+  bool cameraOpen() const { return m_cameraOpen; }
+  Q_INVOKABLE QVariantMap cameraState() const;
+  Q_INVOKABLE bool cameraPoll();
+  Q_INVOKABLE void cameraSelect(int index);
+  Q_INVOKABLE void cameraCapture();
+  Q_INVOKABLE void cameraChooseFile();
+  Q_INVOKABLE void cameraCancel();
 
   // the core's file pickers (askFilePath): the file chosen in filePickerRequested's dialog, empty if cancelled
   Q_INVOKABLE void answerFilePicker(int id, const QUrl& file);
@@ -503,6 +536,9 @@ private:
   int m_messageBoxAnswer = -1;
   int m_messageBoxSerial = 0;
   int m_linkRevision = 0;
+  int m_scanStep = 0;
+  int m_scanRevision = 0;
+  bool m_cameraOpen = false;
   QEventLoop* m_filePickerLoop = nullptr;  // the nested loop waiting for a file picker's answer
   int m_filePickerId = 0;
   QString m_filePickerPath;

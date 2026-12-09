@@ -610,6 +610,47 @@ QtObject {
     readonly property color cropToggleSelected: settingsChoiceSelected
     readonly property color textOnCropToggleSelected: textOnSettingsChoiceSelected
 
+    // --- Scan Document (ScanDialog.qml, the ugui ScanDialog; docs/agent/document-scanning.md) ---
+    readonly property int scanDialogMaxWidth: 720      // ugui's size, less scanDialogInset from the window
+    readonly property int scanDialogMaxHeight: 820
+    readonly property int scanDialogInset: cropDialogInset
+    readonly property int scanDialogPadding: cropDialogPadding
+    readonly property int scanSectionGap: cropSectionGap  // header, image or grid, choices, bottom row
+    readonly property int scanImageInset: cropImageInset  // a corner handle sits wholly inside the image area
+    readonly property int scanImageCorner: cropImageCorner
+    readonly property int scanHandleRadius: 11         // ugui's HANDLE_RADIUS
+    readonly property int scanHandleBorder: 2
+    readonly property int scanOutlineWidth: 2
+    readonly property real scanHandleRestOpacity: 0.5  // ugui: half white at rest, solid while dragged
+    // a dragged corner moves this fraction of the pointer's travel (ScanCornerWidget's DRAG_RATIO): placed more
+    //  finely than a finger points, and never under the finger.  Making it 1 undoes both.
+    readonly property real scanDragRatio: 0.4
+    readonly property int scanLoupeSize: 150           // the magnifier while a corner is dragged (ugui LOUPE_SIZE)
+    readonly property real scanLoupeZoom: 3            // logical px per photo px (ugui LOUPE_ZOOM)
+    readonly property int scanLoupeInset: 8            // from the image area's top and side
+    readonly property int scanLoupeCorner: 12
+    readonly property int scanLoupeCrossArm: 10        // the crosshair at the exact point being placed
+    readonly property real scanLoupeCrossWidth: 1.5
+    // the review grid: a fixed slot per page, so rows line up whatever shape the pages are (ugui THUMB_W/H)
+    readonly property int scanThumbWidth: 132
+    readonly property int scanThumbHeight: 176
+    readonly property int scanCellPadding: 8
+    readonly property int scanChoiceGroupGap: 16       // the filter group and Rotate: separate groups
+    readonly property int scanBarMargin: toolbarMargin  // the floating bar from the grid's bottom right
+    readonly property int scanCountLabelWidth: pageSelectLabelWidth  // fixed, so the buttons never slide
+    readonly property color scanBackdrop: cropBackdrop  // the photo's and the preview's own surface
+    readonly property color scanOutline: cropOutline
+    readonly property color scanHandle: cropHandle
+    readonly property color scanChoice: settingsChoice  // filters: a connected button group, one picked
+    readonly property color textOnScanChoice: settingsText
+    readonly property color scanChoiceSelected: settingsChoiceSelected
+    readonly property color textOnScanChoiceSelected: textOnSettingsChoiceSelected
+    // the desktop camera (CameraDialog.qml, the ugui CameraDialog)
+    readonly property int cameraDialogMaxWidth: 800    // ugui's size
+    readonly property int cameraDialogMaxHeight: 640
+    readonly property int cameraPollMs: 30             // CameraDialog's POLL_MS: frames are taken, not pushed
+    readonly property color cameraMessage: dialogText
+
     // --- Create Link (LinkDialog.qml, the ugui LinkDialog; docs/agent/links.md) ---
     readonly property int linkDialogWidth: 420
     readonly property int linkSectionGap: 16           // between the connected groups: type, target, colour

@@ -45,6 +45,7 @@ qt_add_executable(SumiQt
   thumbnailprovider.h thumbnailprovider.cpp
   paperprovider.h paperprovider.cpp
   cropprovider.h cropprovider.cpp
+  scanprovider.h scanprovider.cpp
   pageprovider.h pageprovider.cpp
   materialcolors.h materialcolors.cpp
   touchtest.h touchtest.cpp
@@ -122,6 +123,8 @@ qt_add_qml_module(SumiQt
     qml/TagMenu.qml
     qml/PageTagMenu.qml
     qml/CropDialog.qml
+    qml/ScanDialog.qml
+    qml/CameraDialog.qml
     qml/LinkDialog.qml
     qml/CoreFilePicker.qml
     qml/ToolbarSlider.qml

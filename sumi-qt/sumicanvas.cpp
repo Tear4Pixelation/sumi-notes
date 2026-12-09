@@ -233,6 +233,12 @@ void SumiCanvas::syncFromCore()
     m_dialogRevision = int(dialogRevision);
     SumiHost::LinkState link;
     m_linkRevision = SumiHost::linkState(&link) ? int(link.revision) : 0;
+    SumiHost::ScanState scan;
+    const bool scanOpen = SumiHost::scanState(&scan);
+    m_scanStep = scanOpen ? scan.step : 0;
+    m_scanRevision = scanOpen ? int(scan.revision) : 0;
+    SumiHost::CameraState camera;
+    m_cameraOpen = SumiHost::cameraState(&camera);
     ++m_revision;
     if(m_listsWanted)
       rebuildLists();
@@ -2068,6 +2074,156 @@ void SumiCanvas::cancelCrop()
   SumiHost::cancelCrop();
   syncFromCore();
   requestFrame();
+}
+
+// --- Scan Document (ScanDialog.qml, CameraDialog.qml)
+
+static bool quadToArray(const QVariantList& quad, float* out)
+{
+  if(quad.size() != 4)
+    return false;
+  for(int i = 0; i < 4; ++i) {
+    const QPointF corner = quad[i].toPointF();
+    out[2 * i] = float(corner.x());
+    out[2 * i + 1] = float(corner.y());
+  }
+  return true;
+}
+
+QVariantMap SumiCanvas::scanState() const
+{
+  SumiHost::ScanState state;
+  if(!m_ready || !SumiHost::scanState(&state))
+    return {};
+  QVariantList quad;
+  for(int i = 0; i < 4; ++i)
+    quad.append(QPointF(state.quad[2 * i], state.quad[2 * i + 1]));
+  return {{QStringLiteral("step"), state.step}, {QStringLiteral("photoRevision"), int(state.photoRevision)},
+      {QStringLiteral("previewRevision"), int(state.previewRevision)},
+      {QStringLiteral("photoWidth"), state.photoWidth}, {QStringLiteral("photoHeight"), state.photoHeight},
+      {QStringLiteral("quad"), quad}, {QStringLiteral("filter"), state.filter},
+      {QStringLiteral("quarterTurns"), state.quarterTurns}, {QStringLiteral("pendingCount"), state.pendingCount},
+      {QStringLiteral("editIndex"), state.editIndex}, {QStringLiteral("gridShown"), state.gridShown},
+      {QStringLiteral("asPage"), state.asPage}};
+}
+
+bool SumiCanvas::scanQuadValid(const QVariantList& quad) const
+{
+  float corners[8];
+  return m_ready && quadToArray(quad, corners) && SumiHost::scanQuadValid(corners);
+}
+
+void SumiCanvas::scanSetQuad(const QVariantList& quad)
+{
+  float corners[8];
+  if(!coreAvailable() || !quadToArray(quad, corners))
+    return;
+  SumiHost::scanSetQuad(corners);
+  syncFromCore();
+}
+
+void SumiCanvas::scanNext()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanNext(), 0));
+}
+
+void SumiCanvas::scanSetFilter(int filter)
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanSetFilter(filter), 0));
+}
+
+void SumiCanvas::scanRotate()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanRotate(), 0));
+}
+
+void SumiCanvas::scanBack()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanBack(), 0));
+}
+
+bool SumiCanvas::scanDone()
+{
+  return coreAvailable() ? afterCore(SumiHost::scanDone()) : false;
+}
+
+void SumiCanvas::scanAddMore()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanAddMore(), 0));
+}
+
+void SumiCanvas::scanEditPending(int index)
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanEditPending(index), 0));
+}
+
+void SumiCanvas::scanDiscard(const QVariantList& indices)
+{
+  if(!coreAvailable())
+    return;
+  std::vector<int> picked;
+  for(const QVariant& index : indices)
+    picked.push_back(index.toInt());
+  afterCore((SumiHost::scanDiscard(picked.data(), int(picked.size())), 0));
+}
+
+void SumiCanvas::scanCancel()
+{
+  if(m_ready)
+    afterCore((SumiHost::scanCancel(), 0));
+}
+
+QVariantMap SumiCanvas::cameraState() const
+{
+  SumiHost::CameraState state;
+  if(!m_ready || !SumiHost::cameraState(&state))
+    return {};
+  QStringList cameras;
+  char text[1024];
+  for(int i = 0; i < state.cameraCount; ++i) {
+    SumiHost::cameraName(i, text, sizeof(text));
+    cameras.append(QString::fromUtf8(text));
+  }
+  SumiHost::cameraMessage(text, sizeof(text));
+  return {{QStringLiteral("cameras"), cameras}, {QStringLiteral("current"), state.current},
+      {QStringLiteral("frameRevision"), int(state.frameRevision)},
+      {QStringLiteral("frameWidth"), state.frameWidth}, {QStringLiteral("frameHeight"), state.frameHeight},
+      {QStringLiteral("message"), QString::fromUtf8(text)}};
+}
+
+bool SumiCanvas::cameraPoll()
+{
+  return coreAvailable() && SumiHost::cameraPoll();
+}
+
+void SumiCanvas::cameraSelect(int index)
+{
+  if(coreAvailable())
+    afterCore((SumiHost::cameraSelect(index), 0));
+}
+
+void SumiCanvas::cameraCapture()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::cameraCapture(), 0));
+}
+
+void SumiCanvas::cameraChooseFile()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::cameraChooseFile(), 0));
+}
+
+void SumiCanvas::cameraCancel()
+{
+  if(m_ready)
+    afterCore((SumiHost::cameraCancel(), 0));
 }
 
 // --- Page Setup, Change Margin, Theme (PageSetupDialog.qml, MarginDialog.qml, ThemeDialog.qml)

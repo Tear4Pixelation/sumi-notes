@@ -3507,10 +3507,19 @@ void ScribbleApp::captureScan()
   const char* cameraMode = getenv("SUMI_CAMERA");
   if(cameraMode && strcmp(cameraMode, "none") == 0)
     cameras.clear();
+  // SUMI_CAMERA=fail offers one camera that cannot be opened, so the dialog's failure path can be seen
+  //  without a webcam (or without touching the real one)
+  if(cameraMode && strcmp(cameraMode, "fail") == 0)
+    cameras = { CameraInfo{"/nonexistent/sumi-test-camera", "Unavailable test camera"} };
   if(cameras.empty()) {
     pickImage();
     return;
   }
+#if SUMI_QT_HOST
+  // the QML camera dialog shows the backend's frames; its Capture comes back through finishScan()
+  SumiHost::openCamera(std::move(cameras));
+  return;
+#endif
   int res;
   Image photo(0, 0);
   {
@@ -3536,6 +3545,11 @@ void ScribbleApp::finishScan(Image photo)
   pendingScan = false;
   if(photo.isNull())
     return;
+#if SUMI_QT_HOST
+  // the QML scan dialog: the first photo opens its session, Add More's joins the open one
+  SumiHost::receiveScanPhoto(std::move(photo), asPage);
+  return;
+#endif
   // Add More's photo: the dialog is still open, holding the pages scanned so far
   if(scanDialog) {
     scanDialog->addPhoto(std::move(photo));

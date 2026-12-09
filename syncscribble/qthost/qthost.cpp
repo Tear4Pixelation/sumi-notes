@@ -24,6 +24,8 @@
 #include "rulingdialog.h"
 #include "themedialog.h"
 #include "linkdialog.h"
+#include "scandialog.h"
+#include "ulib/imagewarp.h"
 #include "qthost_core.h"
 #include "usvg/svgparser.h"
 #include "usvg/svgpainter.h"
@@ -73,6 +75,29 @@ static unsigned int dialogRevision = 0;
 // Create Link while the QML dialog is open (openLinkDialog): the ugui LinkDialog's model
 static std::unique_ptr<LinkModel> linkSession;
 static unsigned int linkRevision = 0;
+
+// Document scanning while the QML dialog is open (receiveScanPhoto): the ugui ScanDialog's model, the step it
+//  shows, and the preview it would draw
+struct ScanSession {
+  ScanModel model;
+  int step = SCAN_CORNERS;
+  bool asPage = false;
+  Image preview = Image(0, 0);
+  unsigned int photoRevision = 0;
+  unsigned int previewRevision = 0;
+};
+static std::unique_ptr<ScanSession> scanSession;
+static unsigned int scanRevision = 0;
+// the desktop camera while its QML dialog is open (openCamera): CameraDialog's state
+struct CameraSession {
+  std::vector<CameraInfo> cameras;
+  std::unique_ptr<Camera> camera;
+  int current = 0;
+  Image frame = Image(0, 0);
+  unsigned int frameRevision = 0;
+};
+static std::unique_ptr<CameraSession> cameraSession;
+static unsigned int cameraRevision = 0;
 
 bool init(int argc, char** argv, void* (*glGetProcAddress)(const char*), float devicePixelRatio,
     int screenWidth, int screenHeight)
@@ -569,6 +594,8 @@ unsigned long long uiStateHash()
   mix(hash, cropSession.kind | (cropSession.revision << 2));
   mix(hash, dialogKind | (dialogRevision << 4));
   mix(hash, linkSession ? linkRevision : 0);
+  mix(hash, scanSession ? scanRevision : 0);
+  mix(hash, cameraSession ? cameraRevision : 0);
   // what the sidebar lists: outline(false) loads nothing (Sidebar::docState), the layer table serialized
   if(ScribbleDoc* doc = activeDoc()) {
     for(const OutlineEntry& entry : doc->outline(false)) {
@@ -2237,6 +2264,357 @@ bool finishCrop(int choice, int shapeKind, const float* rect, const float* point
 void cancelCrop()
 {
   endCropSession();
+}
+
+// --- document scanning
+
+static void scanChanged()
+{
+  ++scanRevision;
+}
+
+static void renderScanPreview()
+{
+  static unsigned int counter = 0;
+  scanSession->preview = scanSession->model.renderPreview();
+  scanSession->previewRevision = ++counter;
+}
+
+static void showScanStep(int step)
+{
+  scanSession->step = step;
+  if(step == SCAN_GRID)
+    scanSession->model.gridShown = true;
+  if(step == SCAN_FILTER)
+    renderScanPreview();
+  scanChanged();
+}
+
+static unsigned int nextScanPhotoRevision()
+{
+  static unsigned int counter = 0;
+  return ++counter;
+}
+
+void receiveScanPhoto(Image photo, bool asPage)
+{
+  bool opened = false;
+  if(!scanSession) {
+    scanSession.reset(new ScanSession);
+    scanSession->asPage = asPage;
+    opened = true;
+  }
+  if(!scanSession->model.setPhoto(std::move(photo))) {
+    if(opened)
+      scanSession.reset();  // a first photo that cannot be used opens nothing
+    return;
+  }
+  scanSession->photoRevision = nextScanPhotoRevision();
+  showScanStep(SCAN_CORNERS);
+}
+
+bool scanState(ScanState* out)
+{
+  if(!scanSession)
+    return false;
+  const ScanModel& model = scanSession->model;
+  out->step = scanSession->step;
+  out->revision = scanRevision;
+  out->photoRevision = scanSession->photoRevision;
+  out->previewRevision = scanSession->previewRevision;
+  out->photoWidth = model.hasPhoto() ? model.source.width : 0;
+  out->photoHeight = model.hasPhoto() ? model.source.height : 0;
+  for(int i = 0; i < 4; ++i) {
+    out->quad[2*i] = float(model.quad[i].x);
+    out->quad[2*i + 1] = float(model.quad[i].y);
+  }
+  out->filter = model.filter;
+  out->quarterTurns = model.quarterTurns;
+  out->pendingCount = int(model.pending.size());
+  out->editIndex = model.editIndex;
+  out->gridShown = model.gridShown;
+  out->asPage = scanSession->asPage;
+  return true;
+}
+
+static bool sinkImage(const Image& image, ThumbnailSink sink, void* context)
+{
+  if(image.isNull() || image.width <= 0 || image.height <= 0)
+    return false;
+  const unsigned char* pixels = image.constBytes();  // decodes an image still held encoded
+  if(!pixels)
+    return false;
+  sink(image.width, image.height, pixels, context);
+  return true;
+}
+
+bool scanPhoto(ThumbnailSink sink, void* context)
+{
+  return scanSession && sinkImage(scanSession->model.source, sink, context);
+}
+
+bool scanPreview(ThumbnailSink sink, void* context)
+{
+  return scanSession && sinkImage(scanSession->preview, sink, context);
+}
+
+bool scanThumbnail(int index, ThumbnailSink sink, void* context)
+{
+  if(!scanSession || index < 0 || index >= int(scanSession->model.pending.size()))
+    return false;
+  return sinkImage(scanSession->model.pending[index].thumbnail, sink, context);
+}
+
+static void quadFromXY(const float* quadXY, Point* quad)
+{
+  for(int i = 0; i < 4; ++i)
+    quad[i] = Point(quadXY[2*i], quadXY[2*i + 1]);
+}
+
+bool scanQuadValid(const float* quadXY)
+{
+  Point quad[4];
+  quadFromXY(quadXY, quad);
+  return isConvexQuad(quad);
+}
+
+void scanSetQuad(const float* quadXY)
+{
+  if(!scanSession || !scanSession->model.hasPhoto())
+    return;
+  ScanModel& model = scanSession->model;
+  Point quad[4];
+  quadFromXY(quadXY, quad);
+  // clamped to the photo and never folded over, as ScanCornerWidget's drag
+  for(Point& corner : quad) {
+    corner.x = std::min(real(model.source.width), std::max(real(0), corner.x));
+    corner.y = std::min(real(model.source.height), std::max(real(0), corner.y));
+  }
+  if(isConvexQuad(quad))
+    std::copy(quad, quad + 4, model.quad);
+  scanChanged();
+}
+
+void scanNext()
+{
+  if(scanSession && scanSession->step == SCAN_CORNERS && scanSession->model.hasPhoto())
+    showScanStep(SCAN_FILTER);
+}
+
+void scanSetFilter(int filter)
+{
+  if(!scanSession || filter < SCAN_ORIGINAL || filter > SCAN_MONO)
+    return;
+  scanSession->model.filter = filter;
+  if(scanSession->step == SCAN_FILTER)
+    renderScanPreview();
+  scanChanged();
+}
+
+void scanRotate()
+{
+  if(!scanSession)
+    return;
+  scanSession->model.quarterTurns = (scanSession->model.quarterTurns + 1) % 4;
+  if(scanSession->step == SCAN_FILTER)
+    renderScanPreview();
+  scanChanged();
+}
+
+void scanBack()
+{
+  if(!scanSession)
+    return;
+  if(scanSession->step == SCAN_FILTER)
+    showScanStep(SCAN_CORNERS);
+  else if(scanSession->step == SCAN_CORNERS && !scanSession->model.pending.empty()) {
+    scanSession->model.dropPhoto();
+    showScanStep(SCAN_GRID);
+  }
+}
+
+// the set into the document, as ScribbleApp::finishScan does after its dialog: pages after the current page
+//  (insertScanPages) or images on it (insertImages), one undo step either way
+static bool insertScanSet()
+{
+  ScribbleApp* app = ScribbleApp::app;
+  ScribbleArea* area = activeArea();
+  bool asPage = scanSession->asPage;
+  std::vector<Image> scans = scanSession->model.takeResults();
+  scanSession.reset();  // frees the photos before the pages go into the document
+  scanChanged();
+  if(app)
+    app->pendingScan = false;  // a capture still out must not reopen a dialog when its photo turns up
+  if(!app || !area || scans.empty())
+    return false;
+  if(asPage)
+    app->insertScanPages(std::move(scans));
+  else
+    area->insertImages(std::move(scans));
+  return true;
+}
+
+bool scanDone()
+{
+  if(!scanSession)
+    return false;
+  ScanModel& model = scanSession->model;
+  if(scanSession->step == SCAN_FILTER) {
+    if(!model.commitCurrent())
+      return false;
+    if(model.pending.size() == 1 && !model.gridShown)
+      return insertScanSet();
+    showScanStep(SCAN_GRID);
+    return false;
+  }
+  if(scanSession->step == SCAN_GRID && !model.pending.empty())
+    return insertScanSet();
+  return false;
+}
+
+void scanAddMore()
+{
+  if(!scanSession || !ScribbleApp::app)
+    return;
+  if(scanSession->step == SCAN_FILTER && !scanSession->model.commitCurrent())
+    return;
+  if(scanSession->step != SCAN_GRID)
+    showScanStep(SCAN_GRID);
+  // the next photo comes back through ScribbleApp::finishScan -> receiveScanPhoto: from the file picker
+  //  before this returns, or later from the camera dialog's Capture
+  ScribbleApp::app->captureScan();
+}
+
+void scanEditPending(int index)
+{
+  if(!scanSession || !scanSession->model.editPending(index))
+    return;
+  scanSession->photoRevision = nextScanPhotoRevision();
+  showScanStep(SCAN_CORNERS);
+}
+
+void scanDiscard(const int* indices, int count)
+{
+  if(!scanSession)
+    return;
+  std::vector<char> selected(scanSession->model.pending.size(), 0);
+  for(int i = 0; i < count; ++i) {
+    if(indices[i] >= 0 && indices[i] < int(selected.size()))
+      selected[indices[i]] = 1;
+  }
+  scanSession->model.discard(selected);
+  showScanStep(SCAN_GRID);
+}
+
+void scanCancel()
+{
+  scanSession.reset();
+  cameraSession.reset();  // closes the device
+  scanChanged();
+  ++cameraRevision;
+  if(ScribbleApp::app)
+    ScribbleApp::app->pendingScan = false;
+}
+
+// --- the desktop camera
+
+static void openCameraAt(int index)
+{
+  CameraSession& session = *cameraSession;
+  session.camera.reset();  // release the old device first - some drivers allow only one open stream
+  session.frame = Image(0, 0);
+  session.current = index;
+  if(index >= 0 && index < int(session.cameras.size()))
+    session.camera = Camera::open(session.cameras[index]);
+  ++cameraRevision;
+}
+
+void openCamera(std::vector<CameraInfo> cameras)
+{
+  cameraSession.reset(new CameraSession);
+  cameraSession->cameras = std::move(cameras);
+  openCameraAt(0);
+}
+
+bool cameraState(CameraState* out)
+{
+  if(!cameraSession)
+    return false;
+  out->open = true;
+  out->cameraCount = int(cameraSession->cameras.size());
+  out->current = cameraSession->current;
+  out->frameRevision = cameraSession->frameRevision;
+  out->frameWidth = cameraSession->frame.isNull() ? 0 : cameraSession->frame.width;
+  out->frameHeight = cameraSession->frame.isNull() ? 0 : cameraSession->frame.height;
+  return true;
+}
+
+int cameraName(int index, char* out, int maxLen)
+{
+  if(!cameraSession || index < 0 || index >= int(cameraSession->cameras.size()))
+    return -1;
+  return copyOut(cameraSession->cameras[index].name, out, maxLen);
+}
+
+int cameraMessage(char* out, int maxLen)
+{
+  if(!cameraSession)
+    return -1;
+  std::string message;
+  if(cameraSession->frame.isNull()) {
+    std::string error = cameraSession->camera ? cameraSession->camera->error() : std::string();
+    message = error.empty() ? _("Starting camera...") : _(error.c_str());
+  }
+  return copyOut(message, out, maxLen);
+}
+
+bool cameraPoll()
+{
+  if(!cameraSession || !cameraSession->camera)
+    return false;
+  if(!cameraSession->camera->takeFrame(&cameraSession->frame))
+    return false;
+  ++cameraSession->frameRevision;
+  return true;
+}
+
+bool cameraFrame(ThumbnailSink sink, void* context)
+{
+  return cameraSession && sinkImage(cameraSession->frame, sink, context);
+}
+
+void cameraSelect(int index)
+{
+  if(cameraSession && index != cameraSession->current)
+    openCameraAt(index);
+}
+
+void cameraCapture()
+{
+  if(!cameraSession || cameraSession->frame.isNull())
+    return;
+  Image photo = std::move(cameraSession->frame);
+  // the camera is closed before the scan dialog shows the photo, so its light goes off while cropping
+  cameraSession.reset();
+  ++cameraRevision;
+  if(ScribbleApp::app)
+    ScribbleApp::app->finishScan(std::move(photo));
+}
+
+void cameraChooseFile()
+{
+  cameraSession.reset();
+  ++cameraRevision;
+  if(ScribbleApp::app)
+    ScribbleApp::app->pickImage();
+}
+
+void cameraCancel()
+{
+  cameraSession.reset();
+  ++cameraRevision;
+  if(ScribbleApp::app)
+    ScribbleApp::app->pendingScan = false;
 }
 
 // --- Page Setup, Change Margin, Theme
