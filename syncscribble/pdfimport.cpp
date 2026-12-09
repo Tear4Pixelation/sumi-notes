@@ -1,4 +1,5 @@
 #include "pdfimport.h"
+#include "atomicfile.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -77,10 +78,14 @@ bool PdfImport::ImportSaver::save(const char* thumb)
   //  which keep their pixels until the first ordinary save that rewrites their page, as before
   float savedImageScale = SvgWriter::DEFAULT_SAVE_IMAGE_SCALED;
   SvgWriter::DEFAULT_SAVE_IMAGE_SCALED = 0;
-  // the first write creates the file; the later ones write from the first page not yet in it, plus the
-  //  closing block - the same partial save the app does
-  bool saved = started ? doc->save(NULL, thumb, flags | Document::SAVE_BGZ_PARTIAL)
-      : doc->save(new FileStream(savePath.c_str(), "wb+"), thumb, flags);
+  // the first write creates the file (atomically, like any save); the later ones append in place from the
+  //  first page not yet in it, plus the closing block - rewriting the growing file whole for every batch of
+  //  pages would be quadratic, and a kill mid-import only loses the import's own new file
+  AtomicFileStream* firstStrm = started ? NULL : new AtomicFileStream(savePath.c_str());
+  bool saved = started ? doc->save(NULL, thumb, flags | Document::SAVE_BGZ_PARTIAL | Document::SAVE_IN_PLACE)
+      : doc->save(firstStrm, thumb, flags);
+  if(!saved)
+    delete firstStrm;
   SvgWriter::DEFAULT_SAVE_IMAGE_SCALED = savedImageScale;
   started = started || saved;
   ok = ok && saved;

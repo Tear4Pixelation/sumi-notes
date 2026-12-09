@@ -69,6 +69,19 @@ Qt Quick window (OpenGL RHI, QSG_RENDER_LOOP=basic)
   same filter - see "Touch".
 - **Scale**: `setupUIScale()` has a host branch with `paintScale = devicePixelRatio`, `inputScale = 1`;
   the canvas works in Qt's logical px.
+  **The save-time image scale is not `paintScale`**: `savePicScaled` (on by default) downsamples images on save,
+  for good, to `max(1, scale)` px per unit, and the scale was `gui->paintScale` - in ugui that comes from the
+  screen (desktop: device pixels across / 11.2 in; 2560 px gives 1.53), in the host it was the pixel ratio
+  (1 on the same monitor), so the Qt build wrote Noteful page backgrounds a third coarser than ugui
+  (2481 px originals came out 1241 px). The host branch now also computes `Application::imageSaveScale` with
+  ugui's formula from the screen size it is given (`screen->size() * dpr`, device px), and `loadConfig()` uses
+  that; ugui sets it to its `paintScale`, so nothing changes there. `screenDPI`, when set, is used by both as
+  before; iOS is `pxRatio * 150` in both; Android ugui asks SDL for the panel dpi, which the host does not have
+  (it uses `pxRatio * 150`). Verified in the 1280x720 agent display: ugui and the host at `QT_SCALE_FACTOR=2`
+  both saved Chemie's backgrounds at 1241 px (the old host rule, scale = ratio = 2, would have kept 2481).
+  The canvas zoom is unchanged.
+- **Saves are atomic** (temp file, fsync, rename; document-library.md, "Atomic save"), in the core, so both
+  apps have it. A SIGKILL of the host mid-save leaves the old file intact.
 - **Wheel units**: the core's wheel math expects SvgGui's 120 per notch (`svggui.cpp` rescales SDL's);
   `hostWheel()` takes notches and multiplies. Getting this wrong makes scroll and zoom look dead
   (one notch moved the view a third of a px).
@@ -947,7 +960,9 @@ documents.
   gives an image whose `data` is null until `bytes()`. Reading `data` directly gave every card an empty
   preview.
 - **Menus.** A card: Open, Select (select mode with this card picked); Manage Tags… (the ugui name; the
-  tag menu, "Tag menu" below; each tick is saved at once), Change Cover…, Rename; Delete (asks first,
+  tag menu, "Tag menu" below; each tick is saved at once - into the open copy too when the document is loaded
+  in a tab, shown or in the background, so the tab cannot save its old tags back later: editor-tabs.md,
+  "Library edits of an open document"), Change Cover…, Rename; Delete (asks first,
   `ConfirmDialog`). A tag: New Subtag, Rename; Pin/Unpin, Active by Default (pinned tags only; unpinning
   clears it); Delete. "+" on the Tags header adds a root tag.
 - **Select mode** (TagDocList's select mode and bar, [ui-floating-bar.md](ui-floating-bar.md)): the header's

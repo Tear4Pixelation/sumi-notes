@@ -1,4 +1,5 @@
 #include "tagdoclist.h"
+#include "atomicfile.h"
 #include "searchfield.h"
 #include "cover.h"
 
@@ -988,7 +989,7 @@ void TagDocList::renameTag(const std::string& tagId)
   for(const FSPath& path : tagged) {
     rewriteDocument(path, [&](Document& doc, ScribbleConfig&){
       ScribbleDoc::renamePageTagElements(&doc, tagId, name);
-    });
+    }, true);
   }
   if(tagged.empty())
     rebuildTagTree();
@@ -1072,7 +1073,7 @@ void TagDocList::deleteTagWithUndo(const std::string& tagId, bool deleteChildren
     if(!readFile(&backup.contents, path.c_str()))
       continue;
     if(rewriteDocument(path, [&](Document& doc, ScribbleConfig&){
-        ScribbleDoc::removePageTagElements(&doc, removedIds); })) {
+        ScribbleDoc::removePageTagElements(&doc, removedIds); }, true)) {
       backup.mtime = (time_t)getFileMTime(path);
       snapshot.pageTagFiles.push_back(std::move(backup));
     }
@@ -1102,10 +1103,7 @@ void TagDocList::undoTagDelete()
   for(const DeleteSnapshot::FileBackup& backup : lastDelete.pageTagFiles) {
     if((time_t)getFileMTime(backup.path) != backup.mtime)
       continue;
-    FileStream file(backup.path.c_str(), "wb");
-    if(file.is_open())
-      file.write(backup.contents.data(), backup.contents.size());
-    file.close();
+    AtomicFileStream::writeFile(backup.path.c_str(), backup.contents.data(), backup.contents.size());
     tagStore.removeDoc(backup.path.c_str());  // reread on the refresh below
   }
   for(const TagNode& tagNode : lastDelete.removedInOrder)
@@ -1381,8 +1379,22 @@ void TagDocList::setDocumentTags(const FSPath& path, const std::vector<std::stri
   });
 }
 
-bool TagDocList::rewriteDocument(const FSPath& path, const std::function<void(Document&, ScribbleConfig&)>& edit)
+bool TagDocList::rewriteDocument(const FSPath& path, const std::function<void(Document&, ScribbleConfig&)>& edit,
+    bool pagesEdit)
 {
+  ScribbleApp* app = ScribbleApp::app;
+  bool savedLoaded = false;
+  if(app && !pagesEdit && app->editLoadedDoc(path.path, edit, &savedLoaded)) {
+    if(!savedLoaded)
+      return false;
+    ScribbleDoc* doc = app->loadedDocFor(path.path);
+    tagStore.setDocTags(path.c_str(), (time_t)getFileMTime(path),
+        TagStore::parseTagList(doc->cfg->String("tags", "")), doc->cfg->String("pagetags", ""));
+    tagStore.save();
+    return true;
+  }
+  if(app)
+    app->unloadBackgroundDoc(path.path);
   Image thumbnail = ScribbleDoc::extractThumbnail(path.c_str());
 
   Document doc;
@@ -1413,8 +1425,11 @@ bool TagDocList::rewriteDocument(const FSPath& path, const std::function<void(Do
     thumbBuff = base64_encode(thumbnail.encode(Image::PNG));
     thumbArg = thumbBuff.c_str();
   }
-  if(!doc.save(new FileStream(path.c_str(), "wb"), thumbArg, Document::SAVE_FORCE))
+  AtomicFileStream* outStrm = new AtomicFileStream(path.c_str());
+  if(!doc.save(outStrm, thumbArg, Document::SAVE_FORCE)) {
+    delete outStrm;  // save() owns it only on success; the file is untouched
     return false;
+  }
   tagStore.setDocTags(path.c_str(), (time_t)getFileMTime(path),
       TagStore::parseTagList(cfg.String("tags", "")), cfg.String("pagetags", ""));
   tagStore.save();

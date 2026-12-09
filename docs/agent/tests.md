@@ -318,6 +318,22 @@ state after save and reopen, redo survives, and a file appended to externally op
 loses its sidecar. `runAll()` turns persistence off for everything else. Mutation-checked four ways; see
 [undo-persistence.md](undo-persistence.md#tests).
 
+Atomic save is tested by `ScribbleTest::atomicSaveTest()` (unit-check count): writes failing halfway
+(`AtomicFileStream::failWritesAfter`) leave the file byte for byte as it was and no temp file, unloaded pages
+still load, a failing Save As over the open file is the same, permissions survive, `writeFile` too. Three
+checks fail against in-place writing ([document-library.md](document-library.md#atomic-save-atomicfileh)).
+`ScribbleTest::backgroundTabTagsTest()`: a library tag edit reaches a background tab's loaded copy, so the
+tab's later save keeps it; two checks fail without the loaded-copy path
+([editor-tabs.md](editor-tabs.md#library-edits-of-an-open-document)).
+
+The "at most one renderer after closing and reopening the Pages view" thumbnail renderer check (and 15 of 17
+thumbnails, plus one numbered test reported as "1 failed tests ()") fail on origin/master `0ab448a` exactly as
+on `qt` (both ugui Debug, agent display, Dec 2026): not a `qt` regression.
+**Trap:** a `--test` run saves its config at exit to `Debug/write.xml` beside the binary, with relative pen
+presets (`savedWidths rel:...`), and every later run loads it: then three "pen width presets" checks fail too
+(on master as well). Delete `syncscribble/Debug/write.xml` before a run whose counts you compare.
+`SCRIBBLE_TEST_UNIT_ONLY=1` fails the same three checks even with a fresh config.
+
 The in-memory undo cap is tested by `ScribbleTest::undoCapTest()` (unit-check count): the 1000 step default,
 a byte cap over draw+delete steps, an oversized newest step kept, and sync's unacknowledged steps never
 dropped (on a bare `ScribbleSync`). 12 checks fail with trimming disabled, 3 with the sync floor ignored; see

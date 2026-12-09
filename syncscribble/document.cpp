@@ -6,6 +6,7 @@
 #include "usvg/svgparser.h"
 #include "ulib/threadutil.h"
 #include "document.h"
+#include "atomicfile.h"
 #include "basics.h"
 
 // Document structure and navigation:
@@ -158,10 +159,79 @@ bool Document::ensurePagesLoaded()
   return ok;
 }
 
-// save() takes ownership of outstrm iff it returns true
+// save() takes ownership of outstrm iff it returns true.  Saving a file is atomic (atomicfile.h,
+//  docs/agent/document-library.md "Atomic save"): with no outstrm - the document's own file - the save goes to
+//  a temp file that is renamed over the file, and a caller's AtomicFileStream is committed the same way.  A
+//  failed save removes the temp file, leaves the old file as it was, and puts back the block index that
+//  describes it, so unloaded pages still load from it.
 bool Document::save(IOStream* outstrm, const char* thumb, saveflags_t flags)
 {
-  outstrm = outstrm ? outstrm : blockStream.get();
+  IOStream* target = outstrm ? outstrm : blockStream.get();
+  if(!target)
+    return false;
+  std::unique_ptr<AtomicFileStream> ownStream;
+  if(target == blockStream.get() && !(flags & SAVE_IN_PLACE) && target->type() == IOStream::FILESTREAM
+      && target->name()[0]) {
+    ownStream.reset(new AtomicFileStream(target->name()));
+    if(ownStream->is_open())
+      target = ownStream.get();
+    else {
+      // no temp file can be made beside it (or it is read-only): in place, which fails or works as it always did
+      PLATFORM_LOG("Saving %s in place\n", target->name());
+      ownStream.reset();
+    }
+  }
+  AtomicFileStream* atomic = AtomicFileStream::find(target);
+  std::vector<bgz_block_info_t> oldBlockInfo;
+  std::vector<int> oldBlockIdx, oldDirtyCount;
+  if(atomic) {
+    oldBlockInfo = blockInfo;
+    for(Page* p : pages) {
+      oldBlockIdx.push_back(p->blockIdx);
+      oldDirtyCount.push_back(p->dirtyCount);
+    }
+  }
+  if(saveTo(target, thumb, flags)) {
+    ownStream.release();  // blockStream has it now
+    return true;
+  }
+  if(atomic) {
+    atomic->abort();
+    blockInfo = oldBlockInfo;
+    for(size_t ii = 0; ii < pages.size() && ii < oldBlockIdx.size(); ++ii) {
+      pages[ii]->blockIdx = oldBlockIdx[ii];
+      pages[ii]->dirtyCount = oldDirtyCount[ii];
+    }
+  }
+  return false;
+}
+
+// Makes a finished atomic save the file (true for any other stream).  The open file it replaces is closed
+//  first - Windows cannot replace an open file - and opened again if the replace fails.
+bool Document::commitSave(IOStream* outstrm)
+{
+  AtomicFileStream* atomic = AtomicFileStream::find(outstrm);
+  if(!atomic || atomic->isCommitted())
+    return true;
+  std::string reopenPath;
+  if(blockStream && blockStream.get() != outstrm && (FSPath(blockStream->name()).path == FSPath(atomic->targetName).path
+      || FSPath(blockStream->name()).path == FSPath(atomic->targetPath).path)) {
+    reopenPath = blockStream->name();
+    blockStream.reset();
+  }
+  if(atomic->commit())
+    return true;
+  if(!reopenPath.empty()) {
+    FileStream* strm = new FileStream(reopenPath.c_str(), "rb+");
+    if(!strm->is_open())
+      strm->open("rb");
+    blockStream.reset(strm);
+  }
+  return false;
+}
+
+bool Document::saveTo(IOStream* outstrm, const char* thumb, saveflags_t flags)
+{
   FSPath fileinfo(outstrm->name()[0] ? outstrm->name() : "untitled.svgz");
   if(fileinfo.extension() == "svgz")
     return saveBgz(outstrm, thumb, flags);
@@ -262,6 +332,7 @@ bool Document::save(IOStream* outstrm, const char* thumb, saveflags_t flags)
     *outstrm << (outstring.c_str() + pos + 20);  // finish writing html - skip "<stopprintinghere />"
 
   outstrm->flush();  //close();
+  ok = ok && commitSave(outstrm);
   if(ok && outstrm != blockStream.get())
     blockStream.reset(outstrm);
 
@@ -355,7 +426,8 @@ struct BgzBlock
   Page* page = NULL;
   bool copied = false;  // compressed bytes taken verbatim from the old file
   bool saveok = true;
-  std::vector<uint8_t> oldBytes;  // copied block
+  std::vector<uint8_t> oldBytes;  // copied block (empty until written, if read again then)
+  size_t oldOffset = 0, oldLen = 0;  // where the copied block is in the old file
   MemStream svg;  // serialized page, deflated into zbytes (possibly on a worker thread)
   uint8_t* zbytes = NULL;
   size_t zlen = 0;
@@ -395,7 +467,7 @@ static ThreadPool* bgzThreadPool()
 //  layers are written into the pages as display="none", so a document that has (or had) any is always
 //  re-serialized.  On success the old block is in blk, and the page has the exact size from the block's
 //  <svg> tag, as loading it would have given it (a later page's y adds these heights up).
-bool Document::canCopyBlock(Page* p, Dim y, BgzBlock& blk)
+bool Document::canCopyBlock(Page* p, Dim y, BgzBlock& blk, bool keepBytes)
 {
   if(p->loadStatus != Page::NOT_LOADED || p->dirtyCount != 0 || p->blockIdx < 1
       || size_t(p->blockIdx) + 1 >= blockInfo.size() || !blockStream || layersEverHidden)
@@ -441,6 +513,10 @@ bool Document::canCopyBlock(Page* p, Dim y, BgzBlock& blk)
   // crc of the block alone, from the cumulative CRCs either side of it
   blk.crc = info[1].crc32_cum ^ miniz_crc32_combine(info[0].crc32_cum, 0, blk.ulen);
   blk.copied = true;
+  blk.oldOffset = info[0].offset;
+  blk.oldLen = clen;
+  if(!keepBytes)
+    blk.oldBytes = std::vector<uint8_t>();
   return true;
 }
 
@@ -454,14 +530,15 @@ bool Document::saveBgz(IOStream* outstrm, const char* thumb, saveflags_t flags)
   uint32_t len = 0;
   int nout = 0;
 
+  // writing from pagenum on in place after the unchanged blocks, or else a whole new file (an atomic save is
+  //  always one: it goes to a new file, not over the old)
+  bool partial = (flags & SAVE_BGZ_PARTIAL) && outstrm == blockStream.get() && !blockInfo.empty();
   size_t pagenum = 0;
-  if((flags & SAVE_BGZ_PARTIAL))  {
+  if(partial) {
     // find first dirty page
     while(pagenum < pages.size() && pages[pagenum]->dirtyCount == 0 && pages[pagenum]->blockIdx == int(pagenum+1))
       ++pagenum;
   }
-  // writing from pagenum on, either in place after the unchanged blocks or as a whole new file
-  bool partial = (flags & SAVE_BGZ_PARTIAL) && outstrm == blockStream.get() && !blockInfo.empty();
   Dim starty = 0;
   if(partial) {
     for(size_t ii = 0; ii < pagenum; ++ii)
@@ -470,7 +547,10 @@ bool Document::saveBgz(IOStream* outstrm, const char* thumb, saveflags_t flags)
 
   // Every page from pagenum on is either copied from the old file or loaded (and later serialized).  All
   //  reading from the old file happens here, before anything is written: the save may overwrite it.  Pages
-  //  are decided in order since a page's y depends on the (possibly just loaded) heights before it.
+  //  are decided in order since a page's y depends on the (possibly just loaded) heights before it.  A save
+  //  to another file (atomic saves included) reads a copied block again when it writes it, instead of
+  //  holding every copied block in memory at once.
+  bool keepBytes = outstrm == blockStream.get();
   std::vector<std::unique_ptr<BgzBlock>> blocks;
   std::vector<Page*> loadedForSave;
   bool loadok = true;
@@ -479,7 +559,7 @@ bool Document::saveBgz(IOStream* outstrm, const char* thumb, saveflags_t flags)
     Page* p = pages[ii];
     blocks.emplace_back(new BgzBlock);
     blocks.back()->page = p;
-    if(!canCopyBlock(p, y, *blocks.back())) {
+    if(!canCopyBlock(p, y, *blocks.back(), keepBytes)) {
       blocks.back()->copied = false;
       blocks.back()->oldBytes = std::vector<uint8_t>();
       if(p->loadStatus == Page::NOT_LOADED)
@@ -548,7 +628,13 @@ bool Document::saveBgz(IOStream* outstrm, const char* thumb, saveflags_t flags)
       blk->done.wait();
     if(!blk->copied && blk->nout < 0)
       writeok = false;
-    else if(writeok) {
+    else if(blk->copied && blk->oldBytes.empty() && writeok) {
+      blk->oldBytes.resize(blk->oldLen);
+      if(!blockStream || !blockStream->seek(long(blk->oldOffset))
+          || blockStream->read(blk->oldBytes.data(), blk->oldLen) != blk->oldLen)
+        writeok = false;
+    }
+    if(writeok && (blk->copied || blk->nout >= 0)) {
       if(outstrm->write(blk->data(), blk->size()) != blk->size())
         writeok = false;
       uint32_t ulen = blk->copied ? blk->ulen : uint32_t(blk->nout);
@@ -628,6 +714,7 @@ bool Document::saveBgz(IOStream* outstrm, const char* thumb, saveflags_t flags)
   outstrm->flush();
   if(blockInfo.back().offset < fileSize)
     ok = outstrm->truncate(blockInfo.back().offset + 8) && ok;
+  ok = ok && commitSave(outstrm);
   if(ok)
     dirtyCount = 0;
   if(ok && outstrm != blockStream.get())

@@ -72,6 +72,52 @@ Known gaps: desktop Save As still writes wherever it is pointed and the document
 library folder pref is a text field, not a folder picker; merging a fallback into a library that already
 has a `.write-tags` keeps the destination's and leaves the other behind; verified on Linux only.
 
+# Atomic save (`atomicfile.h`)
+
+**A document file is written whole or not at all.** Before, a save rewrote the open `.svgz` in place
+(truncate, then the bgz blocks from the first dirty page on), and a kill, crash, full disk or power cut mid-save
+left a file `gzip -t` rejects - the Qt safety test produced exactly that. `AtomicFileStream` (a `FileStream`)
+writes to `.<name>.<pid>-<n>.sumi-tmp` beside the target (a dot file, so no library scan lists it, same
+directory so the rename cannot cross filesystems), and `commit()` does `fflush` + `fsync` (`F_FULLFSYNC` on
+Apple, `_commit` on Windows; a filesystem that cannot sync is not a failure), `rename` over the target
+(`ReplaceFileW`, falling back to `MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH)`, on Windows) and an fsync of the
+folder. Destroyed or `abort()`ed uncommitted, the temp file is removed. Any short write is remembered, since not
+every writer checks `write()`'s count, and makes `commit()` fail.
+- **Where it is wired: `Document::save()`, once.** With no stream (the document's own file, every Save /
+  autosave / tab save) and a `FILESTREAM` blockStream, it makes the `AtomicFileStream` itself; a caller's
+  `AtomicFileStream` (Save As, `--out`, `savePagesCopy`, the library's tag/cover rewrites, `copyDocument`, PDF
+  import's first write) is committed the same way. `commitSave()` runs at the end of `saveTo()`/`saveBgz()`,
+  *before* the stream becomes `blockStream`, and closes the old blockStream first when it is the same file
+  (Windows cannot replace an open file); after `commit()` the stream is an ordinary stream reopened on the new
+  file, which the document reads unloaded pages from. On failure `save()` aborts the temp file and puts back
+  `blockInfo` and the pages' `blockIdx`/`dirtyCount`, so unloaded pages still load from the untouched old file.
+- **An atomic save is always a whole-file write**, never `SAVE_BGZ_PARTIAL`'s in-place append (`partial` needs
+  the output to be the blockStream). Unchanged pages are still copied as compressed blocks (`canCopyBlock`), so
+  a save is about as fast (0.8 s for a 67 MB notebook here, fsync included); a copied block is now read again
+  when written instead of all being held in memory at once (`keepBytes`). Trap fixed on the way:
+  `saveBgz` skipped the clean leading pages whenever the flag was set, even for a whole-file write - that
+  would have dropped them; it now skips only when actually partial.
+- **The first save of a file the old Write wrote re-serializes every page** (`canCopyBlock` refuses its blocks;
+  26 s for a 92 MB notebook in a Debug build) - unchanged by this, but that is the save a kill is most likely to
+  hit.
+- **Exceptions, deliberately in place:** iOS `UIDocStream` (a `MEMSTREAM`: `UIDocument` does its own safe
+  save); PDF import's later batches (`SAVE_IN_PLACE`: rewriting the growing new file whole per batch would be
+  quadratic, and a kill loses only the import's own new file); a document whose folder refuses a temp file
+  falls back to the old in-place write, logged. A target that is not writable is refused (a rename only needs
+  the folder, so it would otherwise replace a read-only file). A symlinked target is written through the link.
+  POSIX permissions are copied (owner/group cannot be without root).
+- **Other files through `AtomicFileStream::writeFile()`**: the tag index `.write-tags` (the only place tag
+  names live), the config file (`ScribbleConfig::saveConfigFile`), undo sidecars, the tag-delete undo's file
+  backups, multi-file html pages (`Page::saveSVGFile`).
+- **Leftovers**: a killed save leaves its temp file. The next successful commit of the same target removes
+  temps for it older than 10 minutes (younger ones may be another instance's save in progress);
+  `UndoPersist::cleanup` removes `.sumi-tmp` files in the undo folder.
+- **Test**: `ScribbleTest::atomicSaveTest` - writes made to fail halfway (`AtomicFileStream::failWritesAfter`)
+  on a reopened 3-page notebook: the save reports failure, the file is byte for byte the old one, no temp file,
+  unloaded pages still load; then a real save, a failing Save As over the open file, permissions kept,
+  `writeFile`. Against in-place writing (temp path = target) three of its checks fail. Kill test: SIGKILL of the
+  Qt host 30 MB into a 92 MB save left the original byte-identical (sha256) and `gzip -t` clean.
+
 # System file picker (`filepicker.cpp`)
 
 Every place a file is picked or saved uses the operating system's dialog - Import Document/PDF/Noteful,

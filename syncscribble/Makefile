@@ -22,6 +22,7 @@ SOURCES = \
   page.cpp \
   syncundo.cpp \
   undopersist.cpp \
+  atomicfile.cpp \
   selection.cpp \
   smartscale.cpp \
   smartscalegesture.cpp \

@@ -136,6 +136,13 @@ public:
   //  entry and a page deletion undo back step by step after save and reopen, redo survives too, and a
   //  file changed behind the sidecar's back opens with no history at all
   int undoPersistTest();
+  // atomic save (docs/agent/document-library.md, "Atomic save"): a save whose writes fail halfway leaves
+  //  the file byte for byte as it was, no temp file behind, and the document still loading its unloaded
+  //  pages from it; Save As over the file is the same; permissions survive the replace
+  int atomicSaveTest();
+  // library tag edits of a document loaded in a background tab (docs/agent/editor-tabs.md, "Library edits
+  //  of an open document"): the tab's copy gets the tags, so its later save keeps them in the file
+  int backgroundTabTagsTest();
   // in-memory undo cap (docs/agent/undo-persistence.md, "In-memory cap"): step and byte limits hold, the
   //  newest steps still undo and redo, the oldest are gone, and sync's unacknowledged steps are never dropped
   int undoCapTest();

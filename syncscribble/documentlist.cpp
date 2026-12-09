@@ -1,5 +1,6 @@
 #include <time.h>
 #include "documentlist.h"
+#include "atomicfile.h"
 
 #include "scribbleapp.h"
 #include "undopersist.h"
@@ -712,8 +713,11 @@ bool DocumentList::copyDocument(const FSPath& src, const FSPath& dest, bool move
   Document tempdoc;
   if(tempdoc.load(new FileStream(src.c_str()), false) != Document::LOAD_OK)
     return false;
-  if(!tempdoc.save(new FileStream(dest.c_str(), "wb"), NULL, Document::SAVE_FORCE | Document::SAVE_MULTIFILE))
+  AtomicFileStream* destStrm = new AtomicFileStream(dest.c_str());
+  if(!tempdoc.save(destStrm, NULL, Document::SAVE_FORCE | Document::SAVE_MULTIFILE)) {
+    delete destStrm;  // save() owns it only on success
     return false;
+  }
   return move ? ScribbleDoc::deleteDocument(src.c_str()) : true;
 }
 

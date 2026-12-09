@@ -168,6 +168,25 @@ a tag created there ticked and written to the document (`tags` in the file after
 -> the library's Rename Document dialog, Alpha -> Delta: tab, file and window follow, document still open and
 saved, 5 pages kept, old file gone.
 
+## Library edits of an open document
+
+The library writes a document's own config (tags, cover) by loading and saving its file
+(`TagDocList::rewriteDocument`, the Qt host's `rewriteLibraryDocument`). A copy already loaded - shown, or
+**a background tab (loaded, no pane)** - used to keep its old config and save it back over the file at its next
+save (switching away, closing, quitting): a tag set in the library on a background tab's document was lost.
+The Qt host checked only `scribbleDocs`, which are the *shown* documents; ugui checked nothing.
+- `ScribbleApp::loadedDocFor(path)` finds the loaded copy (shown docs, then tabs' docs);
+  `editLoadedDoc(path, edit, &saved)` applies the same `edit(Document&, ScribbleConfig&)` to it and saves it
+  (`SAVE_FORCE`). Both rewrite paths try that first for config edits.
+- Edits of page content (renaming/removing page tag elements, `pagesEdit` / `fileOnly`) still go to the file -
+  an edit behind the open document's undo history is not safe - but first `unloadBackgroundDoc(path)` drops an
+  unmodified background copy (not shown, not modified, no whiteboard session), so it is read again when shown.
+- A save with no pane (`ScribbleDoc::saveDocument`, `activeArea` NULL) now keeps the file's own thumbnail
+  instead of writing none, which emptied the library card of a background tab saved this way.
+- Test: `ScribbleTest::backgroundTabTagsTest` (a document owned by a background tab, `TagDocList::setDocumentTags`,
+  then the tab's own save). With the loaded-copy path bypassed, the tab's save writes the old tags back and two
+  of its checks fail.
+
 ## Tests
 
 `scribbletest/tabstest.cpp` (`runTabTests()`, standalone command in its header): neighbour on close, move
@@ -180,7 +199,8 @@ insert ignoring the anchor, idle ignoring the veto, parse keeping empty entries.
 
 - With the temporary showing open, the Sidebar button closes it (restoring the stored state) rather than
   switching to the normal sidebar in one press.
-- A whiteboard document left in the background and saved on exit gets no thumbnail; deleting a closed tab's
+- A whiteboard document left in the background and saved on exit keeps the file's old thumbnail, not one of
+  the peers' edits; deleting a closed tab's
   document that has a sync session relies on `closeDocument()`'s disconnect, as `newDocument()` did.
 - The tab menu's Rename leaves the old path in the library's tag index (`TagStore`) until the library next
   rescans; the library's own Rename removes it at once. Recent Documents keeps the old path too.

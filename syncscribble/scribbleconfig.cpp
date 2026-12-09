@@ -3,6 +3,8 @@
 #include <cmath>
 #include "scribbleconfig.h"
 #include "document.h"
+#include "atomicfile.h"
+#include <sstream>
 
 
 ScribbleConfig::ScribbleConfig() : upconfig(NULL)
@@ -579,7 +581,10 @@ bool ScribbleConfig::saveConfigFile(const char* cfgfile, bool skipdefaults)
 {
   pugi::xml_document doc;
   saveConfig(doc.append_child("map"), skipdefaults);
-  return doc.save_file(PLATFORM_STR(cfgfile), "  ");
+  // whole or not at all (atomicfile.h): a config cut short loses the library path and the open tabs
+  std::ostringstream out;
+  doc.save(out, "  ");
+  return AtomicFileStream::writeFile(cfgfile, out.str());
 }
 
 // right now, these are only used when loading a config string, but I can imagine other uses

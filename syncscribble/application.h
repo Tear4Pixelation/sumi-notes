@@ -49,6 +49,10 @@ public:
   static int hostScreenWidth, hostScreenHeight;  // device pixels
 #endif
 
+  // px per unit images are kept at on save (savePicScaled): the ugui app's paintScale, which the Qt host
+  //  computes separately since its own paintScale is Qt's pixel ratio (setupUIScale)
+  static float imageSaveScale;
+
 //private:
   static bool runApplication;
   static bool glRender;

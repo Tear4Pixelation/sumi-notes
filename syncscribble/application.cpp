@@ -530,12 +530,30 @@ void PLATFORM_setImeText(const char* text, int selStart, int selEnd) {}
 // Windows DPI notes: GetDpiForMonitor(MDT_RAW_DPI) returns error (not supported) in Windows 8.1 VM
 // - GetDpiForMonitor(MDT_EFFECTIVE_DPI) is what SDL uses (returns 120; actual is 210 and 125% scaling)
 // - GetDeviceCaps(hdc, HORZSIZE or VERTSIZE) very unreliable; suggested approach is to read EDID with SetupAPI
+float Application::imageSaveScale = 1;
+
 void Application::setupUIScale(float horzdpi)
 {
   float pxRatio = 1.0f;
 #if SUMI_QT_HOST
   // no SDL window: Qt reports the ratio, and the scale is iOS's (150 units per inch at 1x)
   pxRatio = hostPxRatio;
+  // Images are downsampled on save to imageSaveScale px per unit (savePicScaled), for good: that is the
+  //  ugui app's paintScale, from the dpi it works out below for the same screen - on desktop the screen's
+  //  device pixels across over 11.2 in (2560 px: 1.53), on iOS pxRatio*150 as here.  This host's own
+  //  paintScale is Qt's ratio (the canvas works in logical px), 1 on that monitor, and saving with it kept
+  //  images (Noteful page backgrounds) a third coarser than ugui does.  Only the save uses this.
+  float uguiDpi = horzdpi;
+  if(uguiDpi <= 0) {
+#if PLATFORM_DESKTOP
+    if(hostScreenWidth > 0 && hostScreenHeight > 0)
+      uguiDpi = std::max(hostScreenWidth, hostScreenHeight)/11.2f;
+#endif
+    // iOS (ugui: pxRatio*150); Android ugui asks SDL for the panel's dpi, which the host does not have
+    if(uguiDpi <= 0)
+      uguiDpi = pxRatio * 150;
+  }
+  imageSaveScale = std::max(90, int(uguiDpi + 0.5f))/150.0;
   horzdpi = horzdpi > 0 && horzdpi < 700 ? horzdpi : pxRatio * 150;
   gui->paintScale = std::max(90, int(horzdpi + 0.5f))/150.0;
   gui->inputScale = pxRatio/gui->paintScale;
@@ -584,6 +602,7 @@ void Application::setupUIScale(float horzdpi)
   gui->inputScale = pxRatio/gui->paintScale;
   ScribbleView::unitsPerPx = 1/gui->paintScale;
   SvgLength::defaultDpi = 150;
+  imageSaveScale = gui->paintScale;
 
   painter->setAtlasTextThreshold(24 * gui->paintScale);  // 24px font is default for dialog titles
 }

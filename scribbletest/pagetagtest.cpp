@@ -2,7 +2,7 @@
 //  syncscribble/tagstore.cpp.  No GL context and no document, so they also build and run on their own:
 //
 //   g++ -std=c++14 -O2 -DNDEBUG -I . -I stb -I syncscribble -DPAGETAGTEST_MAIN
-//       scribbletest/pagetagtest.cpp syncscribble/tagstore.cpp -o pagetagtest && ./pagetagtest
+//       scribbletest/pagetagtest.cpp syncscribble/tagstore.cpp syncscribble/atomicfile.cpp -o pagetagtest && ./pagetagtest
 //   (one command, run from the repo root.)
 //
 // runPageTagTests() returns the number of failed checks and is also called from ScribbleTest::runAll().

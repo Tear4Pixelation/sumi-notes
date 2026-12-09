@@ -1,4 +1,5 @@
 #include "undopersist.h"
+#include "atomicfile.h"
 #include <sstream>
 #include <algorithm>
 #include "syncundo.h"
@@ -773,27 +774,10 @@ bool UndoPersist::save(ScribbleDoc* sd)
     out << record->text << "</step>\n";
   }
 
-  // temp file then rename, so a crash mid-write leaves the old sidecar or none, never half of one
+  // temp file then rename (atomicfile.h), so a crash mid-write leaves the old sidecar or none, never half of one
   if(!createPath(FSPath(dir)))
     return false;
-  std::string tempPath = sidecar + ".tmp";
-  std::string text = out.str();
-  {
-    FileStream tempFile(tempPath.c_str(), "wb");
-    if(!tempFile.is_open())
-      return false;
-    if(tempFile.write(text.data(), text.size()) != text.size() || !tempFile.flush()) {
-      tempFile.close();
-      removeFile(tempPath);
-      return false;
-    }
-  }
-#if PLATFORM_WIN
-  removeFile(sidecar);  // rename() does not replace on Windows
-#endif
-  bool ok = moveFile(FSPath(tempPath), FSPath(sidecar));
-  if(!ok)
-    removeFile(tempPath);
+  bool ok = AtomicFileStream::writeFile(sidecar.c_str(), out.str());
   cleanup();
   return ok;
 }
@@ -930,10 +914,12 @@ void UndoPersist::cleanup()
   long total = 0;
   for(const std::string& name : lsDirectory(FSPath(dir))) {
     FSPath file = FSPath(dir).child(name);
-    if(file.extension() != "undo" && file.extension() != "tmp")
+    // "tmp" from before atomicfile.h, "sumi-tmp" a write a crash cut short
+    bool temp = file.extension() == "tmp" || file.extension() == "sumi-tmp";
+    if(file.extension() != "undo" && !temp)
       continue;
     Timestamp mtime = getFileMTime(file);
-    if(now - mtime > MAX_AGE_SECS || file.extension() == "tmp") {
+    if(now - mtime > MAX_AGE_SECS || temp) {
       removeFile(file.path);
       continue;
     }
