@@ -31,6 +31,40 @@ struct PendingScan
   Image thumbnail{0, 0};
 };
 
+// The scan set without widgets: the photo being edited with its corners, filter and rotation, and the pages
+//  waiting.  The ugui ScanDialog drives it, and so does the Qt host's QML dialog (qthost.cpp,
+//  docs/agent/qt-spike.md "Document scanning"), so flattening, enhancing and the pending set are one code path.
+class ScanModel
+{
+public:
+  // a new photo for the set: the detected page outline (or an inset rectangle), no rotation; the filter
+  //  carries over from the previous page - a set is nearly always one kind of paper
+  bool setPhoto(Image photo);
+  bool hasPhoto() const { return !source.isNull() && source.width > 0 && source.height > 0; }
+  // flattened, enhanced and rotated; fast skips supersampling and the thread pool (a preview)
+  Image render(int maxDimension, bool fast) const;
+  Image renderPreview() const;
+  // flattens the photo at output size and files it under pending: in place of the page it reopened, or
+  //  after the others; the photo is released
+  bool commitCurrent();
+  // reopens a pending page's corners from its original photo
+  bool editPending(int index);
+  // Back from the corners: the photo is dropped, a reopened page keeps what it had
+  void dropPhoto();
+  // drops the pending pages whose entry in `selected` is set
+  void discard(const std::vector<char>& selected);
+  // the pages in order, leaving the set empty
+  std::vector<Image> takeResults();
+
+  Image source{0, 0};  // the photo being edited; null while only the grid is shown
+  Point quad[4];
+  int filter = SCAN_COLOR;
+  int quarterTurns = 0;
+  int editIndex = -1;  // the pending scan being redone, -1 for a new photo
+  bool gridShown = false;  // once the set has been seen as a grid, finishing a page returns to it
+  std::vector<PendingScan> pending;
+};
+
 class ScanDialog : public PopupDialog
 {
 public:
@@ -52,7 +86,6 @@ private:
   enum Step { CORNERS, FILTER, GRID };
   void showStep(Step newStep);
   void updatePreview();
-  Image renderScan(int maxDimension, bool fast);
   bool commitCurrent();
   void finishCurrent();
   void editPending(int index);
@@ -62,10 +95,7 @@ private:
   void updateGridBar();
   int selectedCount() const;
 
-  Image source;  // the photo being edited; null while only the grid is shown
-  int editIndex = -1;  // the pending scan being redone, -1 for a new photo
-  bool gridShown = false;  // once the set has been seen as a grid, finishing a page returns to it
-  std::vector<PendingScan> pending;
+  ScanModel model;
   std::vector<Button*> gridCells;
   std::vector<char> cellSelected;
 
@@ -81,6 +111,5 @@ private:
   Button* backBtn;
   Button* nextBtn;
   Button* addMoreBtn;
-  int quarterTurns = 0;
   Step step = CORNERS;
 };

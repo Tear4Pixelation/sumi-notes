@@ -114,6 +114,8 @@
     "line_axis",
     "format_color_fill",
     "border_outer",
-    "straighten"
+    "straighten",
+    "rotate_right",
+    "photo_camera"
   ]
 }

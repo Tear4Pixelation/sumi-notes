@@ -13,6 +13,7 @@
 #include "thumbnailprovider.h"
 #include "paperprovider.h"
 #include "cropprovider.h"
+#include "scanprovider.h"
 #include "pageprovider.h"
 #include "sumicanvas.h"
 #include "touchtest.h"
@@ -81,6 +82,7 @@ int main(int argc, char* argv[])
   engine.addImageProvider("thumb", new ThumbnailProvider());
   engine.addImageProvider("paper", new PaperProvider());
   engine.addImageProvider("crop", new CropProvider());
+  engine.addImageProvider("scan", new ScanProvider());
   engine.addImageProvider("page", new PageProvider());
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
       [](){ QCoreApplication::exit(1); }, Qt::QueuedConnection);

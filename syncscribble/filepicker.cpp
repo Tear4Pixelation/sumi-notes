@@ -107,6 +107,17 @@ static std::string globList(const std::vector<std::string>& exts, const char* se
 //  Not shown (asked inside a frame, or while another dialog waits) falls back to fallbackFn, a notice.
 static Status systemPick(bool save, const char* title, const std::string& name, const char* exts, std::string* result)
 {
+  // SUMI_FILE_PICKER=fixed:/a.jpg[,/b.jpg...] answers each pick with the next path, round robin, without
+  //  showing anything (scripted runs in the agent display: a scan's Add More with different photos)
+  const char* forced = getenv("SUMI_FILE_PICKER");
+  if(forced && StringRef(forced).startsWith("fixed:")) {
+    static size_t nextFixed = 0;
+    std::vector<std::string> fixedPaths = splitStr<std::vector>(forced + strlen("fixed:"), ',', true);
+    if(fixedPaths.empty())
+      return CANCELLED;
+    *result = fixedPaths[nextFixed++ % fixedPaths.size()];
+    return PICKED;
+  }
   std::vector<char> path(4096);
   int answer = SumiHost::askFilePath(save, title, name.c_str(), exts ? exts : "", path.data(), int(path.size()));
   if(answer == SumiHost::FILE_NOT_SHOWN)

@@ -114,5 +114,7 @@ var codepoints = {
     "ic_tag": 0xE9EF,
     "line_axis": 0xEA9A,
     "music_note": 0xE3A1,
+    "photo_camera": 0xE3B0,
+    "rotate_right": 0xE41A,
     "straighten": 0xE41C
 }

@@ -567,6 +567,66 @@ original (`__crop`/`__croporig`) and the single undo step are ImageCropDialog's.
 - Not verified: Share (no portal in the agent display), Keep white (needs a PDF background; built since "PDF import"),
   a pen on the handles, the mouse wheel. The ugui build's dialog was only compile-checked after the split.
 
+## Document scanning (`ScanDialog.qml`, `CameraDialog.qml`, `scanprovider.*`; core: [document-scanning.md](document-scanning.md))
+
+Scan Document (the "+" menu) and Scan Document as Page (the Add Page menu) run the core's own capture and
+imaging; QML shows the steps. The pages that reach the document are the ugui dialog's: same detection, warp,
+enhance, output size, insert path and single undo step.
+- **One model, two frontends.** The ugui `ScanDialog`'s state and logic moved into `ScanModel` (`scandialog.h`,
+  no widgets): the photo, quad, filter, quarter turns, the pending set (`PendingScan`, photo kept as JPEG),
+  `render()`, `commitCurrent()`, `editPending()`, `discard()`, `takeResults()`. The ugui dialog now drives a
+  `ScanModel` (its `ScanCornerWidget` edits the model's quad in place); the host keeps one in a `ScanSession`.
+- **Entry**: `ScribbleApp::finishScan()` in host builds calls `SumiHost::receiveScanPhoto(photo, asPage)`
+  (`qthost_core.h`) instead of the modal dialog: the first photo opens the session, a photo arriving while one
+  is open (Add More) joins it as a new corner step. The step (corners / filter / grid) lives in the session, not
+  in QML, because the camera's Capture delivers a photo later, from outside the dialog. `scanState()`'s
+  revision is in `uiStateHash`; `SumiCanvas.scanStep`/`scanRevision` follow it, and the dialog opens on a
+  non-zero step and closes on zero.
+- **Done / Add More are the ugui rules**, in `qthost.cpp`: Done on the filter step commits; a lone page with no
+  grid seen is inserted at once, otherwise the grid shows; the grid's Done inserts the set
+  (`insertScanPages()` as pages, `ScribbleArea::insertImages()` as images, one undo step either way). Add More
+  commits the page in hand, shows the grid, then calls `captureScan()`: the file picker waits inside that call
+  (nested loop, as every host picker), the camera returns at once and its Capture comes back later through
+  `finishScan()`. Back from a new photo's corners drops it (to the grid); Cancel / Escape drop the whole set
+  and close any camera.
+- **Images**: `image://scan/photo|preview|thumb/<i>|camera/<revision>` (`ScanProvider`, the `CropProvider`
+  pattern). The photo is served full size and cached (`cache: true`, unique revision per photo) so the
+  magnifier shares the texture. A preview is rendered in the core on Next, a filter change and Rotate.
+- **Corner editor, ugui's rules in QML**: a press anywhere grabs the nearest corner (no hit radius), the
+  corner moves `scanDragRatio` (0.4) of the pointer's travel, a move that would fold the quad is refused
+  (`scanQuadValid` = the core's `isConvexQuad`), clamped to the photo. The quad is local while dragging and sent
+  on release (`scanSetQuad`). The magnifier (150 px, 3 logical px per photo px, crosshair) sits on the side away
+  from the corner, as ugui's loupe.
+- **Look**: header with Back (when the core allows it) / title / close; the photo, preview or grid on its own
+  `scanBackdrop` surface; the filters as a connected choice group (Settings' look, the picked one a pill with a
+  check) plus a separate Rotate choice (`rotate_right`, added to the symbol font with `photo_camera`); the
+  bottom row holds only the ways forward, Add More left and Next / Done right with space between (the ugui
+  rule). The grid is the Pages view's selection look (badge on every page, ring when picked, page bottom
+  aligned in a fixed 132x176 slot, number under it) with the floating bar as connected `ToolbarSegment`s:
+  fixed-width count ("2 pages" / "1 selected"), Edit Corners (exactly one picked) and Discard (danger),
+  disabled rather than hidden. Tokens under `scan*` / `camera*`.
+- **Camera: the core's backend, not Qt Multimedia.** `captureScan()` in host builds calls
+  `SumiHost::openCamera(cameras)` where ugui opens `CameraDialog`; the session holds `Camera::open()`'s
+  stream, `CameraDialog.qml` polls `cameraPoll()` every `cameraPollMs` (30, CameraDialog's timer) and shows
+  `image://scan/camera/<frameRevision>`. So V4L2's device filtering, the largest frame size and the MJPEG
+  Huffman-table fix stay in one place, and Windows/macOS get their backends for free. Capture closes the camera
+  first, then `finishScan()`; Choose File... closes it and runs `pickImage()`; several cameras show as buttons.
+- **Test hooks**: `SUMI_CAMERA=none` skips the camera (as before); new `SUMI_CAMERA=fail` offers one camera at
+  a path that does not exist, so the failure path shows without touching a real webcam. The host picker now
+  honours `SUMI_FILE_PICKER=fixed:/a.jpg,/b.jpg` too, round robin (the ugui build already took one path).
+- Verified in the agent display with PIL photos (a rotated, perspective-skewed ruled page on a dark wood
+  texture, 1600x1200): corners auto-detected on both photos; a corner drag with the magnifier showing (0.4 of
+  the travel); the filter step with Black and white and Rotate; Done on a lone page inserted it as an image
+  (selected), undo removed it; as pages: Add More twice (3 pending), the grid, Discard of page 3, Edit Corners
+  on page 2 (reopened from its photo with its quad), rotated, Done back to the grid with page 2 redone in
+  place, Done inserted 2 pages after page 1 (2/3), **one** undo removed both; Escape and the cross cancel and
+  a new scan opens afterwards; Back from a new photo's corners returns to the grid without it. Camera with
+  `SUMI_CAMERA=fail`: "The camera could not be opened", Capture disabled, Choose File... opened the scan;
+  Add More opened the camera over the scan dialog and closing it left the grid. **No real camera frame was
+  shown**: the agent display has no camera and the machine's own webcam was deliberately not opened.
+- Not verified: a live camera (frames, Capture, switching cameras), the ugui `ScanDialog` at run time after the
+  `ScanModel` split (compile-checked only), a pen or touch on the corners.
+
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
 
 Floating, it closes on a press anywhere over the canvas, except on the sidebar button: that press used to
@@ -1324,7 +1384,7 @@ for an insert.
 - Icons read from the source tree, no mobile build.
 - Not in the Qt UI yet (snackbar instead): every ugui dialog except Settings, Create Notebook, the crop
   dialog, the message boxes, Page Setup (and layout editing), Change Margin, the theme picker, Create Link,
-  the file pickers, the import busy box and the insert-page prompt.
+  the file pickers, the import busy box, the insert-page prompt, Scan Document and the camera.
   The canvas background and paper are still the core's.
 - New (Ctrl+N) skips the core's theme question for a new document, so it posts a "not in the Qt UI" notice
   while the untitled tab opens.

@@ -4,6 +4,7 @@
 //  qthost_api.h this header is never included by the Qt side.
 
 #include "scribblearea.h"
+#include "camera.h"
 
 namespace SumiHost {
 
@@ -16,5 +17,13 @@ void openImageEditCrop(ScribbleArea* area, ScribbleArea::ImageEditRequest&& requ
 // Create Link (qt-spike.md "Create Link"), opened where ugui opens LinkDialog: a LinkModel for `doc`, shown by
 //  the QML dialog, whose accept calls LinkModel::apply as LinkDialog's OK does
 void openLinkDialog(ScribbleDoc* doc);
+
+// Document scanning (qt-spike.md "Document scanning"), where ScribbleApp::finishScan opens the ugui ScanDialog:
+//  the first photo opens a scan session (a ScanModel) that the QML dialog shows, a photo arriving while one is
+//  open (Add More) joins it.  The QML Done inserts the set the way finishScan does after its dialog.
+void receiveScanPhoto(Image photo, bool asPage);
+// where captureScan opens the ugui CameraDialog: the core's Camera backend, its frames shown by QML; Capture
+//  hands the frame to ScribbleApp::finishScan, Choose File runs pickImage
+void openCamera(std::vector<CameraInfo> cameras);
 
 }  // namespace SumiHost

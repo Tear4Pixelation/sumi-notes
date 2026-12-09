@@ -521,6 +521,68 @@ int cropOutline(int shapeKind, const float* rect, const float* pointsXY, int poi
 bool finishCrop(int choice, int shapeKind, const float* rect, const float* pointsXY, int pointCount, float radius);
 void cancelCrop();
 
+// --- document scanning (docs/agent/document-scanning.md; qt-spike.md "Document scanning"): Scan Document opens
+//  a session in the core (ScanModel, the ugui ScanDialog's state) when the first photo arrives; QML shows its
+//  step and images and sends the user's edits back.  All imaging (detection, warp, enhance) stays in the core.
+//  Steps are the ugui dialog's: the corners, the filter (the flattened result), the review grid of pending pages.
+enum ScanStep { SCAN_NONE = 0, SCAN_CORNERS = 1, SCAN_FILTER = 2, SCAN_GRID = 3 };
+struct ScanState {
+  int step;                     // ScanStep; SCAN_NONE while no dialog is wanted
+  unsigned int revision;        // changes whenever the core changes anything below (a photo arrives, a step)
+  unsigned int photoRevision;   // a new number for every photo shown on the corner step
+  unsigned int previewRevision; // a new number for every preview render (filter step)
+  int photoWidth, photoHeight;  // the photo being edited, 0 on the grid
+  float quad[8];                // its corners in photo pixels, x, y clockwise from the top left
+  int filter;                   // ScanFilter: 0 Original, 1 Color document, 2 Greyscale, 3 Black and white
+  int quarterTurns;
+  int pendingCount;             // pages waiting in the set
+  int editIndex;                // the pending page whose corners are reopened, -1 for a new photo
+  bool gridShown;               // Done on the filter step returns to the grid rather than inserting
+  bool asPage;                  // Scan Document as Page: the set becomes pages, else images on the page
+};
+bool scanState(ScanState* out);
+// the photo being edited at full size, the filter step's preview, a pending page's thumbnail; RGBA to `sink`
+bool scanPhoto(ThumbnailSink sink, void* context);
+bool scanPreview(ThumbnailSink sink, void* context);
+bool scanThumbnail(int index, ThumbnailSink sink, void* context);
+// a quad (photo pixels, 4 x, y pairs) that would not fold over itself: a drag to anything else is refused
+bool scanQuadValid(const float* quadXY);
+void scanSetQuad(const float* quadXY);
+void scanNext();                  // corners -> filter, rendering the preview
+void scanSetFilter(int filter);   // and render the preview again
+void scanRotate();                // a quarter turn clockwise
+void scanBack();                  // filter -> corners; corners -> grid, dropping that photo
+// Done: on the filter step the page joins the set, and a lone page (no grid seen) is inserted at once; on
+//  the grid the whole set is inserted as one undo step.  True when the set was inserted (the session ends).
+bool scanDone();
+// Add More: the page in hand joins the set, the grid shows, and the next photo is fetched (camera dialog,
+//  file picker - the picker waits inside this call); it arrives as a new corner step
+void scanAddMore();
+void scanEditPending(int index);  // reopen a pending page's corners
+void scanDiscard(const int* indices, int count);
+void scanCancel();                // drops every pending page
+
+// --- the desktop camera (camera.h backends; the ugui CameraDialog): open while `open`; QML polls cameraPoll
+//  from a timer as CameraDialog's timer does, and shows the newest frame (cameraFrame)
+struct CameraState {
+  bool open;
+  int cameraCount;              // more than one: a camera menu
+  int current;
+  unsigned int frameRevision;   // a new number for every frame taken from the backend
+  int frameWidth, frameHeight;  // 0 until the first frame
+};
+bool cameraState(CameraState* out);
+int cameraName(int index, char* out, int maxLen);
+// "Starting camera..." or the backend's error while there is no frame; "" once frames arrive
+int cameraMessage(char* out, int maxLen);
+// takes the newest frame if one arrived; true when there is a new one (frameRevision changed)
+bool cameraPoll();
+bool cameraFrame(ThumbnailSink sink, void* context);
+void cameraSelect(int index);
+void cameraCapture();     // the frame shown goes to the scan; the camera is closed first
+void cameraChooseFile();  // closed, then the file picker
+void cameraCancel();
+
 // --- Page Setup, Change Margin and Theme (docs/agent/qt-spike.md "Page Setup, margin and theme dialogs"):
 //  ScribbleApp::showPageSetup / changeMargin / showThemePicker ask for the dialog here instead of opening the
 //  ugui one; the host polls dialogRequest (it is in uiStateHash), clears it, and shows its own.  Each accept
