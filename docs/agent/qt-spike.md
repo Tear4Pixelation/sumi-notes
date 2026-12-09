@@ -597,6 +597,46 @@ as in the ugui app on Linux.
   drops a finger stroke). Pressure is 1 unless the screen reports it; the contact diameter is passed when the
   device has `Capability::Area`.
 
+**The overlay trap (fixed 2026-12-09; it broke every finger and pen, desktop and iPad).** Qt Quick Controls'
+overlay (`Overlay.overlay`) is visible, full window and accepts every button whenever it has *any* child item
+(qquickoverlay.cpp, constructor and `itemChange`), and a visible overlay installs itself as an event filter on the
+window and returns true for every touch event and left mouse press, delivering them to Qt Quick itself
+(`QQuickOverlay::eventFilter`). `PlainTooltip.qml` lives in the overlay for good, so: (1) the window filter,
+installed earlier and so run later, never saw a finger - Qt Quick turned it into a mouse press that `SumiPane`
+drops (`fromTouch`), so a finger did nothing on the canvas while QML controls worked; (2) `topmostInputItem` hit
+the overlay, so `paneAt` was always null and every tablet press was left to Qt, which synthesized a mouse press
+with no pressure - the Pencil drew as a mouse (or panned: a config with `penType` detected has `mouseMode` pan).
+Now the filter is on the **application** (`qApp->installEventFilter`, run before any object's filters;
+`eventFilter` still looks only at the window's events), and `topmostInputItem` counts the overlay only while a
+popup is open (a visible `QQuickPopupItem` child) - then the press is Qt's, as a popup needs.
+
+**Touch positions are `QEventPoint::position()`**, not `scenePosition()`: at the window filter Qt has set the scene
+position to the *global* one (qguiapplication.cpp `processTouchEvent`: "make the *scene* position the same as the
+*global* position"); Qt Quick fixes it only later (`translateTouchEvent`). Same in cage (window at 0,0), off by the
+window's position anywhere else.
+
+**What Qt 6.12 on iOS delivers** (qtbase `src/plugins/platforms/ios`, tag v6.12.0): fingers as `QTouchEvent` from
+one device, `"touchscreen"` (`DeviceType::TouchScreen`, `PointerType::Finger`, `Capability::Position`, plus
+`Pressure` only on 3D Touch screens - never on an iPad), point ids counting up, no contact size
+(`area` is a zero size rect, so `palmThreshold` cannot work; the pen-down rule still rejects a palm during a
+stroke) (qiosintegration.mm 82-89, quiview.mm `handleTouches`). The Pencil (`UITouchTypePencil`) is kept out of the
+touch points and sent as `QTabletEvent` (Press/Move/Release from its coalesced touches, hover as TabletMove with no
+button) on device `"Apple Pencil"` (`DeviceType::Stylus`, `PointerType::Pen`, pressure, tilt, rotation, hover)
+(quiview.mm `touchesBegan`, `handleTouches`, `handleTabletEvent`), pressure `force / maximumPossibleForce` (0 on the
+first touch); the iOS plugin turns off platform mouse synthesis for it, so Qt makes a mouse event only from an
+*unaccepted* tablet event (qiosintegration.mm 91, qguiapplication.cpp `processTabletEvent`). The host scales the
+pressure to the ugui app's `force / 2` (`tabletPressure`), and on iOS only a `SumiPane` mouse event from a Stylus
+device is drawn as the pen (`paneStylusMouse`, with the last tablet event's pressure) in case a tablet press is
+ever left to Qt again. A touch point from a Stylus device or with a Pen/Eraser pointer type takes the pen path.
+
+**Input diagnostics** (Settings > Advanced > Expert > Input diagnostics; config `inputDiagnostics`; env
+`SUMI_INPUT_DIAGNOSTICS=1`): `InputDiagnostics.qml` over everything shows the last 16 pointer events the window
+filter saw - type, `DeviceType/PointerType 'name' #systemId`, point count, pressure, window and global position, the
+path (`pen`, `touch`, or `Qt (reason)`: not a touch screen, gesture began on a control, not over a pane, core busy)
+and for a press the item `paneAt` found; a pane adds `pane N press -> mouse | pen (from Qt's mouse) | ignored (...)`.
+Moves of one gesture are one line counted up; every line also goes to the log (`input: ...`, the device console on
+iOS).
+
 **Verified only with synthetic touch** (no touch screen in the agent display; cage's headless output has no
 touch seat, and a uinput device would land on the user's real session, not cage). `touchtest.{h,cpp}`
 (debug builds with Qt GuiPrivate; env `SUMI_TOUCHTEST=<command file>`) feeds
@@ -1607,7 +1647,22 @@ a file of that name is on the default branch; a run uses the dispatched branch's
 - **Resources from the bundle**: `sumiResourcePath()` (`iconprovider.cpp`) - on iOS `icons/` and `qtfonts/` beside
   the executable and the scribbleres fonts plus `Intro.svg` at the bundle's top, where the core's `appDir`
   (`SDL_GetBasePath()`) finds them; copied by a POST_BUILD step in `ios.cmake`. Desktop still reads the source tree.
-- `Window.Maximized` on iOS/Android (Main.qml), so the window is the screen less the status bar, not 1100 x 820.
+- **Edge to edge, safe area, window controls.** `Window.Maximized` plus `Qt.ExpandedClientAreaHint` on iOS/Android
+  (Main.qml): Qt then keeps the maximized geometry at the whole UIWindow instead of cutting the safe area off
+  (qioswindow.mm `setWindowState`; without the hint the status bar was a black strip), re-applies it on every
+  layout so the window follows iPadOS resizing (qiosviewcontroller.mm `viewDidLayoutSubviews`), and picks
+  `UIStatusBarStyleDefault` (qiosviewcontroller.mm `updateStatusBarProperties`), whose text follows the UIWindow's
+  light/dark style - `iosSetDarkAppearance` (`ios/iosplatform.mm`) sets `overrideUserInterfaceStyle` from the app
+  theme. The UI pads itself with QML `SafeArea` (Qt 6.9+): the top bar takes the top inset as padding with its
+  surface under the status bar, nothing below it takes any (as ugui, [document-library.md](document-library.md)
+  "Top inset"); the bottom inset (home indicator) keeps the canvas, home screen and pinned sidebar above it as the
+  old maximized window did. iPadOS 26 window controls are **not** in the safe area for an app built with the
+  iOS 26 SDK (only apps in compatibility mode get a top inset for them): `iosWindowControlsInsets` reads
+  `UIViewLayoutRegion safeAreaLayoutRegionWithCornerAdaptation:` (horizontal and vertical) with
+  `edgeInsetsForLayoutRegion:` on Qt's view, and the top bar adds the horizontal excess to its leading padding
+  (`SumiCanvas.windowControlsLeading`, re-read on resize and safe area changes and 250 ms later).
+  `UIRequiresFullScreen` is false. The workflow prints the SDK's `LayoutRegion` declarations and Qt's
+  `QT_FEATURE_tabletevent` before configuring.
 - No Qt image format plugins (`qt_import_plugins(... EXCLUDE_BY_TYPE imageformats)`): the UI decodes no image
   itself, and Qt's libjpeg would meet MuPDF's (libjpeg 9) in one static link.
 - **Minimum iOS 18** (`MinimumOSVersion` 18, Qt 6.12's deployment target; the ugui build allows 15). Xcode 26.6 on
@@ -1616,9 +1671,10 @@ a file of that name is on the default branch; a run uses the dispatched branch's
   entitlements (team N3X8XH24MK, `get-task-allow` false), `codesign --verify --strict`, fonts/`Intro.svg` at the top,
   `icons/` (130 SVGs) and `qtfonts/`, the iOS platform plugin and every QML module the UI imports statically
   registered, one libjpeg (MuPDF's). Qt also adds its own `LaunchScreen.storyboardc`; the plist names `LaunchView`.
-- Untested on a device (nothing here has run on an iPad): Apple Pencil pressure (Qt delivers the Pencil as
-  `QTabletEvent` or as a stylus touch point - both reach `penInput`), palm rejection (`palmThreshold` needs the
-  touch diameter, passed when Qt reports `Capability::Area`), the pickers and camera over Qt's view controller,
+- First iPad run (IPA c3bf4a8): the Pencil drew as a finger/mouse, a finger did nothing on the canvas, a black
+  status bar strip, window controls over the top bar - see "Touch" (the overlay trap) and the bullet above. Still
+  untested on a device: the fixes for those, Pencil pressure feel (scaled to ugui's `force / 2`), palm size
+  rejection (impossible through Qt: no contact size), the pickers and camera over Qt's view controller,
   the share sheet's popover anchor, "Open in Sumi" from Files (Qt's app delegate gets the URL, not ioshelper's
   `SDLUIKitDelegate(Drop)`: very likely not handled), the home screen's and Pages view's own Qt `FileDialog`s
   (Qt's iOS document picker; security-scoped URLs), safe areas with the status bar shown, rotation, and resume.

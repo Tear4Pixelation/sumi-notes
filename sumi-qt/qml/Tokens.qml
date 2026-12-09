@@ -778,6 +778,15 @@ QtObject {
     readonly property int snackbarMargin: 24
     readonly property int snackbarDurationMs: 4000
 
+    // --- input diagnostics (InputDiagnostics.qml): a developer readout, styled as the snackbar's inverse surface ---
+    readonly property color diagnosticsContainer: Qt.alpha(MaterialColors.inverseSurface, 0.85)
+    readonly property color textOnDiagnostics: MaterialColors.inverseOnSurface
+    readonly property int diagnosticsCorner: 8
+    readonly property int diagnosticsPadding: 8
+    readonly property int diagnosticsMargin: 8
+    readonly property int diagnosticsTextSize: 10
+    readonly property real diagnosticsMaxWidthFraction: 0.7   // of the window
+
     // --- tooltips (PlainTooltip.qml, RichTooltip.qml): androidx Compose material3 Tooltip.kt and
     //  tokens/PlainTooltipTokens.kt, RichTooltipTokens.kt ---
     // plain: on any button the mouse rests on (Tooltips.qml), never from touch

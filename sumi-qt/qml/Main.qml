@@ -13,8 +13,14 @@ Window {
     id: window
     width: 1100
     height: 820
-    // iOS/Android: the screen less the status bar and the other safe area edges, not the desktop's 1100 x 820
-    visibility: Qt.platform.os === "ios" || Qt.platform.os === "android" ? Window.Maximized : Window.AutomaticVisibility
+    readonly property bool mobile: Qt.platform.os === "ios" || Qt.platform.os === "android"
+    // iOS/Android: the whole UIWindow (it follows the window as iPadOS resizes it), not the desktop's 1100 x 820.
+    //  ExpandedClientAreaHint draws under the status bar, edge to edge as the ugui app: Qt then keeps the
+    //  maximized geometry at the full window and sets UIStatusBarStyleDefault, whose text follows the window's
+    //  light/dark style (qioswindow.mm setWindowState, qiosviewcontroller.mm updateStatusBarProperties).  The
+    //  safe area is then the UI's to keep clear (safeArea below)
+    visibility: mobile ? Window.Maximized : Window.AutomaticVisibility
+    flags: mobile ? (Qt.Window | Qt.ExpandedClientAreaHint) : Qt.Window
     visible: true
     title: qsTr("Sumi")
     // the sidebar's state, kept where the ugui sidebar keeps it (sidebarVisible/Pinned/Left/View)
@@ -68,10 +74,31 @@ Window {
         value: !canvas.lightTheme
         when: canvas.ready
     }
+    // iOS: the status bar's text, over the app's own background, follows the theme (iosplatform.mm)
+    readonly property bool darkAppearance: canvas.ready && !canvas.lightTheme
+    onDarkAppearanceChanged: canvas.applySystemAppearance(darkAppearance)
+    Component.onCompleted: canvas.applySystemAppearance(darkAppearance)
+
+    // The window's safe area (Qt 6.9+ SafeArea; 0 on desktop): the status bar, a portrait iPhone's notch, the
+    //  home indicator.  As in the ugui app (docs/agent/document-library.md, "Top inset") the top bar takes the top
+    //  inset as padding above itself, its surface reaching under the status bar, and nothing below it takes any;
+    //  the bottom edge keeps the home indicator clear as the maximized window did before.  The iPadOS 26 window
+    //  controls are not part of it (iosplatform.mm): the top bar's leading padding adds them
+    Item {
+        id: safeArea
+        anchors.fill: parent
+        readonly property real marginTop: SafeArea.margins.top
+        readonly property real marginLeft: SafeArea.margins.left
+        readonly property real marginRight: SafeArea.margins.right
+        readonly property real marginBottom: SafeArea.margins.bottom
+    }
 
     TopBar {
         id: topBar
         canvas: canvas
+        insetTop: safeArea.marginTop
+        insetLeft: safeArea.marginLeft + canvas.windowControlsLeading
+        insetRight: safeArea.marginRight
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -105,6 +132,7 @@ Window {
         visible: window.framed
         anchors.top: topBar.bottom
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: safeArea.marginBottom
         x: window.sidebarOnLeft ? 0 : window.width - width
         width: Tokens.sidebarWidth
         canvas: canvas
@@ -129,7 +157,7 @@ Window {
         // the pane: the sidebar's own padding is the gap on its side, paneMargin elsewhere
         anchors.leftMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.sidebarWidth : Tokens.paneMargin
         anchors.rightMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.paneMargin : Tokens.sidebarWidth
-        anchors.bottomMargin: window.framed ? Tokens.paneMargin : 0
+        anchors.bottomMargin: (window.framed ? Tokens.paneMargin : 0) + safeArea.marginBottom
         onNotice: text => snackbar.show(text)
         // the core's confirmations and errors; it waits for the answer unless id is 0
         onMessageBoxRequested: (id, type, title, message, buttons) => messageDialog.show(id, type, title, message, buttons)
@@ -143,6 +171,7 @@ Window {
         // the outline and layers are listed only while a sidebar shows them
         listsWanted: window.sidebarOpen
         onReadyChanged: if (ready) {
+            canvas.inputDiagnostics = canvas.inputDiagnostics || canvas.configInt("inputDiagnostics", 0) !== 0
             window.loadSidebarState()
             window.homeShown = canvas.tabs.length === 0
                 || (!canvas.commandLineDocument && canvas.configInt("reopenLastDoc", 1) === 0)
@@ -368,6 +397,7 @@ Window {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: safeArea.marginBottom
         canvas: canvas
         textDialog: textDialog
         confirmDialog: confirmDialog
@@ -550,5 +580,15 @@ Window {
         enabled: !window.coreShortcuts.some(entry => entry.key === "Ctrl+Shift+Z")
         sequence: "Ctrl+Shift+Z"
         onActivated: canvas.trigger("actionRedo")
+    }
+
+    // Settings > Advanced > Input diagnostics: over everything, popups included, and never in the way of input
+    InputDiagnostics {
+        canvas: canvas
+        z: 2000000
+        anchors.right: parent.right
+        anchors.top: topBar.bottom
+        anchors.rightMargin: Tokens.diagnosticsMargin + safeArea.marginRight
+        anchors.topMargin: Tokens.diagnosticsMargin
     }
 }

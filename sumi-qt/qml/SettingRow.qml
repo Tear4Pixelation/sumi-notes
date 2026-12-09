@@ -36,12 +36,22 @@ Item {
     }
     readonly property var value: {
         settings.revision  // re-read after any write
+        if (entry.key === "inputDiagnostics")
+            return canvas.inputDiagnostics
         if (!pref)
             return undefined
         const stored = canvas.prefValue(pref.name, pref.type)
         return entry.valueAlias && entry.valueAlias[String(stored)] !== undefined ? entry.valueAlias[String(stored)] : stored
     }
-    function write(newValue) { canvas.setPref(pref.name, pref.type, newValue) }
+    function write(newValue) {
+        // the host's switch: kept in the core's config so it is on again from the next start
+        if (entry.key === "inputDiagnostics") {
+            canvas.inputDiagnostics = !!newValue
+            canvas.setConfigInt("inputDiagnostics", newValue ? 1 : 0)
+            return
+        }
+        canvas.setPref(pref.name, pref.type, newValue)
+    }
 
     // dimmed (38%, not interactive) while a pref it depends on is off, with which one in its supporting text
     readonly property var missing: {

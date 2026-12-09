@@ -15,7 +15,7 @@ set(SUMI_IOS_RESOURCES
   "${SUMI_ROOT}/scribbleres/Assets.xcassets"
   "${SUMI_ROOT}/syncscribble/ios/LaunchView.xib"
 )
-target_sources(SumiQt PRIVATE ${SUMI_IOS_RESOURCES})
+target_sources(SumiQt PRIVATE ${SUMI_IOS_RESOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/ios/iosplatform.mm")
 
 set_target_properties(SumiQt PROPERTIES
   OUTPUT_NAME Sumi

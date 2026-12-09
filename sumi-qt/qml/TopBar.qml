@@ -70,7 +70,12 @@ Rectangle {
         }
     }
 
-    implicitHeight: Tokens.topBarHeight
+    // the window's safe area (Main.qml): the bar's surface reaches under the status bar and its controls sit
+    //  below it, and clear of a notch or the iPadOS window controls at the sides; all 0 on desktop
+    property real insetTop: 0
+    property real insetLeft: 0
+    property real insetRight: 0
+    implicitHeight: Tokens.topBarHeight + insetTop
     // the window's surface shows through: the canvas color, or the frame's while the sidebar is pinned
     color: "transparent"
 
@@ -80,8 +85,9 @@ Rectangle {
     IconButton {
         id: home
         anchors.left: parent.left
-        anchors.leftMargin: Tokens.topBarPaddingH
+        anchors.leftMargin: Tokens.topBarPaddingH + bar.insetLeft
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: bar.insetTop / 2
         icon: "ic_menu_home"
         // ugui's title button, which opens the library
         tooltip: bar.canvas.translate("Documents")
@@ -99,6 +105,7 @@ Rectangle {
         anchors.right: viewButton.visible ? viewButton.left : overflowButton.left
         anchors.rightMargin: Tokens.topBarSpacing
         anchors.top: parent.top
+        anchors.topMargin: bar.insetTop
         anchors.bottom: parent.bottom
         clip: true
         // the top tab bar setting, on by default; library only, the documents are reached through the
@@ -176,6 +183,7 @@ Rectangle {
         anchors.right: overflowButton.left
         anchors.rightMargin: Tokens.topBarSpacing
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: bar.insetTop / 2
         icon: "ic_menu_view"
         tooltip: bar.canvas.translate("View")
         // the view menu is the editor's
@@ -187,8 +195,9 @@ Rectangle {
     IconButton {
         id: overflowButton
         anchors.right: parent.right
-        anchors.rightMargin: Tokens.topBarPaddingH
+        anchors.rightMargin: Tokens.topBarPaddingH + bar.insetRight
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: bar.insetTop / 2
         icon: "ic_menu_overflow"
         tooltip: bar.canvas.title("actionOverflow_Menu")
         highlighted: bar.overflowMenuOpen

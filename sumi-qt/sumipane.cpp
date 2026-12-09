@@ -130,23 +130,66 @@ static bool fromTouch(const QMouseEvent* event)
   return device && device->type() == QInputDevice::DeviceType::TouchScreen;
 }
 
+// A mouse event Qt made from a tablet event the window filter left to it.  Only on iOS, where the platform
+//  plugin turns off its own mouse synthesis for the Pencil (qiosintegration.mm: setPlatformSynthesizesMouse(false))
+//  and so every such event comes from QGuiApplicationPrivate::processTabletEvent, for an unaccepted tablet
+//  event only.  Desktop platforms send their own mouse events beside the tablet's, which stay mouse input.
+static bool fromStylus(const QMouseEvent* event)
+{
+#ifdef Q_OS_IOS
+  const QPointingDevice* device = event->pointingDevice();
+  if(!device)
+    return false;
+  const QPointingDevice::PointerType pointerType = device->pointerType();
+  return device->type() == QInputDevice::DeviceType::Stylus || pointerType == QPointingDevice::PointerType::Pen
+      || pointerType == QPointingDevice::PointerType::Eraser;
+#else
+  Q_UNUSED(event);
+  return false;
+#endif
+}
+
 void SumiPane::mousePressEvent(QMouseEvent* event)
 {
-  if(fromTouch(event) || !m_canvas || !m_canvas->paneMouse(this, event, SumiCanvas::PanePress))
-    event->ignore();
-  else
+  bool taken = false;
+  QString path;
+  if(!m_canvas)
+    path = QStringLiteral("ignored (no canvas)");
+  else if(fromStylus(event)) {
+    taken = m_canvas->paneStylusMouse(this, event, SumiCanvas::PanePress);
+    path = taken ? QStringLiteral("pen (from Qt's mouse)") : QStringLiteral("ignored (core busy)");
+  }
+  else if(fromTouch(event))
+    path = QStringLiteral("ignored (a finger Qt kept)");
+  else {
+    taken = m_canvas->paneMouse(this, event, SumiCanvas::PanePress);
+    path = taken ? QStringLiteral("mouse") : QStringLiteral("ignored (core busy)");
+  }
+  if(m_canvas && m_canvas->inputDiagnostics())
+    m_canvas->logInput(QStringLiteral("  pane %1 press -> %2").arg(m_pane).arg(path));
+  if(taken)
     event->accept();
+  else
+    event->ignore();
 }
 
 void SumiPane::mouseMoveEvent(QMouseEvent* event)
 {
-  if(m_canvas)
+  if(!m_canvas)
+    return;
+  if(fromStylus(event))
+    m_canvas->paneStylusMouse(this, event, SumiCanvas::PaneMove);
+  else
     m_canvas->paneMouse(this, event, SumiCanvas::PaneMove);
 }
 
 void SumiPane::mouseReleaseEvent(QMouseEvent* event)
 {
-  if(m_canvas)
+  if(!m_canvas)
+    return;
+  if(fromStylus(event))
+    m_canvas->paneStylusMouse(this, event, SumiCanvas::PaneRelease);
+  else
     m_canvas->paneMouse(this, event, SumiCanvas::PaneRelease);
 }
 

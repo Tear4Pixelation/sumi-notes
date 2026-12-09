@@ -5,6 +5,10 @@
 #   cmake -S sumi-qt -B sumi-qt/build && ../tools/build-gate.sh cmake --build sumi-qt/build
 cmake_minimum_required(VERSION 3.21)
 project(SumiQt LANGUAGES C CXX)
+# iOS: ios/iosplatform.mm (UIKit safe area, window controls, status bar appearance)
+if(IOS)
+  enable_language(OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -121,6 +125,7 @@ qt_add_qml_module(SumiQt
     qml/PlainTooltip.qml
     qml/RichTooltip.qml
     qml/HelpPopup.qml
+    qml/InputDiagnostics.qml
     qml/NavigationBar.qml
     qml/EditorMenus.qml
     qml/PaperChooser.qml

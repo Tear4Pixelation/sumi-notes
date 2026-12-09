@@ -84,6 +84,13 @@ jobs:
           echo "PROFILE_PATH=$PROFILE_PATH"
           echo "KEYCHAIN_PATH=$KEYCHAIN_PATH"
         } >> $GITHUB_ENV
+    - name: Report the SDK and Qt features the input and safe area code relies on
+      # read-only facts for docs/agent/qt-spike.md ("Touch", "iOS build"): whether Qt's iOS build delivers the Pencil as
+      #  tablet events, and the UIKit corner adaptation API ios/iosplatform.mm uses
+      run: |
+        grep -h "QT_FEATURE_tabletevent" "$HOME/Qt/$QT_VERSION/ios/include/QtGui/qtgui-config.h" || true
+        UIKIT_HEADERS="$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/UIKit.framework/Headers"
+        grep -h "LayoutRegion" "$UIKIT_HEADERS"/*.h | head -30 || true
     - name: Configure sumi-qt for iOS
       run: |
         QT_IOS="$HOME/Qt/$QT_VERSION/ios"

@@ -120,6 +120,13 @@ class SumiCanvas : public QQuickItem
   // the active document's whiteboard session (SumiHost::whiteboardState): bit 1 a session, 2 another user is
   //  there (ScribbleSync::isSyncActive), 4 lecture mode and not leading; bits 8-15 the user count
   Q_PROPERTY(int whiteboardState READ whiteboardState NOTIFY uiChanged)
+  // Settings > Advanced > Input diagnostics (InputDiagnostics.qml): every pointer event the window filter sees,
+  //  with its device and the path it took (pen, touch, Qt) - for reports from devices nothing here can run on
+  Q_PROPERTY(bool inputDiagnostics READ inputDiagnostics WRITE setInputDiagnostics NOTIFY inputDiagnosticsChanged)
+  Q_PROPERTY(QStringList inputLog READ inputLog NOTIFY inputLogChanged)
+  // iPadOS 26 window controls (iosplatform.mm), beyond the plain safe area QML's SafeArea gives: 0 elsewhere
+  Q_PROPERTY(qreal windowControlsLeading READ windowControlsLeading NOTIFY windowInsetsChanged)
+  Q_PROPERTY(qreal windowControlsTop READ windowControlsTop NOTIFY windowInsetsChanged)
 
 public:
   enum Tool { Pen = 0, Highlighter, Eraser, Select, Pan, Other };
@@ -130,6 +137,16 @@ public:
   static void setCommandLine(int argc, char** argv);
 
   bool ready() const { return m_ready; }
+  bool inputDiagnostics() const { return m_inputDiagnostics; }
+  void setInputDiagnostics(bool enabled);
+  QStringList inputLog() const { return m_inputLog; }
+  // one line in the diagnostics log; a line with the same mergeKey as the last one replaces it and counts up
+  //  (the moves of one stroke are one line)
+  void logInput(const QString& line, const QString& mergeKey = QString());
+  qreal windowControlsLeading() const { return m_windowControlsLeading; }
+  qreal windowControlsTop() const { return m_windowControlsTop; }
+  // iOS: the status bar's text colour follows the app's theme (iosplatform.mm); nothing elsewhere
+  Q_INVOKABLE void applySystemAppearance(bool dark);
   bool commandLineDocument() const;
   int revision() const { return m_revision; }
   int tool() const { return m_tool; }
@@ -206,6 +223,10 @@ public:
   void unregisterPane(SumiPane* pane);
   void paneGeometryChanged();
   bool paneMouse(SumiPane* pane, QMouseEvent* event, int pointerEvent);
+  // iOS: the mouse event Qt makes from a Pencil touch the window filter left to Qt (processTabletEvent
+  //  synthesizes it there, the platform does not) reaching a pane - drawn as the pen it is, with the pressure of
+  //  the tablet event it came from
+  bool paneStylusMouse(SumiPane* pane, QMouseEvent* event, int pointerEvent);
   bool paneHover(SumiPane* pane, const QPointF& pos);
   void paneHoverEnter(SumiPane* pane, const QPointF& pos);
   void paneScrollTo(SumiPane* pane, qreal position);
@@ -468,6 +489,9 @@ public:
 
 signals:
   void readyChanged();
+  void inputDiagnosticsChanged();
+  void inputLogChanged();
+  void windowInsetsChanged();
   void uiChanged();
   void selectionChanged();
   void toolChanged();
@@ -546,9 +570,15 @@ private:
   }
   SumiPane* paneAt(const QPointF& scenePos) const;  // the pane topmost under the point, if any
   bool tabletInput(QTabletEvent* tablet);
-  bool penInput(int pointerEvent, const QPointF& scenePos, float pressure, bool eraser, bool barrel, bool hovering);
+  // forcedPane: the pane a press goes to whatever paneAt says (paneStylusMouse)
+  bool penInput(int pointerEvent, const QPointF& scenePos, float pressure, bool eraser, bool barrel, bool hovering,
+      SumiPane* forcedPane = nullptr);
   bool touchInput(QTouchEvent* touch);
   void cancelTouch();
+  // diagnostics (inputDiagnostics): one line for a pointer event the window filter saw, and the path it took
+  void logPointerEvent(QEvent* event, const QString& path);
+  QString describeHit(const QPointF& scenePos) const;  // the item paneAt finds at the point
+  void updateWindowInsets();
   SumiPane* paneItem(int pane) const;
   QPointF activePaneOffset() const;  // the active pane's top left in this item
   void requestFrame();
@@ -567,6 +597,14 @@ private:
   int m_touchPaneIndex = -1;
   QList<int> m_touchFingers;
   bool m_touchToQt = false;
+  QString m_touchPath;  // the last touch event's path, for the diagnostics log
+  float m_lastTabletPressure = 1;  // the last tablet event's (paneStylusMouse)
+  bool m_inputDiagnostics = false;
+  QStringList m_inputLog;
+  QString m_inputLogLastKey;
+  int m_inputLogRepeat = 0;
+  qreal m_windowControlsLeading = 0;
+  qreal m_windowControlsTop = 0;
   QList<QPointer<SumiPane>> m_panes;
   bool m_panesMoved = false;  // a pane moved or resized: positions read from the core are read again
   int m_revision = 0;
