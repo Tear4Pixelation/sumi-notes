@@ -950,9 +950,12 @@ static QQuickItem* topmostInputItem(QQuickItem* item, const QPointF& scenePos)
   }
   // a MouseArea's `enabled` is its own property, not the item's: a disabled one is still an enabled item,
   //  so the full-canvas pass-through areas (NavigationBar's, the floating sidebar's) hid the canvas from the
-  //  pen and every finger.  property("enabled") reads the MouseArea's for it and isEnabled() for any other item
+  //  pen and every finger.  property("enabled") reads the MouseArea's for it and isEnabled() for any other item.
+  //  Enabled, such an area (`pressThrough: true`) still does not count: it only watches presses and lets them
+  //  go on, so the pen and fingers go to the pane under it and SumiCanvas::canvasPressed tells it instead -
+  //  counted, it took the press for Qt and the stroke never reached the canvas
   if(item->acceptedMouseButtons() != Qt::NoButton && item->property("enabled").toBool()
-      && item->contains(item->mapFromScene(scenePos)))
+      && !item->property("pressThrough").toBool() && item->contains(item->mapFromScene(scenePos)))
     return item;
   return nullptr;
 }
@@ -1037,6 +1040,7 @@ bool SumiCanvas::penInput(int pointerEvent, const QPointF& scenePos, float press
     m_penPane = paneAt(scenePos);
     if(!m_penPane)
       return false;  // a pen on the toolbar: Qt synthesizes the mouse press the button wants
+    emit canvasPressed();
   }
   else if(!m_penPane) {
     // hover, or a stroke that started on a control
@@ -1116,6 +1120,8 @@ bool SumiCanvas::touchInput(QTouchEvent* touch)
     m_touchPane = m_penPane ? m_penPane.data() : paneAt(firstPos);
     m_touchToQt = !m_touchPane;
     m_touchPaneIndex = m_touchPane ? m_touchPane->pane() : -1;
+    if(m_touchPane && !m_penPane)
+      emit canvasPressed();
   }
   if(m_touchToQt || !m_touchPane) {
     if(!m_touchToQt && !m_touchFingers.isEmpty())
@@ -1185,6 +1191,8 @@ bool SumiCanvas::paneMouse(SumiPane* pane, QMouseEvent* event, int pointerEvent)
   if(pointerEvent != PaneMove)
     syncFromCore();
   requestFrame();
+  if(pointerEvent == PanePress)
+    emit canvasPressed();
   return true;
 }
 

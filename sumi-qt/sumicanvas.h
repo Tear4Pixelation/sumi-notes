@@ -408,6 +408,10 @@ signals:
   //  answerPageNumber(id, ...)
   void pageNumberRequested(int id, const QString& title, const QString& prompt, int pageCount);
   void progressChanged();
+  // a press (mouse, pen, or a gesture's first finger) went to a pane: the floating sidebar and a typed
+  //  navigation readout close on it.  Their full-canvas MouseAreas (pressThrough) only see presses Qt
+  //  delivers; the pen and fingers over the canvas are taken in the window event filter before that
+  void canvasPressed();
 
 protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;

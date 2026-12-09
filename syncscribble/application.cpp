@@ -912,9 +912,13 @@ bool Application::hostInit(int argc, char* argv[], void* (*glGetProcAddress)(con
   ScribbleApp* scribbleApp = new ScribbleApp(argc, argv);
   ScribbleApp::app = scribbleApp;
 
-  // the window's framebuffer is Qt's and is not sRGB, so nanovg must not assume one
-  int nvgFlags = NVG_AUTOW_DEFAULT | NVG_NO_FONTSTASH;
-  nvglFBFlags = 0;
+  // Blending in linear light (cfg "sRGB", on by default) as the ugui app does.  The window's framebuffer is
+  //  Qt's and is not sRGB, but nanovg never draws into it: each pane is drawn into an sRGB framebuffer of its
+  //  own and copied over raw (hostRender).  Without this, every translucent colour came out darker than in
+  //  the ugui app - the 62% blue rule lines read as grey at 100% (docs/agent/qt-spike.md, "Rule colour")
+  const bool sRGB = ScribbleApp::cfg->Bool("sRGB");
+  int nvgFlags = NVG_AUTOW_DEFAULT | (sRGB ? NVG_SRGB : 0) | NVG_NO_FONTSTASH;
+  nvglFBFlags = sRGB ? NVG_IMAGE_SRGB : 0;
   if(!gladLoadGLLoader((GLADloadproc)glGetProcAddress)) {
     PLATFORM_LOG("gladLoadGLLoader failed\n");
     return false;
@@ -1011,6 +1015,11 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
   // canvas layers render their retained content first, in frames of their own (SvgGui::onBeforeDraw) - once
   //  for every view: prepareLayers() walks them all
   painter->deviceRect = Rect::wh(allPanes.width()*gui->paintScale, allPanes.height()*gui->paintScale);
+  // sRGB encoding on while nanovg draws into the (sRGB) pane and layer framebuffers - the ugui app turns it on
+  //  once at start, but here the GL context is Qt's, so it is on only inside this function
+  const bool sRGB = nvglFBFlags & NVG_IMAGE_SRGB;
+  if(sRGB)
+    nvgluSetFramebufferSRGB(1);
   ScribbleView::prepareLayers(painter, allPanes);
   for(int pane = 0; pane < paneCount; ++pane) {
     ScribbleArea* area = areas[pane];
@@ -1034,13 +1043,21 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &canvasFBO);
     painter->endFrame();
     nvgluSetScissor(0, 0, 0, 0);
-    // to the item's place in Qt's framebuffer (GL's y runs up), then Qt's framebuffer is bound again
+    // to the item's place in Qt's framebuffer (GL's y runs up), then Qt's framebuffer is bound again.  With
+    //  sRGB conversion off the blit is a raw copy of the encoded values, which is what Qt's framebuffer holds
+    if(sRGB)
+      nvgluSetFramebufferSRGB(0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, canvasFBO);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prev);
     int bottom = fbHeight - y - height;
     glBlitFramebuffer(0, 0, width, height, x, bottom, x + width, bottom + height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, prev);
+    if(sRGB)
+      nvgluSetFramebufferSRGB(1);
   }
+  // Qt's own drawing must not be encoded
+  if(sRGB)
+    nvgluSetFramebufferSRGB(0);
 }
 
 // What ScribbleWidget's handler and SvgGui's pointer translation do for an SDL window, done here directly:

@@ -260,17 +260,26 @@ Window {
             canvas: canvas
         }
 
-        // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas.  Not on
-        //  the sidebar button: that press closing it first made the button's click open it again
+        // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas (as in
+        //  ugui).  Not on the sidebar button: that press closing it first made the button's click open it again.
+        //  This area sees presses Qt delivers (the mouse, and a pen or finger on a QML control); pressThrough
+        //  keeps it out of SumiCanvas::paneAt, so a pen or finger over the canvas goes straight to the pane and
+        //  closes the sidebar through canvasPressed below.  Closed after the press is delivered: disabling the
+        //  area while Qt is still handing the press on is not something to rely on
         MouseArea {
+            readonly property bool pressThrough: true
             anchors.fill: parent
             enabled: window.sidebarOpen && !window.sidebarPinned
             onPressed: mouse => {
                 const onButton = sidebarButton.contains(sidebarButton.mapFromItem(this, mouse.x, mouse.y))
                 if (!onButton)
-                    window.sidebarOpen = false
+                    Qt.callLater(window.closeFloatingSidebar)
                 mouse.accepted = false
             }
+        }
+        Connections {
+            target: canvas
+            function onCanvasPressed() { window.closeFloatingSidebar() }
         }
         Sidebar {
             id: floatingSidebar
@@ -342,6 +351,11 @@ Window {
     }
 
     function toggleSidebar() { sidebarOpen = !sidebarOpen }
+    // a press elsewhere over the canvas: a floating sidebar gets out of the way, a pinned one stays
+    function closeFloatingSidebar() {
+        if (!sidebarPinned)
+            sidebarOpen = false
+    }
 
     TextDialog { id: textDialog }
     ConfirmDialog { id: confirmDialog }
