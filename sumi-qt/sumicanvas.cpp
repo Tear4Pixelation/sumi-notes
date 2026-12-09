@@ -614,6 +614,14 @@ int SumiCanvas::pageCount() const { return m_ready ? SumiHost::pageCount() : 0; 
 qreal SumiCanvas::zoom() const { return m_ready ? SumiHost::zoomLevel() : 1; }
 qreal SumiCanvas::minZoom() const { return m_ready ? SumiHost::minZoom() : 0.1; }
 qreal SumiCanvas::maxZoom() const { return m_ready ? SumiHost::maxZoom() : 10; }
+QString SumiCanvas::timeRange() const
+{
+  if(!m_ready)
+    return QString();
+  char text[256];
+  return SumiHost::timeRangeText(text, sizeof(text)) > 0 ? QString::fromUtf8(text) : QString();
+}
+int SumiCanvas::timeRangeMode() const { return m_ready ? SumiHost::configInt("displayTimeRange", 0) : 0; }
 bool SumiCanvas::lightTheme() const { return m_ready && SumiHost::lightTheme(); }
 // on by default (topTabBar 2); before the core is up the bar keeps its default rather than flickering
 bool SumiCanvas::editorTabBar() const { return !m_ready || SumiHost::editorTabBar(); }
@@ -674,6 +682,22 @@ QString SumiCanvas::shortcut(const QString& name) const
     return QString();
   char text[128];
   return SumiHost::actionShortcut(name.toUtf8().constData(), text, sizeof(text)) > 0 ? QString::fromUtf8(text) : QString();
+}
+
+QString SumiCanvas::tooltip(const QString& name) const
+{
+  if(!m_ready)
+    return QString();
+  char text[512];
+  return SumiHost::actionTooltip(name.toUtf8().constData(), text, sizeof(text)) > 0 ? QString::fromUtf8(text) : QString();
+}
+
+QString SumiCanvas::translate(const QString& text) const
+{
+  if(text.isEmpty())
+    return text;
+  char out[2048];
+  return SumiHost::translate(text.toUtf8().constData(), out, sizeof(out)) > 0 ? QString::fromUtf8(out) : text;
 }
 
 QVariantList SumiCanvas::shortcuts() const
@@ -1326,6 +1350,14 @@ void SumiCanvas::jumpToPage(int pagenum)
   SumiHost::jumpToPage(pagenum);
   syncFromCore();
   requestFrame();
+}
+
+void SumiCanvas::toggleTimeRange(bool detailed)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::toggleTimeRange(detailed);
+  syncFromCore();
 }
 
 void SumiCanvas::goToLastPage()

@@ -38,21 +38,26 @@ Row {
         BarButton {
             icon: "ic_menu_discard"
             danger: true
+            // the ugui Pages view's select bar labels (sidebar.cpp)
+            tooltip: bar.controller.canvas.translate("Delete")
             enabled: bar.controller.count > 0
             onClicked: bar.controller.deletePages(bar.controller.selectedPageNums())
         }
         BarButton {
             icon: "ic_menu_pdf"
+            tooltip: bar.controller.canvas.translate("Export PDF")
             enabled: bar.controller.count > 0
             onClicked: bar.controller.exportPages(0, bar.controller.selectedPageNums())
         }
         BarButton {
             icon: "ic_menu_share"
+            tooltip: bar.controller.canvas.translate("Export Native")
             enabled: bar.controller.count > 0
             onClicked: bar.controller.exportPages(1, bar.controller.selectedPageNums())
         }
         BarButton {
             icon: "ic_menu_image"
+            tooltip: bar.controller.canvas.translate("Export PNG")
             enabled: bar.controller.count > 0
             onClicked: bar.controller.exportPages(2, bar.controller.selectedPageNums())
         }
@@ -62,6 +67,7 @@ Row {
         joinLeft: true
         BarButton {
             icon: "ic_menu_cancel"
+            tooltip: bar.controller.canvas.translate("Done")
             onClicked: bar.controller.exit()
         }
     }

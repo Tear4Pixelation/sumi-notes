@@ -22,6 +22,8 @@ class CoreAction : public QObject
   Q_PROPERTY(bool once READ once NOTIFY stateChanged)  // a tool picked for one use (Switch Back)
   Q_PROPERTY(QString title READ title NOTIFY stateChanged)
   Q_PROPERTY(QString shortcut READ shortcut NOTIFY stateChanged)
+  // what ugui's button says on hover: the action's tooltip, else its title (Menubar::addAction)
+  Q_PROPERTY(QString tooltip READ tooltip NOTIFY stateChanged)
 
 public:
   explicit CoreAction(QObject* parent = nullptr) : QObject(parent) {}
@@ -36,6 +38,7 @@ public:
   bool once() const { return m_canvas && m_canvas->isOnce(m_name); }
   QString title() const { return m_canvas ? m_canvas->title(m_name) : QString(); }
   QString shortcut() const { return m_canvas ? m_canvas->shortcut(m_name) : QString(); }
+  QString tooltip() const { return m_canvas ? m_canvas->tooltip(m_name) : QString(); }
 
   Q_INVOKABLE bool trigger() { return m_canvas && m_canvas->trigger(m_name); }
 

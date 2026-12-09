@@ -714,6 +714,47 @@ QtObject {
     readonly property int snackbarMargin: 24
     readonly property int snackbarDurationMs: 4000
 
+    // --- tooltips (PlainTooltip.qml, RichTooltip.qml): androidx Compose material3 Tooltip.kt and
+    //  tokens/PlainTooltipTokens.kt, RichTooltipTokens.kt ---
+    // plain: on any button the mouse rests on (Tooltips.qml), never from touch
+    readonly property color tooltipContainer: MaterialColors.inverseSurface
+    readonly property color textOnTooltip: MaterialColors.inverseOnSurface
+    readonly property int tooltipCorner: 4                 // CornerExtraSmall
+    readonly property int tooltipPaddingH: 8
+    readonly property int tooltipPaddingV: 4
+    readonly property int tooltipMinWidth: 40
+    readonly property int tooltipMinHeight: 24
+    readonly property int tooltipMaxWidth: 200             // TooltipDefaults.plainTooltipMaxWidth
+    readonly property int tooltipAnchorGap: 4              // SpacingBetweenTooltipAndAnchor
+    readonly property int tooltipWindowMargin: 4           // kept this far inside the window
+    readonly property int bodySmallSize: 12                // tooltip text (M3 bodySmall: 12/16)
+    readonly property int bodySmallLineHeight: 16
+    // Compose shows a hover tooltip on Enter at once; the task asked for M3's short delay, so a hover that
+    //  merely crosses a toolbar does not flash one tip after another
+    readonly property int tooltipDelayMs: 500
+    readonly property int tooltipZ: 10000                  // over every popup in the overlay
+    readonly property int richTooltipZ: -1                 // a help tip: under the popups (z 0) in the overlay
+    // rich: the first-run help tips (ugui's arrow popups), surfaceContainer at elevation level 2
+    readonly property color richTooltipContainer: MaterialColors.surfaceContainer
+    readonly property color richTooltipSubhead: MaterialColors.onSurfaceVariant
+    readonly property color richTooltipText: MaterialColors.onSurfaceVariant
+    readonly property color richTooltipAction: MaterialColors.primary
+    readonly property int richTooltipCorner: 12            // CornerMedium
+    readonly property int richTooltipPaddingH: 16          // RichTooltipHorizontalPadding
+    readonly property int richTooltipSubheadTop: 28        // HeightToSubheadFirstLine (to the baseline)
+    readonly property int richTooltipTextTop: 24           // HeightFromSubheadToTextFirstLine
+    readonly property int richTooltipTextBottom: 16        // TextBottomPadding
+    readonly property int richTooltipActionHeight: 36      // ActionLabelMinHeight
+    readonly property int richTooltipActionBottom: 8       // ActionLabelBottomPadding
+    readonly property int richTooltipMaxWidth: 320         // TooltipDefaults.richTooltipMaxWidth
+    readonly property int titleSmallSize: 14               // the subhead (M3 titleSmall: 14/20 medium)
+    readonly property int bodyMediumLineHeight: 20
+    // the options rows' Help popup (HelpPopup.qml): a rich tooltip card listing the row's items
+    readonly property int helpPaddingV: 12
+    readonly property int helpRowGap: 12
+    readonly property int helpIconGap: 12
+    readonly property int helpReopenGuardMs: 300   // a tap on Help right after a close does not reopen it
+
     // --- navigation bar (NavigationBar.qml; the ugui status bar): bottom left, toolbarMargin from the edges ---
     readonly property int navReadoutPaddingH: 8       // a readout's text from its 40 high slot's ends
     readonly property int navFieldOutlineWidth: 2     // a readout being typed in (M3 focused text field)

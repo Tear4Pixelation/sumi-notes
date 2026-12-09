@@ -60,6 +60,7 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 set_source_files_properties(qml/Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Tooltips.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(SumiQt
   URI Sumi
@@ -103,6 +104,11 @@ qt_add_qml_module(SumiQt
     qml/RegionPanel.qml
     qml/HistoryPanel.qml
     qml/Snackbar.qml
+    qml/Tooltips.qml
+    qml/TooltipHover.qml
+    qml/PlainTooltip.qml
+    qml/RichTooltip.qml
+    qml/HelpPopup.qml
     qml/NavigationBar.qml
     qml/EditorMenus.qml
     qml/PaperChooser.qml

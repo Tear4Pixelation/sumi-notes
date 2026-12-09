@@ -128,6 +128,7 @@ Item {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             icon: "ic_menu_back"
+            tooltip: chooser.canvas.translate("Back")
             contentColor: Tokens.menuText
             onClicked: chooser.gridShown = false
         }

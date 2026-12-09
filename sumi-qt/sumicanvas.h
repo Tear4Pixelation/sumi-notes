@@ -53,6 +53,10 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(qreal zoom READ zoom NOTIFY uiChanged)
   Q_PROPERTY(qreal minZoom READ minZoom NOTIFY readyChanged)
   Q_PROPERTY(qreal maxZoom READ maxZoom NOTIFY readyChanged)
+  // the navigation bar's time range (ugui's clock button and label): the first and last stroke times of the
+  //  selection, else of the page, "" while it is off (displayTimeRange 0) or there are none
+  Q_PROPERTY(QString timeRange READ timeRange NOTIFY uiChanged)
+  Q_PROPERTY(int timeRangeMode READ timeRangeMode NOTIFY uiChanged)  // displayTimeRange: 0 off, 1 on, 2 + size and strokes
   Q_PROPERTY(bool selectionPopupOpen READ selectionPopupOpen NOTIFY uiChanged)
   Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY uiChanged)  // in this item's coordinates
   Q_PROPERTY(bool selectionPopupPasteOnly READ selectionPopupPasteOnly NOTIFY uiChanged)
@@ -149,6 +153,8 @@ public:
   qreal zoom() const;
   qreal minZoom() const;
   qreal maxZoom() const;
+  QString timeRange() const;
+  int timeRangeMode() const;
   bool selectionPopupOpen() const { return m_selectionPopupOpen; }
   QPointF selectionPopupPos() const { return m_selectionPopupPos; }
   bool selectionPopupPasteOnly() const { return m_selectionPopupPasteOnly; }
@@ -200,6 +206,11 @@ public:
   Q_INVOKABLE bool isOnce(const QString& name) const;  // a tool picked for one use (Switch Back)
   Q_INVOKABLE QString title(const QString& name) const;
   Q_INVOKABLE QString shortcut(const QString& name) const;  // for a menu item's trailing text
+  // the ugui button's tooltip for an action (its tooltip, else its title): a Qt button's hover tooltip
+  Q_INVOKABLE QString tooltip(const QString& name) const;
+  // the app's translation of an English UI text (keyed by the English, as every ugui label is), for the
+  //  Qt labels that are the ugui app's words (tooltips, help tips); the text itself when there is none
+  Q_INVOKABLE QString translate(const QString& text) const;
   // every keyboard shortcut as {key, action}; Main.qml registers them, since the core sees no keys
   Q_INVOKABLE QVariantList shortcuts() const;
   Q_INVOKABLE void switchToTab(int idx);
@@ -234,6 +245,8 @@ public:
   Q_INVOKABLE void jumpToPage(int pagenum);
   Q_INVOKABLE void goToLastPage();                  // the status bar's Last Page (ID_LASTPAGE)
   Q_INVOKABLE void setZoom(qreal zoom, bool snap);  // about the view's centre, clamped
+  // the clock button (MainWindow::toggleTimeRange): on/off, or detailed (ugui: Shift+click) - size and strokes
+  Q_INVOKABLE void toggleTimeRange(bool detailed);
   Q_INVOKABLE bool setOutlineTitle(int pagenum, const QString& title);
   Q_INVOKABLE bool removeOutlineEntry(int pagenum);
   Q_INVOKABLE bool outlineToTopLevel(int pagenum);

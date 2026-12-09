@@ -11,10 +11,16 @@ Item {
 
     property string label: ""
     property string valueText: ""
+    property string tooltip: ""   // on hover (Tooltips.qml): what the number does
     signal stepped(int steps)
     signal edited(string text)
 
     anchors.fill: parent
+
+    TooltipHover {
+        target: stepper
+        text: stepper.tooltip
+    }
 
     Text {
         anchors.left: parent.left

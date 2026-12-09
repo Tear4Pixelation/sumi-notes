@@ -60,6 +60,7 @@ Item {
                         required property string modelData
                         required property int index
                         icon: modelData
+                        tooltip: regionPanel.canvas.regionKindTitle(index)
                         selected: regionPanel.canvas.regionKind === index
                         onClicked: if (!selected) regionPanel.canvas.setRegionKind(index)
                     }
@@ -73,22 +74,27 @@ Item {
                 // Background: plain paper over whatever is behind the patch
                 BarButton {
                     icon: "format_color_fill"
+                    // the ugui region panel's words (MainWindow::buildRegionPanel)
+                    tooltip: regionPanel.canvas.translate("Cover what is behind the patch with plain paper")
                     selected: regionPanel.canvas.regionOpaque
                     onClicked: regionPanel.canvas.toggleRegionOpaque()
                 }
                 BarButton {
                     icon: "border_outer"
+                    tooltip: regionPanel.canvas.translate("Draw the patch's edge, so it stands out from the page")
                     selected: regionPanel.canvas.regionOutline
                     onClicked: regionPanel.canvas.toggleRegionOutline()
                 }
                 // Level: the lines horizontal again, the outline kept
                 BarButton {
                     icon: "straighten"
+                    tooltip: regionPanel.canvas.translate("Make the lines horizontal again")
                     enabled: regionPanel.canvas.regionAngled
                     onClicked: regionPanel.canvas.levelRegion()
                 }
                 BarButton {
                     icon: "ic_menu_discard"
+                    tooltip: regionPanel.canvas.translate("Delete the patch; its writing stays")
                     onClicked: regionPanel.canvas.deleteRegion()
                 }
             }

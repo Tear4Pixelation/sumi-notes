@@ -42,6 +42,7 @@ MenuPanel {
                     required property int index
                     lineWidth: menu.presetBar(modelData.preview)
                     selected: menu.canvas.penWidthSelected === index
+                    tooltip: Tooltips.penWidth(menu.canvas, modelData.width, !!menu.pen.relative)
                     onClicked: {
                         menu.canvas.penWidthSelected = index
                         if (menu.presetIndex >= 0)
@@ -91,6 +92,7 @@ MenuPanel {
                     lineWidth: Tokens.lineStyleWidth
                     dashStyle: index
                     selected: menu.pen.dashStyle === index
+                    tooltip: menu.canvas.translate(["Solid", "Dashed", "Dotted"][index])
                     onClicked: menu.canvas.setPenDashStyle(index)
                 }
             }

@@ -261,7 +261,7 @@ centre.
     The gap is `Tokens.regionPanelGap` 32, not the selection bar's 12: at 12 the panel sat on the size
     handle (about 16 past the corner, hit radius ~13) and the rotate grip (24 above).
   - Verified in agent-display: create, every kind, spacing drag, Background/Outline, rotate then Level,
-    Delete, undo of each as one step, the over-the-patch placement. Not checked: tooltips (none yet), a
+    Delete, undo of each as one step, the over-the-patch placement. Not checked: a
     patch on a locked layer, the Coordinate System's "+" menu entry with the panel.
 - **Theme**: `MaterialColors.dark` follows the core's `uiTheme` (`SumiHost::lightTheme()`).
 
@@ -305,10 +305,17 @@ its `chip*` tokens): one control, as ugui had.
   did not move.
 - Hidden without a document (`pageCount` 0). The floating sidebar, opened on the left, covers it (drawn later);
   a pinned one moves the canvas and the bar with it.
-- **Not ported**: ugui's **time range** button and label (clock icon; first-last stroke time, Shift for page
-  size and stroke count) - not asked for; it would be a fourth segment. `showStatusBar` does **not** map: it is
-  the OS status bar strip (top-tab-bar.md "Status bar"), not this bar, which ugui always shows. No tooltips
-  (no `BarButton` has them yet).
+- **Time range**, the fourth segment (ugui's clock button and label): the first and last stroke times of the
+  selection, else of the page (`ScribbleArea::updateUIState`), while `displayTimeRange` is on; 2 adds page size
+  and stroke counts. Same code as ugui: the label's formatting moved into `MainWindow::timeRangeText(UIState*)`
+  and the toggle into `MainWindow::toggleTimeRange(detailed)`, which ugui's `refreshScribbleWidget` and clock
+  lambda now call; `SumiHost::timeRangeText`/`toggleTimeRange` wrap them (`SumiCanvas.timeRange`,
+  `timeRangeMode`, `toggleTimeRange()`), and the text is mixed into `uiStateHash`. Tap toggles; ugui's
+  Shift+click for detailed ("should do right click/long press") is a right click or long press here. The
+  button is `selected` while on. **Trap**: ugui read `w->node->bounds()` only while the range is on (the `&&`
+  short-circuit); calling it on every refresh asserted "Cached bounds are wrong" at start-up - keep it guarded.
+- `showStatusBar` does **not** map: it is the OS status bar strip (top-tab-bar.md "Status bar"), not this bar,
+  which ugui always shows.
 - Verified in the agent display (scratch library, a 6-page notebook, `QT_QPA_PLATFORM=xcb`): page 1 with
   Back/Forward/Previous disabled; Next twice (3 / 6), Previous (2 / 6); typed 5 + Enter (5 / 6, Back enabled);
   Back (2 / 6, Forward enabled), Forward (5 / 6); Last Page (6 / 6, append icon, Last Page disabled); zoom drag
@@ -316,6 +323,48 @@ its `chip*` tokens): one control, as ugui had.
   tap (100%); a canvas press while typing dropped the field. `agent-display.sh type 5` did not reach the field,
   `key 5` did. Not verified: long press (no touch here), the Pages select bar's lift over the bar, a document
   with 10+ pages (readout widening by a digit), the light theme.
+
+## Tooltips and help tips (`Tooltips.qml`, `PlainTooltip.qml`, `RichTooltip.qml`, `HelpPopup.qml`)
+
+- **Plain tooltip** on every `BarButton` / `IconButton` (and `MenuCheckRow`, `StepperField` where ugui had a
+  tooltip): M3 plain tooltip with the androidx Compose material3 values (`Tooltip.kt`,
+  `tokens/PlainTooltipTokens.kt`): `inverseSurface` / `inverseOnSurface`, 4 corners, 8 x 4 padding, min 40 x 24,
+  max 200 wide, bodySmall 12/16, 4 from the anchor. All `tooltip*` tokens. Compose shows a hover tooltip on Enter
+  with no delay; here `tooltipDelayMs` 500 (asked for a short delay), skipped when moving straight to the next
+  button. Below the anchor in the window's top half, above it in the bottom half, clamped.
+- **One shared tooltip** (ugui's `Tooltips::inst`): buttons report to the `Tooltips` singleton through
+  `TooltipHover` (a `HoverHandler`), the single `PlainTooltip` in `Main.qml` reparents itself into
+  `Overlay.overlay` at `tooltipZ`, so buttons inside menus and dialogs get one too, and it takes no input.
+- **Hover only**: `HoverHandler.acceptedDevices` Mouse | TouchPad | Stylus - touch has no hover, so a finger
+  never shows one (long press already means something on some buttons). A press hides it until the pointer
+  leaves and comes back. A button disabled under the pointer drops it.
+- **Text is the core's**, so translations match ugui: `CoreAction.tooltip` (new `SumiHost::actionTooltip`: the
+  action's `tooltip`, else its title - ugui's `Menubar::addAction`) plus `CoreAction.shortcut` in parentheses;
+  buttons with no action use ugui's own `setupTooltip` words through `SumiCanvas.translate()` (keyed by the
+  English). A second line after `\n` is ugui's `altTooltip` (right click / long press: "Edit", "Enter Zoom").
+- **Help tips**: ugui's `oneTimeTip`/`setupHelpTips` set (ghostpage, scalesel, rotatesel, movesel, imagesel,
+  rectsel; `flags1`) is compiled out (`ONE_TIME_TIPS` is never defined: "disabled for now awaiting further
+  consideration"), so not ported. The one live tip is the **History tip**: shown the moment there is something
+  to undo, once per session, only while `historyHintDone` is 0, hidden when the History panel opens; the panel's
+  first landed step sets `historyHintDone` (unchanged). Here an M3 rich tooltip (`RichTooltip.qml`: Compose
+  `RichTooltipTokens`, `surfaceContainer`, 12 corners, 16 padding, titleSmall subhead, bodyMedium text, max 320)
+  under Undo - below the quick settings when they show - with ugui's text; a tap on it dismisses it. It sits
+  under popups (`richTooltipZ` -1 in the overlay) and is suppressed while the row's Help is open.
+- **Options rows' Help** (user request: the quick settings lost ugui's help, and the Qt icons differ): ugui
+  ends each options row with a Help button (`createHelpButton`) whose popup lists every item - icon, name,
+  description. `OptionsRow` now ends every row with Help opening `HelpPopup` (a rich tooltip card under the row,
+  closed by a tap anywhere or Escape) listing the row's items **with the Qt row's own icons** (a swatch dot and
+  a preset bar for the pen row), ugui's names and descriptions translated through the core. Reworded only where
+  the Qt row differs: the pen row's Color entry is new (ugui had none), Center on Line says "Marker and tape",
+  More Options lists what the Qt menu holds (tip, pressure, snap, draw lines, settings), and ugui's Close entry
+  is dropped (no Close button; tapping the tool again hides the row). Toggles without an action carry ugui's
+  `setupTooltip` text in the entries' `tip`.
+- Verified in the agent display (fresh scratch HOME, no `--library`): tooltips on the home Select and Settings
+  buttons (below / above), Erase "(3)", a preset "Pen width: 6.0 / Edit", Time Range, Erase along ruling; History
+  tip after the first stroke, under the quick settings, hidden under Help, gone after a History drag; Ctrl+Q
+  saved `historyHintDone` 1 and after a relaunch a stroke showed no tip; pen and eraser Help popups; the Help
+  button toggles closed. Hover needs a held pointer (`agent-pointer hold`, agent-display.md). Not verified: a
+  pen hovering, touch (no tooltip expected), the light theme, translations other than English.
 
 ## History panel (`HistoryPanel.qml`; ugui: [history-panel.md](history-panel.md))
 
@@ -363,8 +412,8 @@ with ugui) at the end of that gesture.
   one stroke; a drag into Select recent - the last three strokes selected live, the refused fourth step pinned
   the end, release showed the selection bar; a long press with no movement opened the panel and its release
   undid nothing. Not verified: the right press (agent-display drives the left button only), the edge
-  auto-repeat, touch, the light theme. Not ported: ugui's unprompted arrow tip on the button (no tooltips in the
-  Qt UI yet), translation of the lane labels and hint.
+  auto-repeat, touch, the light theme. Not ported: translation of the lane labels and hint. ugui's
+  unprompted arrow tip on the button is now ported: "Tooltips and help tips" above.
 
 ## Tab management (`TopBar.qml`, `TabChip.qml`, `TabsView.qml`; core: [editor-tabs.md](editor-tabs.md))
 

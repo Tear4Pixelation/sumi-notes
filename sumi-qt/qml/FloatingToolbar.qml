@@ -96,6 +96,8 @@ Item {
                         required property var modelData
                         icon: modelData.icon
                         selected: toolAction.checked
+                        tooltip: toolAction.tooltip
+                        shortcut: toolAction.shortcut
                         onClicked: toolbar.pickTool(modelData)
                         CoreAction { id: toolAction; canvas: toolbar.canvas; name: modelData.action }
                     }
@@ -109,12 +111,17 @@ Item {
                 // a tap is one undo or redo; a drag or a long press opens the History panel for the rest
                 //  of the press, a right press opens it on Select recent (ugui's History button)
                 HistoryButton {
+                    id: undoButton
                     icon: "ic_menu_undo"
+                    tooltip: undoAction.tooltip
+                    shortcut: undoAction.shortcut
                     enabled: undoAction.enabled
                     onClicked: undoAction.trigger()
                 }
                 HistoryButton {
                     icon: "ic_menu_redo"
+                    tooltip: redoAction.tooltip
+                    shortcut: redoAction.shortcut
                     enabled: redoAction.enabled
                     onClicked: redoAction.trigger()
                 }
@@ -144,5 +151,38 @@ Item {
         canvas: toolbar.canvas
         minimumWidth: bar.width
         y: bar.height + Tokens.segmentGap
+        onOpenChanged: if (open) historyTip.shown = false
+    }
+
+    // ugui's unprompted History tip (MainWindow, historyTip): an arrow popup on the History button, put up
+    //  the moment there is something to undo - on a blank document it would point at a disabled button -
+    //  once per session, only while historyHintDone is 0 (shared with ugui; the panel's first landed step
+    //  sets it, HistoryPanel), and taken down as soon as the panel opens (the panel's own hint takes over).
+    //  Here an M3 rich tooltip under Undo, below the quick settings when they show; a tap on it also
+    //  dismisses it.  ugui's text, translated by the core: tap undoes, a press held then dragged sideways
+    //  scrubs, up and down switches lanes - all true of the Qt Undo / Redo buttons too.
+    property bool historyTipUsed: false   // shown this session (ugui: historyTipShown)
+    Connections {
+        target: undoAction
+        function onStateChanged() {
+            if (toolbar.historyTipUsed || !undoAction.enabled || !toolbar.canvas.ready
+                    || toolbar.canvas.configInt("historyHintDone", 0) !== 0)
+                return
+            toolbar.historyTipUsed = true
+            historyTip.shown = true
+        }
+    }
+    RichTooltip {
+        id: historyTip
+        anchorItem: undoButton
+        // the row's Help popup opens over the same place
+        suppressed: quickSettings.helpOpen
+        // under the quick settings when they show, so the tip never covers them
+        anchorExtraHeight: toolbar.quickSettingsShown ? quickSettings.height + Tokens.segmentGap : 0
+        placementKey: [toolbar.x, toolbar.y, bar.width, toolbar.parent ? toolbar.parent.width : 0]
+        subhead: toolbar.canvas.translate("History")
+        text: toolbar.canvas.translate("Tap to undo. Press and hold, then drag sideways to move "
+            + "through history, or up and down to switch between Undo / Redo and Select recent.")
+        onDismissed: shown = false
     }
 }

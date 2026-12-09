@@ -170,6 +170,36 @@ Menu* MainWindow::createMenu(const char* name, const char* title, Menu::Align al
   return menu;
 }
 
+std::string MainWindow::timeRangeText(const UIState* uiState)
+{
+  if(ScribbleApp::cfg->Int("displayTimeRange") <= 0 || uiState->minTimestamp <= 0 || uiState->maxTimestamp <= 0)
+    return std::string();
+  // we tried a mode to show max time as "3 days ago", etc. but I didn't like it - removed June 2 2019
+  char tminstr[64];
+  char tmaxstr[64];
+  time_t tmin = uiState->minTimestamp/1000;
+  time_t tmax = uiState->maxTimestamp/1000;  // in seconds
+  // if we display "N days ago" etc, we want maxTimestamp, but use minTimestamp for showing/hiding year
+  Timestamp ago = (mSecSinceEpoch() - uiState->minTimestamp)/1000;
+  const char* timefmt = ago < 60*60*24*364 ? "%d %b %H:%M" : "%d %b %Y %H:%M";
+  strftime(tminstr, sizeof(tminstr), timefmt, localtime(&tmin));
+  strftime(tmaxstr, sizeof(tmaxstr), timefmt, localtime(&tmax));
+  // – is en dash; u8 specifier is required for MSVC
+  std::string s = fstring(u8"%s – %s", tminstr, tmaxstr);
+  if(ScribbleApp::cfg->Int("displayTimeRange") > 1) {
+    s += fstring(" (%.0f x %.0f)", uiState->pageWidth, uiState->pageHeight);
+    s += uiState->activeSel ? fstring(" (%d/", uiState->currSelStrokes).c_str() : " (";
+    s += fstring("%d strokes)", uiState->currPageStrokes);
+  }
+  return s;
+}
+
+void MainWindow::toggleTimeRange(bool detailed)
+{
+  ScribbleApp::cfg->set("displayTimeRange", detailed ? 2 : !ScribbleApp::cfg->Int("displayTimeRange"));
+  refreshUI(app->activeDoc(), UIState::Command);
+}
+
 void MainWindow::refreshScribbleWidget(ScribbleWidget* w, const UIState* uiState)
 {
   //pageNumLabel->setVisible(Application::cfg->Bool("displayPageNum"));
@@ -197,29 +227,12 @@ void MainWindow::refreshScribbleWidget(ScribbleWidget* w, const UIState* uiState
   //  int idx = sprintf(pagetext, "%s%d / %s%d (", (uiState->pagemodified != 0) ? "*" : "", currPageNum+1,
   //      uiState->docmodified ? "*" : "", numPages());
   if(w->timeRangeLabel) {
+    // bounds() only while the range is on, as before: asked during a layout pass it asserts (cached bounds)
     bool showtime = ScribbleApp::cfg->Int("displayTimeRange") > 0 && w->node->bounds().width() > 325;
-    w->timeRangeLabel->setVisible(uiState->minTimestamp > 0 && uiState->maxTimestamp > 0 && showtime);
-    if(w->timeRangeLabel->isVisible()) {
-      // we tried a mode to show max time as "3 days ago", etc. but I didn't like it - removed June 2 2019
-      char tminstr[64];
-      char tmaxstr[64];
-      time_t tmin = uiState->minTimestamp/1000;
-      time_t tmax = uiState->maxTimestamp/1000;  // in seconds
-      // if we display "N days ago" etc, we want maxTimestamp, but use minTimestamp for showing/hiding year
-      Timestamp ago = (mSecSinceEpoch() - uiState->minTimestamp)/1000;
-      const char* timefmt = ago < 60*60*24*364 ? "%d %b %H:%M" : "%d %b %Y %H:%M";
-      strftime(tminstr, sizeof(tminstr), timefmt, localtime(&tmin));
-      strftime(tmaxstr, sizeof(tmaxstr), timefmt, localtime(&tmax));
-      // \u2013 is en dash; u8 specifier is required for MSVC
-      std::string s = fstring(u8"%s \u2013 %s", tminstr, tmaxstr);
-      if(ScribbleApp::cfg->Int("displayTimeRange") > 1) {
-        s += fstring(" (%.0f x %.0f)", uiState->pageWidth, uiState->pageHeight);
-        s += uiState->activeSel ? fstring(" (%d/", uiState->currSelStrokes).c_str() : " (";
-        s += fstring("%d strokes)", uiState->currPageStrokes);
-      }
-      if(s != w->timeRangeLabel->text())
-        w->timeRangeLabel->setText(s.c_str());
-    }
+    std::string s = showtime ? timeRangeText(uiState) : std::string();
+    w->timeRangeLabel->setVisible(!s.empty());
+    if(!s.empty() && s != w->timeRangeLabel->text())
+      w->timeRangeLabel->setText(s.c_str());
   }
   if(w->zoomLabel) {
     int zoom = int(uiState->zoom*100 + 0.5);
@@ -1467,11 +1480,8 @@ ScribbleWidget* MainWindow::createScribbleAreaWidget(Widget* container, Scribble
   setupTooltip(areaWidget->jumpForward, _("Forward to Next Location"), Tooltips::LEFT | Tooltips::BOTTOM | Tooltips::ABOVE);
 
   Button* timeRangeBtn = createToolbutton(SvgGui::useFile(":/icons/ic_menu_clock.svg"));
-  timeRangeBtn->onClicked = [this](){
-    ScribbleApp::cfg->set("displayTimeRange",  // should do right click/long press, but I'm lazy
-        (SDL_GetModState() & KMOD_SHIFT) ? 2 : !ScribbleApp::cfg->Int("displayTimeRange"));
-    refreshUI(app->activeDoc(), UIState::Command);
-  };
+  // should do right click/long press, but I'm lazy
+  timeRangeBtn->onClicked = [this](){ toggleTimeRange(SDL_GetModState() & KMOD_SHIFT); };
   setupTooltip(timeRangeBtn, _("Time Range"), Tooltips::LEFT | Tooltips::BOTTOM | Tooltips::ABOVE);
 
   // toolbar background opacity is set via CSS to 0.75 - w/ 0.5, disabled icons don't show up w/ white page

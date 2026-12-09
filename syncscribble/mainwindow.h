@@ -30,6 +30,10 @@ public:
   Action* modeToAction(int mode);
   void updateMode();
   void refreshScribbleWidget(ScribbleWidget* w, const UIState* uiState);
+  // the status bar's time range label ("" while displayTimeRange is 0 or there are no timestamps) and its
+  //  clock button (detailed: displayTimeRange 2, ugui's Shift+click); shared with the Qt host
+  static std::string timeRangeText(const UIState* uiState);
+  void toggleTimeRange(bool detailed);
   void refreshCommonUI(ScribbleDoc* doc, const UIState* uiState);
   // sync the toolbar sidebar button's glyph (which edge) and checked state (open) with the sidebar
   void updateSidebarButton();

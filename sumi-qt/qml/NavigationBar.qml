@@ -3,13 +3,14 @@ import QtQuick.Templates as T
 import Sumi
 
 // The navigation bar, bottom left: the ugui status bar (MainWindow::createScribbleAreaWidget) as connected
-//  floating toolbars, Hiki-style like the canvas toolbar.  Three segments, as the ugui bar's separators split it:
+//  floating toolbars, Hiki-style like the canvas toolbar.  Four segments, as the ugui bar's separators split it:
 //  - history: Back / Forward over jumps (actionPrevious_View / actionNext_View; a jump is anything that
 //    skips two or more pages, jumphistory.h);
 //  - pages: Previous Page, the page readout "3 / 12" (tap it to type a page), Next Page - which appends a
 //    page on the last one, with the append icon, as ugui's does - and Last Page;
 //  - zoom: the zoom button (tap: Reset Zoom; drag sideways: zoom; right click or long press: type a percent)
-//    and the zoom readout (tap it to type a percent).
+//    and the zoom readout (tap it to type a percent);
+//  - time range: the clock button and, while on, the stroke times label (below).
 // It takes the read-only page indicator's place: one control, as ugui had.  Disabled states are the core's
 //  (the actions' enabled flags, set in MainWindow::refreshCommonUI); Last Page as ugui's (not on the last page).
 // The readouts keep a fixed width (ui-floating-bar.md: a label sized to its text slides every button).
@@ -30,16 +31,20 @@ Row {
     CoreAction { id: nextPageAction; canvas: bar.canvas; name: "action_Next_Page" }
     CoreAction { id: resetZoomAction; canvas: bar.canvas; name: "actionReset_Zoom" }
 
-    // history
+    // history (tooltips: ugui's status bar words, translated by the core; keys from the actions)
     ToolbarSegment {
         joinRight: true
         BarButton {
             icon: "ic_menu_back"
+            tooltip: bar.canvas.translate("Back to Previous Location")
+            shortcut: backAction.shortcut
             enabled: backAction.enabled
             onClicked: backAction.trigger()
         }
         BarButton {
             icon: "ic_menu_forward"
+            tooltip: bar.canvas.translate("Forward to Next Location")
+            shortcut: forwardAction.shortcut
             enabled: forwardAction.enabled
             onClicked: forwardAction.trigger()
         }
@@ -51,6 +56,8 @@ Row {
         joinRight: true
         BarButton {
             icon: "ic_menu_prev"
+            tooltip: bar.canvas.translate("Previous Page")
+            shortcut: prevPageAction.shortcut
             enabled: prevPageAction.enabled
             onClicked: prevPageAction.trigger()
         }
@@ -69,11 +76,14 @@ Row {
         BarButton {
             // ID_NEXTPAGENEW: on the last page it appends one (only when this one has ink)
             icon: bar.onLastPage ? "ic_menu_append_page" : "ic_menu_next"
+            tooltip: bar.canvas.translate("Next Page")
+            shortcut: nextPageAction.shortcut
             enabled: nextPageAction.enabled
             onClicked: nextPageAction.trigger()
         }
         BarButton {
             icon: "ic_menu_last_page"
+            tooltip: bar.canvas.translate("Last Page")
             enabled: !bar.onLastPage
             onClicked: bar.canvas.goToLastPage()
         }
@@ -82,9 +92,12 @@ Row {
     // zoom
     ToolbarSegment {
         joinLeft: true
+        joinRight: true
         BarButton {
             id: zoomButton
             icon: "ic_menu_zoom"
+            // ugui: "Zoom", and "Enter Zoom" for the right click
+            tooltip: bar.canvas.translate("Zoom") + "\n" + bar.canvas.translate("Enter Zoom")
             hasSecondary: true
             hasDrag: true
             property real dragStartZoom: 1
@@ -105,6 +118,37 @@ Row {
                 const percent = parseFloat(typed)
                 if (!isNaN(percent))
                     bar.canvas.setZoom(percent / 100, false)
+            }
+        }
+    }
+
+    // time range (ugui's clock button and label): the first and last stroke times of the selection, else of
+    //  the page, while it is on (displayTimeRange); detailed adds the page size and stroke counts.  ugui
+    //  turns detailed on with Shift+click ("should do right click/long press"): here a right click or a long
+    //  press, so touch reaches it too.  The label is MainWindow::timeRangeText's, the same as ugui's.
+    ToolbarSegment {
+        joinLeft: true
+        BarButton {
+            icon: "ic_menu_clock"
+            selected: bar.canvas.timeRangeMode > 0
+            tooltip: bar.canvas.translate("Time Range")
+            hasSecondary: true
+            onClicked: bar.canvas.toggleTimeRange(false)
+            onSecondaryClicked: bar.canvas.toggleTimeRange(true)
+        }
+        Item {
+            visible: bar.canvas.timeRange !== ""
+            implicitWidth: timeRangeLabel.implicitWidth + 2 * Tokens.navReadoutPaddingH
+            implicitHeight: Tokens.buttonSize
+            Text {
+                id: timeRangeLabel
+                anchors.centerIn: parent
+                text: bar.canvas.timeRange
+                color: Tokens.navReadoutText
+                font.family: Tokens.fontFamily
+                font.pixelSize: Tokens.labelLargeSize
+                font.weight: Tokens.labelLargeWeight
+                font.features: { "tnum": 1 }
             }
         }
     }

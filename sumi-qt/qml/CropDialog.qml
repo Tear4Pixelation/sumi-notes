@@ -139,6 +139,7 @@ T.Popup {
             IconButton {
                 icon: "ic_menu_cancel"
                 contentColor: Tokens.dialogText
+                tooltip: dialog.canvas.translate("Cancel")
                 onClicked: dialog.close()
             }
             Text {
@@ -384,11 +385,14 @@ T.Popup {
                 }
                 BarButton {
                     icon: "ic_menu_shape_box"
+                    // the ugui crop dialog's labels (screenshot.cpp)
+                    tooltip: dialog.canvas.translate("Rectangle")
                     selected: dialog.shapeKind === 0
                     onClicked: dialog.setShapeKind(0)
                 }
                 BarButton {
                     icon: "ic_menu_shape_polyline"
+                    tooltip: dialog.canvas.translate("Polygon: tap to place points")
                     selected: dialog.shapeKind === 1
                     onClicked: dialog.setShapeKind(1)
                 }
@@ -432,6 +436,7 @@ T.Popup {
                 joinLeft: true
                 BarButton {
                     icon: "ic_menu_undo"
+                    tooltip: qsTr("Remove the last point")
                     enabled: dialog.shapeKind === 1 && dialog.points.length > 0
                     onClicked: dialog.removeLastPoint()
                 }
