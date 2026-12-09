@@ -15,6 +15,10 @@ Item {
     property color containerColor: Tokens.currentContainer
     signal clicked()
     signal pressed()
+    // a right click or a long press, only where something listens (BarButton's): a long press then takes the
+    //  place of the click.  The Home button's Recent Documents
+    signal secondaryClicked()
+    property bool hasSecondary: false
 
     implicitWidth: Tokens.iconButtonSize
     implicitHeight: Tokens.iconButtonSize
@@ -55,7 +59,20 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         enabled: button.enabled
-        onPressed: button.pressed()
-        onClicked: button.clicked()
+        acceptedButtons: button.hasSecondary ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+        property bool longPressed: false
+        onPressed: { longPressed = false; button.pressed() }
+        onPressAndHold: {
+            if (button.hasSecondary) {
+                longPressed = true
+                button.secondaryClicked()
+            }
+        }
+        onClicked: mouseEvent => {
+            if (mouseEvent.button === Qt.RightButton)
+                button.secondaryClicked()
+            else if (!longPressed)
+                button.clicked()
+        }
     }
 }

@@ -40,7 +40,10 @@ static void quitOnSignals(QGuiApplication& app)
     notifier->setEnabled(false);
     char byte;
     [[maybe_unused]] ssize_t bytesRead = ::read(quitSignalPipe[1], &byte, 1);
-    QCoreApplication::quit();
+    // exit(), not quit(): Qt 6's quit() first closes the windows, and the window's onClosing asks the core
+    //  (Main.qml, requestQuit) - an untitled document then put up Save/Discard/Cancel and the app ignored
+    //  the signal.  exit() ends the loop without asking; shutdownCore() then saves everything
+    QCoreApplication::exit(0);
   });
   struct sigaction action = {};
   action.sa_handler = onQuitSignal;

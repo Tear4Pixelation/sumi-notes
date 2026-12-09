@@ -592,7 +592,8 @@ void DocumentList::renameItem()
   std::string newname = dialog.getName();  //nameEdit->text();
   if(res != Dialog::ACCEPTED || newname.empty())
     return;
-  ScribbleApp::app->closeDocs(oldinfo);
+  if(!ScribbleApp::app->closeDocs(oldinfo))
+    return;  // an open copy with edits could not be saved: it would write the old name again
   bool ok = true;
   FSPath newinfo = oldinfo.parent().child(newname);
   if(!oldinfo.isDir() && oldinfo.extension() != newinfo.extension())
@@ -681,8 +682,8 @@ void DocumentList::pasteItem()
   // cut and paste into same dir is a nop
   if(cutClipboard && currDir == srcinfo.dir())
     return;
-  if(cutClipboard)
-    ScribbleApp::app->closeDocs(srcinfo);
+  if(cutClipboard && !ScribbleApp::app->closeDocs(srcinfo))
+    return;
   bool ok = true;
   // regardless of whether we are pasting into same directory or not, we need to avoid name conflict!
   std::string suffix = srcinfo.isDir() ? "/" : ("." + srcinfo.extension());
@@ -751,7 +752,9 @@ void DocumentList::deleteItem()
 
   bool ok = true;
   FSPath& srcinfo = contextMenuItem;
-  ScribbleApp::app->closeDocs(srcinfo);
+  // saved first (not discarded): the trash is undoable, and an undo should bring the edits back too
+  if(!ScribbleApp::app->closeDocs(srcinfo))
+    return;
   undoDeleteDir = srcinfo.parent();
   if(isMultiFileDoc(srcinfo)) {
     // to make it possible to delete damaged documents, don't try to load the document

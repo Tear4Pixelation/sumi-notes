@@ -3501,6 +3501,53 @@ int ScribbleTest::topBarStateTest()
   return nbad;
 }
 
+// A rename, move or delete in the library closes the documents it touches (ScribbleApp::closeDocs).  A
+//  modified one used to be skipped, so its tab stayed open and wrote the old path again on the next save,
+//  switch or quit (the deleted file came back, the renamed one reappeared).  Now it is saved, then closed.
+int ScribbleTest::closeDocsTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: close docs: %s\n", what); }
+  };
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app->tabsEnabled())
+    return 0;  // no tabs to leave behind
+  std::string file = outPath + "/closedocs_out.svgz";
+  removeFile(file.c_str());
+  scribbleDoc->newDocument();
+  check(scribbleDoc->saveDocument(file.c_str()), "fixture: saving");
+  file = scribbleDoc->fileName();
+  scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+  scribbleMode->setMode(MODE_STROKE);
+  ie(120, 200, 0, pen, press);  ie(300, 200, 0, pen);  ie(0, 0, 0, pen, release);
+  check(scribbleDoc->isModified(), "fixture: the stroke left the document modified");
+  // the test's document stands in for one shown in a pane, with its tab (the app's own panes are left alone)
+  std::vector<EditorTab> savedTabs = app->tabs.tabs;
+  app->scribbleDocs.push_back(scribbleDoc);
+  EditorTab tab;
+  tab.path = file;
+  tab.doc = scribbleDoc;
+  app->tabs.tabs.push_back(tab);
+
+  check(app->closeDocs(FSPath(file)), "closing succeeds");
+  check(app->tabs.find(file) < 0, "the modified document's tab is closed");
+  check(!scribbleDoc->fileName()[0], "its pane is left with an untitled document");
+  app->scribbleDocs.erase(std::remove(app->scribbleDocs.begin(), app->scribbleDocs.end(), scribbleDoc),
+      app->scribbleDocs.end());
+  app->tabs.tabs = savedTabs;
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening it succeeds");
+  int strokes = 0;
+  if(!scribbleDoc->document->pages.empty()) {
+    for(Element* element : scribbleDoc->document->pages[0]->children()) { (void)element; ++strokes; }
+  }
+  check(strokes > 0, "the stroke was saved before closing, so it goes with a rename");
+
+  scribbleDoc->newDocument();
+  removeFile(file.c_str());
+  return nbad;
+}
+
 int ScribbleTest::pageTagTest()
 {
   int nbad = 0;
@@ -7489,6 +7536,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += separatorTest();
   nUnitFailed += undoPersistTest();
   nUnitFailed += undoCapTest();
+  nUnitFailed += closeDocsTest();
   nUnitFailed += imageSaveCacheTest();
   runAllTime = mSecSinceEpoch() - runAllTime;
   // restore global config

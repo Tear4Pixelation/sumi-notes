@@ -65,7 +65,7 @@ var categories = [
       keywords: "about version build license credits help",
       sections: [
           { title: "", settings: ["aboutVersion", "aboutWrite", "aboutLicense"] },
-          { title: "Help and updates", settings: ["help", "updateCheck"] } ] }
+          { title: "Help and updates", settings: ["help", "checkUpdate", "updateCheck"] } ] }
 ]
 
 // which page a pref the catalog does not place goes on, by its <pref> group
@@ -176,6 +176,10 @@ var settings = {
     help: { kind: "action", title: "Help",
         description: "Open the introduction document",
         keywords: "help manual guide introduction tutorial documentation how to" },
+    // the ugui Preferences' Check for Update button: the answer comes as a message box
+    checkUpdate: { kind: "action", title: "Check for update",
+        description: "Ask the update server whether a newer version is out",
+        keywords: "update new version check now online download" },
     updateCheck: { keywords: "update new version weekly check online" }
 }
 

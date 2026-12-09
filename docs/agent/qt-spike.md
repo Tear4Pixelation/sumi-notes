@@ -137,7 +137,8 @@ nothing and for `checkExtModified` "Keep Both" every time.
   inside another popup. No icon: the cut-down symbol font has no warning/error glyph.
 - **Closing the last tab hung the app** (found here: a Discard made it reachable). `closeTab()` then runs
   `openOrCreateDoc()` -> `execTagDocList()` -> `execWindow()`, whose loop waits on SDL's queue, which nothing
-  fills in the host. Now `execWindow()` returns at once in host builds, `execTagDocList()` never makes the
+  fills in the host. Now `execWindow()` returns at once in host builds, `execTagDocList()` asks the host
+  for its home screen instead (`DIALOG_LIBRARY`, see "Quit, Discard Changes, library, recent") and never makes the
   ugui library (made but never shown it stayed "visible", and the next `openDocument()` called
   `finish()` -> `closeWindow()` through a null `SvgGui`: a crash), `execDocumentList()` returns "" with a
   notice (no longer reached by Save As: the core's `FilePicker` asks Qt first, see "File pickers"), and `Main.qml` shows the home screen when the
@@ -881,8 +882,20 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
 - Sizes are Hiki's (dialog = window less 80 up to 1120 x 840; full screen below 840 with a 280 sidebar;
   list and page take turns below 760, the page with a back arrow). The agent display is fixed at
   1280 x 720, so the narrow modes were checked by raising the two thresholds in a throwaway build.
-- Left out: a "Check for update now" row (the result comes as a message box the host skips, and the check
-  still asks styluslabs.com), and translating the catalog's texts. The help document is still Write's.
+- **Check for update** (About, `checkUpdate`) is the ugui Preferences button: `SumiHost::checkForUpdate` ->
+  `updateCheck(true)`; the answer is the core's message box ("You have the latest version of Sumi.", the
+  new-version question, or a connection/parse error). It still asks styluslabs.com (a decision the
+  rename left open). It never answered in either app before: see "Quit, Discard Changes, library, recent".
+  The About page's first row names the version as the ugui About box does (`ScribbleApp::versionText()`,
+  "Sumi 3 · Build <rev>, <date>").
+- **Reset preferences** and **Clear document settings** ask first (`ConfirmDialog`, destructive, Cancel):
+  the ugui buttons acted on one tap and have no wording of their own, so the texts are new ("Every
+  preference goes back to its default." / "... its theme, cover and tags included" - `resetDocPrefs`
+  replaces the document's whole config, tags and cover with it). SettingsDialog takes `confirmDialog`.
+- **Opening Settings while the config cannot be saved** (`disableConfigSave`, e.g. `--library=`) shows the
+  ugui `openPreferences()` warning ("Preferences will not be saved because some were set from command
+  line.") as a message box (`SumiHost::preferencesOpened`). It used to fail silently.
+- Left out: translating the catalog's texts. The help document is still Write's.
 
 ## Home screen (`HomeScreen.qml`, `DocumentCard.qml`)
 
@@ -998,7 +1011,7 @@ documents.
   is changed there and saved instead, so the tab and the file agree.
 - Pins and the default tag go through `setConfigValue`. Like every config change, they reach disk only
   when the core saves its config at a clean exit. SIGTERM/SIGINT are a clean exit (main.cpp turns them
-  into `quit()`, and the core asks SDL for no signal handlers, whose SDL_QUIT the host never read - the
+  into `QCoreApplication::exit(0)`, and the core asks SDL for no signal handlers, whose SDL_QUIT the host never read - the
   app used to ignore SIGTERM). A SIGKILL still loses them.
 - Verified in the agent display (scratch library of copies of one Create Notebook notebook - hand-written
   plain `.svg` files list but do not load, so tagging them silently does nothing): select 3, tag them,
@@ -1589,16 +1602,59 @@ a file of that name is on the default branch; a run uses the dispatched branch's
   `SDLUIKitDelegate(Drop)`: very likely not handled), the home screen's and Pages view's own Qt `FileDialog`s
   (Qt's iOS document picker; security-scoped URLs), safe areas with the status bar shown, rotation, and resume.
 
+## Quit, Discard Changes, library, recent (parity fixes 2026-12-09)
+
+- **Quit = ugui's `maybeQuit()`.** The window's close button and Exit (Ctrl+Q, now `window.close()`) go
+  through `Main.qml`'s `onClosing` -> `SumiCanvas::requestQuit` -> `ScribbleApp::hostRequestQuit` ->
+  `saveForQuit()` (factored out of `maybeQuit`): a named document is saved without asking (unless
+  `savePrompt`), an untitled modified one asks Save/Discard/Cancel, Cancel keeps the app open, the other
+  split pane is asked too, background tabs are saved. A yes sets `hostQuitConfirmed`, so
+  `Application::hostShutdown` does not run `appSuspending()` again - a Discard stays discarded instead of
+  going to a recovery file. Refused while another core question waits (`coreAvailable()`), as ugui refuses
+  under a modal dialog.
+- **SIGTERM/SIGINT still save everything without asking** (`appSuspending()`: modified documents saved,
+  an untitled one to "Untitled - recovered"). **Trap**: main.cpp's signal notifier must call
+  `QCoreApplication::exit(0)`, not `quit()` - Qt 6's `quit()` closes the windows first, so `onClosing`
+  put up Save/Discard/Cancel for an untitled document and the signal was ignored.
+- **Discard Changes (Ctrl+W)** really discards: the core's `revert()` resets the document in place, which
+  closes its tab, and then asks for the library (core fix, see editor-tabs.md). It used to open an untitled
+  tab plus the theme dialog and leave the edits in the original tab, which quit then saved.
+- **Whatever reaches the ugui library shows the home screen**: `execTagDocList()` (host branch) now calls
+  `SumiHost::requestDialog(DIALOG_LIBRARY)` (8); `HostDialogs.qml` emits `libraryRequested` and Main sets
+  `homeShown`. Covers Open / Ctrl+O (`openDocument()`: saves the current document first, as ugui), Discard
+  Changes, closing the last tab and `openOrCreateDoc()`'s other callers. They were silent no-ops.
+- **Recent Documents** (ugui's title button long press, `MainWindow::menuRecent_Files`): a right click or
+  long press on Home (`IconButton.hasSecondary`, `TopBar.homeMenuRequested`) opens `recentMenu`, the core's
+  `recentDocs` without the open document and files that are gone (`SumiHost::recentDocuments`); a pick is
+  `ScribbleApp::openRecentFile` (saves the current one first) and leaves the home screen.
+- **Library**: single and multi Delete use the ugui words through its translations (`Delete Document` /
+  `Delete Documents`, `Delete "%s"? This cannot be undone.`) - the delete is permanent in both apps, there
+  is no trash. Rename to an existing name now says `"x.svgz" already exists.` and a failed move `Unable to
+  rename "x".` (core `renameLibraryDocument`, the ugui messages). Rename/delete of a document whose tab has
+  unsaved edits: saved first then moved, or dropped for a delete (core `closeDocs`, editor-tabs.md).
+- **Import PDF failure** is a message box ("Error importing x.pdf: ..."), as ugui's library, instead of a
+  status line. A corrupt Import Document already said "Error opening document".
+- **Core bug found on the way** (both apps): a dangling `else` in `sdlEventHandler` dropped every
+  `scribbleSDLEvent` code after `SAFE_AREA_CHANGED` - the update check never answered, and Android's
+  APP_SUSPEND save, the simulated pen button and IAP_COMPLETE were never handled.
+- Verified in the agent display (scratch HOME, `savePrompt` off): Ctrl+W Discard (tab closed, home shown,
+  file 19043 bytes unchanged, reopened without the stroke), Save (file grew, tab closed), Cancel (kept);
+  Ctrl+O shows home; Ctrl+Q with a modified named document (saved, exited); untitled + Ctrl+Q (asked;
+  Cancel kept running; Discard exited, no recovery file); SIGTERM with a modified named document (saved)
+  and an untitled one (recovery file, no prompt); rename of a modified open document (saved under the new
+  name, 22204 -> 23788 bytes, no old file after quit); rename to an existing name (message); delete of a
+  modified open document (gone, not recreated by quit); the Recent menu (lists the other document, opens
+  it); the Reset/Clear confirmations; About's version and Check for Update ("You have the latest version
+  of Sumi."); the `--library=` warning; a bad PDF import. Not run: the compositor's close button itself
+  (the same `onClosing` as Exit).
+
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent
   display has no tablet (the pen path itself was exercised with a stylus-type touch point). Touch is
   forwarded and checked with synthetic touch only - see "Touch".
-- **Quitting saves without asking** (window close, SIGTERM/SIGINT): `Application::hostShutdown` calls
-  `appSuspending()` before deleting `ScribbleApp`, as the app does going to the background - every
-  modified document saved, an untitled one to a recovery file. It used to delete the app unsaved and lose
-  the strokes (found 2026-12-08, fixed the same day; checked: a stroke, SIGTERM, the file grew). The
-  window is gone by then, so there is no "Save changes?" prompt on quit yet.
+- Quitting: see "Quit, Discard Changes, library, recent" (close button and Exit ask as ugui does; a
+  signal saves everything without asking).
 - The whole canvas is redrawn on every Qt frame (both panes while split); the ugui app only redraws dirty areas.
 - Every pane's `screenOrigin` is 0 (positions are pane-local); modifiers from `SDL_GetModState()` are 0.
 - Icons read from the source tree on desktop (from the bundle on iOS - see "iOS build"); no Android build.

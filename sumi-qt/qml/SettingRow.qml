@@ -112,10 +112,17 @@ Item {
             openMenu()
         else if (control === "text")
             settings.textDialog.ask(entry.title, value, qsTr("Save"), text => row.write(text))
+        // both cannot be undone, so they ask first (the ugui buttons acted on one tap)
         else if (entry.key === "resetPrefs")
-            canvas.resetPrefs()
+            settings.confirmDialog.ask(canvas.translate("Reset Preferences"),
+                qsTr("Every preference goes back to its default. This cannot be undone."),
+                qsTr("Reset"), true, () => canvas.resetPrefs())
         else if (entry.key === "clearDocPrefs")
-            canvas.clearDocPrefs()
+            settings.confirmDialog.ask(qsTr("Clear Document Settings"),
+                qsTr("The settings stored in this document go back to the app's, its theme, cover and tags included. This cannot be undone."),
+                qsTr("Clear"), true, () => canvas.clearDocPrefs())
+        else if (entry.key === "checkUpdate")
+            canvas.checkForUpdate()
         else if (entry.key === "help") {
             settings.close()
             canvas.openHelp()

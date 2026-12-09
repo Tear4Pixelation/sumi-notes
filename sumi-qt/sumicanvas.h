@@ -105,7 +105,8 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(bool splitPlaceholder READ splitPlaceholder NOTIFY uiChanged)
   Q_PROPERTY(QVariantList paneTabs READ paneTabs NOTIFY uiChanged)  // the tab each pane shows, -1 untitled
   // Page Setup, Change Margin or Theme, asked for by the core (SumiHost::dialogRequest): 0 none, 1 Page
-  //  Setup, 2 Change Margin, 3 Theme; dialogRevision changes with every request, so a second ask reopens
+  //  Setup, 2 Change Margin, 3 Theme, 4-6 whiteboard, 7 the library (home screen); dialogRevision changes
+  //  with every request, so a second ask reopens
   Q_PROPERTY(int dialogKind READ dialogKind NOTIFY uiChanged)
   Q_PROPERTY(int dialogRevision READ dialogRevision NOTIFY uiChanged)
   // Create Link (LinkDialog.qml, SumiHost::linkState): a new number each time the core opens it, 0 while closed
@@ -299,6 +300,15 @@ public:
   Q_INVOKABLE void clearDocPrefs();
   Q_INVOKABLE QString buildInfo() const;
   Q_INVOKABLE bool openHelp();
+  // About's Check for Update (the result comes as a message box); Settings opening (the read-only config
+  //  warning); the Home button's Recent Documents (docs/agent/qt-spike.md "Quit, Discard Changes, recent")
+  Q_INVOKABLE bool checkForUpdate();
+  Q_INVOKABLE void preferencesOpened();
+  Q_INVOKABLE QStringList recentDocuments() const;
+  Q_INVOKABLE bool openRecentDocument(const QString& path);
+  // the window's close button and Exit: the ugui maybeQuit() (saves, asks about an untitled document); true
+  //  to quit.  False while the core is inside another question, as ugui refuses to quit under a modal dialog
+  Q_INVOKABLE bool requestQuit();
   Q_INVOKABLE QVariant configValueText(const QString& name) const;  // undefined: no such key
   Q_INVOKABLE bool setConfigValue(const QString& name, const QString& value);
   // the home screen (HomeScreen.qml): {docs: [{path, title, tags, modified (ms), cover, coverBand}],

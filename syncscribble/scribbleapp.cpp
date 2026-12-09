@@ -795,25 +795,44 @@ void ScribbleApp::maybeQuit()
     tagDocList->finish(TagDocList::REJECTED);
   else if(win->modalOrSelf() != win)
     return;  // send ESC key to cancel dialog?  flash dialog for attention?
-  if(maybeSave()) {
-    // save other doc if two doc split
-    if(scribbleDocs.size() > 1) {
-      ScribbleArea* otherArea = (activeArea() == scribbleAreas[0]) ? scribbleAreas[1] : scribbleAreas[0];
-      if(otherArea->scribbleDoc && otherArea->scribbleDoc != activeDoc()) {
-        setActiveArea(otherArea);
-        if(!maybeSave())
-          return;   // don't quit
-      }
-    }
-    // background tabs were saved when they were left; only a whiteboard peer can have changed one since
-    for(EditorTab& tab : tabs.tabs) {
-      if(tab.doc && tab.doc->nViews == 0)
-        saveTabDoc(tab.doc);
-    }
-    saveConfig();
+  if(saveForQuit())
     finish();
-  }
 }
+
+// what quitting does with the documents, shared by maybeQuit() and the Qt host's hostRequestQuit(): a named
+//  document is saved without asking (unless savePrompt), an untitled modified one asks Save/Discard/Cancel;
+//  false (Cancel) means don't quit
+bool ScribbleApp::saveForQuit()
+{
+  if(!maybeSave())
+    return false;
+  // save other doc if two doc split
+  if(scribbleDocs.size() > 1) {
+    ScribbleArea* otherArea = (activeArea() == scribbleAreas[0]) ? scribbleAreas[1] : scribbleAreas[0];
+    if(otherArea->scribbleDoc && otherArea->scribbleDoc != activeDoc()) {
+      setActiveArea(otherArea);
+      if(!maybeSave())
+        return false;   // don't quit
+    }
+  }
+  // background tabs were saved when they were left; only a whiteboard peer can have changed one since
+  for(EditorTab& tab : tabs.tabs) {
+    if(tab.doc && tab.doc->nViews == 0)
+      saveTabDoc(tab.doc);
+  }
+  saveConfig();
+  return true;
+}
+
+#if SUMI_QT_HOST
+bool ScribbleApp::hostRequestQuit()
+{
+  if(hostQuitConfirmed)
+    return true;
+  hostQuitConfirmed = activeDoc() ? saveForQuit() : true;
+  return hostQuitConfirmed;
+}
+#endif
 
 static int systemClipboardSerial()
 {
@@ -961,8 +980,11 @@ bool ScribbleApp::sdlEventHandler(SDL_Event* event)
         std::unique_ptr< std::function<void()> > fn(static_cast<std::function<void()>*>(event->user.data1));
         (*fn)();
       }
-      else if(event->user.code == SAFE_AREA_CHANGED)
+      else if(event->user.code == SAFE_AREA_CHANGED) {
+        // braces needed: without them the else-ifs below bound to this `if(win)`, so every code after this
+        //  one (the update check's answer, the pen button, Android's APP_SUSPEND save) was dropped
         if(win) win->orientationChanged();  // iOS: the status bar was shown or hidden (iosSafeAreaChanged)
+      }
       else if(event->user.code == SIMULATE_PEN_BTN) {
         // we want barrel tap to support other alternative behavior besides changing mode (e.g. sel scale internal)
         ScribbleInput::simulatePenBtn = !ScribbleInput::simulatePenBtn;
@@ -1921,6 +1943,9 @@ void ScribbleApp::execTagDocList(bool openResult)
     tagDocList->result = TagDocList::REJECTED;
     tagDocList->selectedFile.clear();
   }
+  // ... but what asked for the library (Open / Ctrl+O, Discard Changes, openOrCreateDoc()) gets the home
+  //  screen; it used to be a silent no-op
+  SumiHost::requestDialog(SumiHost::DIALOG_LIBRARY);
   return;
 #endif
   if(!tagDocList)
@@ -2785,26 +2810,48 @@ bool ScribbleApp::maybeSave(bool prompt)
 }
 
 // close docs affected by document list file operation; one remaining bug is with split view filename label
-void ScribbleApp::closeDocs(const FSPath& path)
+// Every open document under `path` is closed, modified or not.  A modified one used to be skipped, so after
+//  a rename or delete its tab went on writing the old path (the deleted file came back, the renamed one
+//  reappeared under its old name).  Now its edits are saved first, so they move with a rename or move
+//  (and a delete to the document list's trash keeps them for its undo); `discardChanges` (a permanent
+//  delete the user has confirmed) skips that.  Returns false, closing nothing, if a save failed: the caller
+//  must then leave the file alone.
+bool ScribbleApp::closeDocs(const FSPath& path, bool discardChanges)
 {
-  for(ScribbleDoc* doc : scribbleDocs) {
-    if(StringRef(doc->fileName()).startsWith(path.c_str()) && !doc->isModified()) {
+  auto underPath = [&path](const std::string& name){ return !name.empty() && StringRef(name).startsWith(path.c_str()); };
+  if(!discardChanges) {
+    std::vector<ScribbleDoc*> openDocs = scribbleDocs;
+    for(EditorTab& tab : tabs.tabs) {
+      if(tab.doc && std::find(openDocs.begin(), openDocs.end(), tab.doc) == openDocs.end())
+        openDocs.push_back(tab.doc);
+    }
+    for(ScribbleDoc* doc : openDocs) {
+      if(doc->document && doc->isModified() && underPath(doc->fileName()) && !doc->saveDocument()) {
+        messageBox(Warning, _("Save error"), _("An error occurred saving the document.  Please try saving"
+            " to a different location.  Contact support@styluslabs.com if this error persists."));
+        return false;
+      }
+    }
+  }
+  std::vector<ScribbleDoc*> shownDocs = scribbleDocs;  // onLoadFile() -> syncTabs() may change the list
+  for(ScribbleDoc* doc : shownDocs) {
+    if(doc->document && underPath(doc->fileName())) {
       doc->newDocument();
       if(activeDoc() == doc)
         onLoadFile("");
     }
   }
-  // tabs no pane shows go with their files (they are saved, so nothing is lost); shown ones were reset
-  //  to untitled above, which syncTabs() takes as closing them
+  // tabs no pane shows go with their files; shown ones were reset to untitled above, which syncTabs()
+  //  takes as closing them
   for(int ii = tabs.size() - 1; ii >= 0; --ii) {
     ScribbleDoc* doc = tabs[ii].doc;
-    if((!doc || doc->nViews == 0) && StringRef(tabs[ii].path).startsWith(path.c_str())
-        && !(doc && doc->isModified())) {
+    if((!doc || doc->nViews == 0) && underPath(tabs[ii].path)) {
       tabs.remove(ii);
       releaseDocIfOrphan(doc);
     }
   }
   syncTabs();
+  return true;
 }
 
 // returns true to indicate scribbleDoc is synced with disk file (so no save/loaded needed)
@@ -2990,10 +3037,16 @@ bool ScribbleApp::doSaveAs()
 void ScribbleApp::revert()
 {
   // don't prompt unless document is modified; just use standard save prompt message
-  if(activeDoc()->isModified() && !maybeSave(true))
+  ScribbleDoc* doc = activeDoc();
+  if(doc->isModified() && !maybeSave(true))
     return;
-  // always create a new document so we don't ask user again if they cancel doc list
-  doNewDocument();
+  // Save has written it; Discard means its edits go now.  The document is reset in place, so the edits
+  //  are dropped with it, and a tab follows (syncTabs() closes the tab of a document reset to untitled).
+  //  This was doNewDocument(), which with tabs opened a new untitled document *beside* the still modified
+  //  one: its tab stayed open with the "discarded" edits, and they were saved on the next switch or quit.
+  //  No theme question either: the untitled document is only what is left behind the library.
+  doc->newDocument();
+  onLoadFile("");
   // show doc list if enabled
   openOrCreateDoc();
 }
@@ -4073,16 +4126,20 @@ void ScribbleApp::resetDocPrefs()
 // version: XXYYZZ where public version number is XX.YY.ZZ; no good reason for this to be in makefile
 #define SCRIBBLE_VERSION_SERIAL 30000
 
+// "Sumi 3": what the About box names, shared with the Qt host's About page (SumiHost::buildInfo)
+std::string ScribbleApp::versionText()
+{
+  static const int major = (SCRIBBLE_VERSION_SERIAL/10000) % 100;
+  return fstring("Sumi %d", major);
+}
+
 void ScribbleApp::about()
 {
-  static const int ver = SCRIBBLE_VERSION_SERIAL;
-  static const int maint = ver % 100;
-  static const int minor = (ver/100) % 100;
-  static const int major = (ver/10000) % 100;
+  //static const int ver = SCRIBBLE_VERSION_SERIAL;
+  //fstring("Sumi v%d.%d.%d", major, minor, maint) was the full version
   // Sumi is a modified version of Write; the AGPL (section 5) requires saying so and keeping the credit
   messageBox(Info, _("About Sumi"),
-      //fstring("Sumi v%d.%d.%d\nBuild ID: ", major, minor, maint) + PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER)
-      fstring("Sumi %d\nBuild ID: ", major) + PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER)
+      versionText() + "\nBuild ID: " + PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER)
       + "; " + __DATE__ + (IS_DEBUG ? " DEBUG" : "") +
       "\nBased on Write by Stylus Labs\nhttp://www.styluslabs.com"
       "\nFree software under the GNU Affero General Public License v3"

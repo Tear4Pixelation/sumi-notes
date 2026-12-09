@@ -1243,8 +1243,10 @@ void Application::hostShutdown()
   // quitting (window closed, SIGTERM/SIGINT) used to delete the app without saving: unsaved strokes were lost.
   //  Save as on going to the background - every modified document, an untitled one to a recovery file - since
   //  the window is already gone and nothing can prompt any more.
-  if(ScribbleApp::app)
-    ScribbleApp::app->appSuspending();
+  //  Not after the close button or Exit: hostRequestQuit() then did what the ugui maybeQuit() does (saved,
+  //  or asked about an untitled document), and a Discard must stay discarded rather than go to a recovery file.
+  if(ScribbleApp::app && !ScribbleApp::app->hostQuitConfirmed)
+    ScribbleApp::app->appSuspending();  // (the config is written by ~ScribbleApp either way)
   delete ScribbleApp::app;
   ScribbleApp::app = NULL;
   delete gui;

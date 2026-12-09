@@ -243,9 +243,11 @@ Rectangle {
         const picked = selectedDocs()
         if (picked.length === 0)
             return
-        const title = picked.length === 1 ? qsTr("Delete “%1”?").arg(picked[0].title)
-            : qsTr("Delete %1 documents?").arg(picked.length)
-        confirmDialog.ask(title, qsTr("This cannot be undone."), qsTr("Delete"), true, () => {
+        // the ugui library's words (TagDocList::deleteSelectedDocs), through its translations
+        const message = picked.length === 1
+            ? canvas.translate("Delete \"%s\"? This cannot be undone.").replace("%s", picked[0].title)
+            : canvas.translate("Delete %d documents? This cannot be undone.").replace("%d", picked.length)
+        confirmDialog.ask(canvas.translate("Delete Documents"), message, canvas.translate("Delete"), true, () => {
             const failed = canvas.deleteDocuments(picked.map(doc => doc.path))
             selectedPaths = ({})
             if (failed.length > 0)
@@ -295,8 +297,10 @@ Rectangle {
         textDialog.ask(qsTr("Rename Document"), doc.title, qsTr("Rename"), name => canvas.renameDocument(doc.path, name))
     }
     function deleteDoc(doc) {
-        confirmDialog.ask(qsTr("Delete “%1”?").arg(doc.title), qsTr("The document is deleted from the library folder."),
-                          qsTr("Delete"), true, () => canvas.deleteDocument(doc.path))
+        // the ugui library's words (TagDocList::deleteDoc): the file is removed for good, there is no trash
+        confirmDialog.ask(canvas.translate("Delete Document"),
+                          canvas.translate("Delete \"%s\"? This cannot be undone.").replace("%s", doc.title),
+                          canvas.translate("Delete"), true, () => canvas.deleteDocument(doc.path))
     }
     function addTag(parentId) {
         textDialog.ask(parentId === "" ? qsTr("New Tag") : qsTr("New Subtag"), "", qsTr("Add"), name => {
