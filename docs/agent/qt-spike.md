@@ -304,7 +304,10 @@ its `chip*` tokens): one control, as ugui had.
   focused `TextField` takes them first (ShortcutOverride) - verified: Backspace in the field edited it, the view
   did not move.
 - Hidden without a document (`pageCount` 0). The floating sidebar, opened on the left, covers it (drawn later);
-  a pinned one moves the canvas and the bar with it.
+  a pinned one moves the canvas and the bar with it. **That is ugui's behaviour too**, checked side by side
+  (2026-12-09): ugui's floating panel is a child of `#main-container` over the canvas and covers the status
+  bar, whose right end peeks out past the panel exactly as the zoom segment does here. Kept as is; moving the
+  bar beside the panel (as `PageSelectBar` does) would be a change to both apps, not a port.
 - **Not ported**: ugui's **time range** button and label (clock icon; first-last stroke time, Shift for page
   size and stroke count) - not asked for; it would be a fourth segment. `showStatusBar` does **not** map: it is
   the OS status bar strip (top-tab-bar.md "Status bar"), not this bar, which ugui always shows. No tooltips
@@ -518,9 +521,9 @@ pan; a held finger stroke dropped by `TouchCancel`; a stylus-type touch point dr
 pan; a finger pressed and moved during that stylus stroke is ignored (stroke continuous, no pan); QML buttons
 (page size, New Notebook, Create, "This Document") tapped by touch; split: a pinch with the second finger in
 the other half zooms only the first half, a finger in the other half makes it active. Not checked: a real
-touch screen or real stylus, palm size (`palmThreshold` is off on Linux anyway), tap-to-paste, the floating
-sidebar's close-on-press by touch (that press is Qt's, so it closes the sidebar but does not reach the canvas,
-unlike ugui).
+touch screen or real stylus, palm size (`palmThreshold` is off on Linux anyway), tap-to-paste. The floating
+sidebar's close-on-press now works by touch and pen as in ugui (closes *and* the stroke draws) - see
+"Sidebar", "Press-through areas".
 
 ## Crop dialog (`CropDialog.qml`, `cropprovider.*`; [screenshot.md](screenshot.md))
 
@@ -564,7 +567,26 @@ original (`__crop`/`__croporig`) and the single undo step are ImageCropDialog's.
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
 
 Floating, it closes on a press anywhere over the canvas, except on the sidebar button: that press used to
-close it and then reach the button, whose click opened it again. Menus from the floating toolbars open
+close it and then reach the button, whose click opened it again.
+
+**Press-through areas** (the floating sidebar's dismiss area in `Main.qml`, the navigation readout's in
+`NavigationBar.qml`): a full-canvas `MouseArea` that watches presses and passes them on
+(`mouse.accepted = false`). That works for the mouse, which Qt delivers item by item, but the pen and fingers
+are taken in `SumiCanvas`'s window event filter, which asks `paneAt()` for the *topmost* input item - and
+while the area was enabled, that was the area, not the pane. So a pen or finger press on the canvas went to
+Qt: the area closed the sidebar, and the stroke never reached the canvas (the reported bug; ugui closes and
+draws). Now such an area declares `readonly property bool pressThrough: true`, `topmostInputItem()` skips
+it, the press goes to the pane, and `SumiCanvas::canvasPressed()` (emitted for a mouse press on a pane, a pen
+press on a pane, a gesture's first finger on a pane) tells QML instead (`Connections` beside each area). A
+pen or finger on a QML control is still Qt's, so the area sees Qt's synthesized press there and closes the
+sidebar as before. The area closes the sidebar with `Qt.callLater` rather than from inside the press: turning
+it off while Qt is still handing that press on is not something to rely on. Verified (agent display, mouse;
+`SUMI_TOUCHTEST` for finger and a stylus-type touch point, which takes the same `penInput()` path as a
+`QTabletEvent`): open floating sidebar + mouse, finger and pen strokes on the canvas each close it and draw;
+mouse and pen taps on a toolbar tool close it and pick the tool; the sidebar button still toggles; a typed
+page readout drops on a canvas mouse press and the stroke draws. Not tried: a real tablet (the user saw the
+mouse fail too - not reproduced here, where the mouse already worked; the deferred close is the one change
+on that path). Menus from the floating toolbars open
 under the toolbar (`EditorMenus.toggleBelowToolbar`, `Tokens.toolbarMenuGap`), not under the button, which
 sits inside the toolbar's padding and left the menu touching the toolbar's edge. The gap is `segmentGap`,
 like the quick settings row under the tools (user: segmented spacing, not 8 px). On the home screen the
@@ -672,6 +694,12 @@ thumbnail grid, tap to go to a page, select mode with a bar, drag to move, delet
 - **Agent display trap**: Xwayland segfaulted (inside Xwayland, the app only saw the X connection break)
   a few seconds after a file dialog closed, three times out of four; restarting the session was the only way
   on. The first key after an xcb launch is also dropped (a typed file name lost its first letter).
+- **Thumbnails show no ruling - same as ugui** (checked side by side 2026-12-09, a fresh lined page: both pure
+  white, the red margin line included). Not a host bug: both draw `ScribbleDoc::renderPageThumbnail`, and the
+  rule group carries `write-scale-down`, whose opacity `Element::applyStyle` multiplies by the scale squared
+  below 1 - at a ~130 px wide thumbnail (scale ~0.16) the 62% rule lines end up under 2% (254,254,255). If
+  ruled thumbnails are wanted, that is a core change for both apps (e.g. a floor on the factor while
+  rendering thumbnails), not a port.
 - Not done: touch drag (only the mouse path was driven), thumbnails in night mode (drawn unmapped, as ugui),
   keeping the grid's scroll position when the page count changes (the int model resets the view; the
   follow logic centers the current page again), Select All (ugui has none either), tooltips.
@@ -1122,6 +1150,33 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
   without `--library` (a scratch `HOME` still keeps the library away from the real one; the debug core
   writes `write.xml` beside the binary in `sumi-qt/build/`). Verified across a SIGTERM restart: deleted
   swatch, typed preset width, Chisel, pressure, the marker's Center on Line.
+
+## Rule colour: grey vs blue (sRGB blending)
+
+Reported: ruled lines grey on the canvas, blue in the paper previews, and "turning blue" after a pan or zoom.
+**Root cause: the host drew without sRGB (linear light) blending, which the ugui app uses (cfg `sRGB`, on by
+default).** The rule colour itself was always right - `#9F0000FF`, blue at 62% - and identical on the direct
+and the canvas-layer path (measured: no pan or zoom changed a pixel at the same zoom). What differs is how a
+translucent colour is blended over the paper:
+- **Host before**: blended on the encoded values, 255*(1-0.62) = **(96, 96, 255)** at 100%: a dark, saturated
+  1 px line, which reads as grey - especially in a downscaled screenshot, which is how the agents saw it.
+- **ugui** (and the host now): blended in linear light, then encoded: **(165, 165, 255)** at 100%, a light
+  blue. Verified: the host now measures exactly the value ugui's formula gives, and ugui's own canvas at its
+  scale 0.76 measured (210, 210, 255), the same formula.
+- **"Blue after a zoom"**: rule lines carry `write-scale-down` (opacity times scale squared below 1), so zooming
+  out made them lighter - (198, 198, 255) at 60% - which no longer read as grey. A pan only changed what was in
+  view. The previews (software painter, small scale, the same opacity rule) were light for the same reason.
+- **Every translucent colour** was affected the same way (highlighter, antialiased ink edges), so this brings
+  the whole canvas in line with ugui, not only the rule lines.
+
+**Fix** (`Application::hostInit`/`hostRender`, application.cpp): the nanovg context gets `NVG_SRGB` and the pane
+and canvas-layer framebuffers `NVG_IMAGE_SRGB` when cfg `sRGB` is on, as in ugui's `SDL_main`. Qt's window
+framebuffer is not sRGB, but nanovg never draws into it: `GL_FRAMEBUFFER_SRGB` is turned on only inside
+`hostRender` while nanovg draws, and **off for each blit** to Qt's framebuffer, so the blit is a raw copy of the
+encoded values (the trick `CanvasLayer::shift` already used), and off again when `hostRender` returns - the GL
+context is Qt's, and Qt's own drawing must not be encoded. ugui turns it on once at start; here that would
+leak into Qt. Not changed: paper previews and page thumbnails still render with a non-sRGB software painter,
+as the core's own thumbnails do (`scribblearea.cpp`: "disable sRGB for better contrast").
 
 ## Traps found
 

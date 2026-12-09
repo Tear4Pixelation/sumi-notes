@@ -110,8 +110,10 @@ Row {
     }
 
     // a press anywhere else over the canvas while a readout is typed in drops the typing (Enter applies);
-    //  the press still goes on to whatever is under it
+    //  the press still goes on to whatever is under it.  pressThrough: a pen or finger over the canvas is not
+    //  delivered here but to the pane (SumiCanvas::paneAt skips this area), which reports it as canvasPressed
     MouseArea {
+        readonly property bool pressThrough: true
         parent: bar.parent
         anchors.fill: parent
         enabled: pageReadout.editing || zoomReadout.editing
@@ -121,6 +123,15 @@ Row {
                     readout.stopEditing()
             }
             mouse.accepted = false
+        }
+    }
+    Connections {
+        target: bar.canvas
+        function onCanvasPressed() {
+            for (const readout of [pageReadout, zoomReadout]) {
+                if (readout.editing)
+                    readout.stopEditing()
+            }
         }
     }
 
