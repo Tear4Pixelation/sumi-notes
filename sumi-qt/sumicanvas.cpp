@@ -513,11 +513,20 @@ void SumiCanvas::syncFromCore()
     m_tabs = tabs;
     float popupX = 0, popupY = 0;
     bool pasteOnly = false;
+    const bool popupWasOpen = m_selectionPopupOpen;
     m_selectionPopupOpen = SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly);
     // the core's positions are the active pane's; QML places things in this item
     const QPointF paneOffset = activePaneOffset();
     m_selectionPopupPos = QPointF(popupX, popupY) + paneOffset;
     m_selectionPopupPasteOnly = pasteOnly;
+    // input diagnostics: when the selection bar opens and closes (a close caused by a pointer event is
+    //  listed just before that event's own line)
+    if(m_selectionPopupOpen != popupWasOpen) {
+      logInput(m_selectionPopupOpen ? QStringLiteral("selection bar open at (%1,%2) in %3x%4%5")
+          .arg(qRound(m_selectionPopupPos.x())).arg(qRound(m_selectionPopupPos.y()))
+          .arg(qRound(width())).arg(qRound(height())).arg(pasteOnly ? QStringLiteral(", paste only") : QString())
+          : QStringLiteral("selection bar closed"));
+    }
     SumiHost::RegionState region;
     m_regionSelected = SumiHost::selectedRegion(&region);
     if(m_regionSelected) {
