@@ -2904,11 +2904,9 @@ QVariantMap SumiCanvas::scanState() const
   for(int i = 0; i < 4; ++i)
     quad.append(QPointF(state.quad[2 * i], state.quad[2 * i + 1]));
   return {{QStringLiteral("step"), state.step}, {QStringLiteral("photoRevision"), int(state.photoRevision)},
-      {QStringLiteral("previewRevision"), int(state.previewRevision)},
       {QStringLiteral("photoWidth"), state.photoWidth}, {QStringLiteral("photoHeight"), state.photoHeight},
       {QStringLiteral("quad"), quad}, {QStringLiteral("filter"), state.filter},
-      {QStringLiteral("quarterTurns"), state.quarterTurns}, {QStringLiteral("pendingCount"), state.pendingCount},
-      {QStringLiteral("editIndex"), state.editIndex}, {QStringLiteral("gridShown"), state.gridShown},
+      {QStringLiteral("pendingCount"), state.pendingCount}, {QStringLiteral("editIndex"), state.editIndex},
       {QStringLiteral("asPage"), state.asPage}};
 }
 
@@ -2927,22 +2925,26 @@ void SumiCanvas::scanSetQuad(const QVariantList& quad)
   syncFromCore();
 }
 
-void SumiCanvas::scanNext()
-{
-  if(coreAvailable())
-    afterCore((SumiHost::scanNext(), 0));
-}
-
 void SumiCanvas::scanSetFilter(int filter)
 {
   if(coreAvailable())
     afterCore((SumiHost::scanSetFilter(filter), 0));
 }
 
-void SumiCanvas::scanRotate()
+static std::vector<int> scanIndices(const QVariantList& indices)
 {
-  if(coreAvailable())
-    afterCore((SumiHost::scanRotate(), 0));
+  std::vector<int> picked;
+  for(const QVariant& index : indices)
+    picked.push_back(index.toInt());
+  return picked;
+}
+
+void SumiCanvas::scanRotate(const QVariantList& indices)
+{
+  if(!coreAvailable())
+    return;
+  const std::vector<int> picked = scanIndices(indices);
+  afterCore((SumiHost::scanRotate(picked.data(), int(picked.size())), 0));
 }
 
 void SumiCanvas::scanBack()
@@ -2954,6 +2956,12 @@ void SumiCanvas::scanBack()
 bool SumiCanvas::scanDone()
 {
   return coreAvailable() ? afterCore(SumiHost::scanDone()) : false;
+}
+
+void SumiCanvas::scanRetake()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanRetake(), 0));
 }
 
 void SumiCanvas::scanAddMore()
@@ -2972,9 +2980,7 @@ void SumiCanvas::scanDiscard(const QVariantList& indices)
 {
   if(!coreAvailable())
     return;
-  std::vector<int> picked;
-  for(const QVariant& index : indices)
-    picked.push_back(index.toInt());
+  const std::vector<int> picked = scanIndices(indices);
   afterCore((SumiHost::scanDiscard(picked.data(), int(picked.size())), 0));
 }
 

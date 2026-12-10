@@ -117,6 +117,37 @@ original photo, not from the flattened result. Pending photos are kept as JPEG (
 from `encodeJPEG()`, so only camera frames are actually encoded (q92). Results are kept raw at output size
 (up to 2200 px, ~13 MB each), which is what the document holds once they are inserted anyway.
 
+### The Qt host's flow: review, then the pages grid
+
+The Qt Quick UI (qt-spike.md "Document scanning") uses the same `ScanModel`, captures and insert path but a
+different order of steps, as the user specified (Dec 2026); the ugui dialog above is unchanged:
+
+1. **Capture** - `ScribbleApp::captureScan()`, exactly as above per platform.
+2. **Review** (`SCAN_CORNERS`) - the photo with the detected quad and its corner handles. **Retake** drops the
+   photo and captures again; **Done** commits it (`commitCurrent()`) and always goes to the grid, even for a
+   lone page - there is no "insert a single page at once" shortcut and no filter step.
+3. **Pages grid** (`SCAN_GRID`) - every pending page plus an empty **"+" page** at the end, which captures the
+   next page (back to 1). The grid scrolls to its end whenever it is shown or its count changes, so "+" is
+   in view. Selection and floating bar as the Add More grid, with **Rotate** added (Edit Corners, Rotate,
+   Discard). The **filter** is a connected choice group under the grid and applies to the whole set.
+4. **Done** on the grid inserts the set, one undo step (`insertScanPages()` / `insertImages()`).
+
+`ScanModel` gained two things for it:
+- `restyle(index, filter, quarterTurns)` redoes a pending page from its stored photo (decode, warp at output
+  size, enhance) by borrowing the photo slot: `editPending()` + `commitCurrent()`, restoring the set's filter.
+  So Rotate and a filter change on the grid cost a full render per page (~0.2-0.5 s for a 12 MP photo); a
+  filter change redoes only pages whose filter differs.
+- `retake()` / `replaceIndex`: Retake on a page reopened with Edit Corners must replace *that* page with the
+  new photo's result, but `setPhoto()` resets `editIndex`, and `commitCurrent()` with `editIndex` set reuses the
+  *stored* photo's JPEG. So `retake()` moves `editIndex` into `replaceIndex`, which survives `setPhoto()`;
+  `commitCurrent()` then encodes the new photo and writes it at `replaceIndex`. Back (`dropPhoto()`),
+  `editPending()`, `discard()` and the grid's "+" clear it, so a cancelled Retake cannot make a later "+"
+  overwrite a page.
+
+While a capture is out (camera dialog, file picker, the iOS sheet or camera), the grid is the step shown, so a
+cancelled capture simply leaves the set and its "+" on screen; with no pages yet that is a grid holding only
+"+" (Done disabled).
+
 To drive this in the agent display, `SUMI_CAMERA=none SUMI_FILE_PICKER=fixed:/path/photo.jpg` makes every
 capture, Add More included, return that photo at once.
 

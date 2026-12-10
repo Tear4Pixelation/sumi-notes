@@ -79,15 +79,13 @@ static unsigned int dialogRevision = 0;
 static std::unique_ptr<LinkModel> linkSession;
 static unsigned int linkRevision = 0;
 
-// Document scanning while the QML dialog is open (receiveScanPhoto): the ugui ScanDialog's model, the step it
-//  shows, and the preview it would draw
+// Document scanning while the QML dialog is open (receiveScanPhoto): the ugui ScanDialog's model and the step
+//  it shows (review a capture, or the pages grid)
 struct ScanSession {
   ScanModel model;
   int step = SCAN_CORNERS;
   bool asPage = false;
-  Image preview = Image(0, 0);
   unsigned int photoRevision = 0;
-  unsigned int previewRevision = 0;
 };
 static std::unique_ptr<ScanSession> scanSession;
 static unsigned int scanRevision = 0;
@@ -2639,20 +2637,9 @@ static void scanChanged()
   ++scanRevision;
 }
 
-static void renderScanPreview()
-{
-  static unsigned int counter = 0;
-  scanSession->preview = scanSession->model.renderPreview();
-  scanSession->previewRevision = ++counter;
-}
-
 static void showScanStep(int step)
 {
   scanSession->step = step;
-  if(step == SCAN_GRID)
-    scanSession->model.gridShown = true;
-  if(step == SCAN_FILTER)
-    renderScanPreview();
   scanChanged();
 }
 
@@ -2687,7 +2674,6 @@ bool scanState(ScanState* out)
   out->step = scanSession->step;
   out->revision = scanRevision;
   out->photoRevision = scanSession->photoRevision;
-  out->previewRevision = scanSession->previewRevision;
   out->photoWidth = model.hasPhoto() ? model.source.width : 0;
   out->photoHeight = model.hasPhoto() ? model.source.height : 0;
   for(int i = 0; i < 4; ++i) {
@@ -2695,10 +2681,9 @@ bool scanState(ScanState* out)
     out->quad[2*i + 1] = float(model.quad[i].y);
   }
   out->filter = model.filter;
-  out->quarterTurns = model.quarterTurns;
   out->pendingCount = int(model.pending.size());
-  out->editIndex = model.editIndex;
-  out->gridShown = model.gridShown;
+  // the pending page this review redoes: reopened, or replaced by a Retake of a reopened page
+  out->editIndex = model.editIndex >= 0 ? model.editIndex : model.replaceIndex;
   out->asPage = scanSession->asPage;
   return true;
 }
@@ -2717,11 +2702,6 @@ static bool sinkImage(const Image& image, ThumbnailSink sink, void* context)
 bool scanPhoto(ThumbnailSink sink, void* context)
 {
   return scanSession && sinkImage(scanSession->model.source, sink, context);
-}
-
-bool scanPreview(ThumbnailSink sink, void* context)
-{
-  return scanSession && sinkImage(scanSession->preview, sink, context);
 }
 
 bool scanThumbnail(int index, ThumbnailSink sink, void* context)
@@ -2761,39 +2741,38 @@ void scanSetQuad(const float* quadXY)
   scanChanged();
 }
 
-void scanNext()
-{
-  if(scanSession && scanSession->step == SCAN_CORNERS && scanSession->model.hasPhoto())
-    showScanStep(SCAN_FILTER);
-}
-
+// the set's filter, redone on every pending page from its photo (a set is nearly always one kind of paper)
 void scanSetFilter(int filter)
 {
   if(!scanSession || filter < SCAN_ORIGINAL || filter > SCAN_MONO)
     return;
-  scanSession->model.filter = filter;
-  if(scanSession->step == SCAN_FILTER)
-    renderScanPreview();
+  ScanModel& model = scanSession->model;
+  if(scanSession->step == SCAN_GRID) {
+    for(int i = 0; i < int(model.pending.size()); ++i) {
+      if(model.pending[i].filter != filter)
+        model.restyle(i, filter, model.pending[i].quarterTurns);
+    }
+  }
+  model.filter = filter;
   scanChanged();
 }
 
-void scanRotate()
+void scanRotate(const int* indices, int count)
 {
-  if(!scanSession)
+  if(!scanSession || scanSession->step != SCAN_GRID)
     return;
-  scanSession->model.quarterTurns = (scanSession->model.quarterTurns + 1) % 4;
-  if(scanSession->step == SCAN_FILTER)
-    renderScanPreview();
+  ScanModel& model = scanSession->model;
+  for(int i = 0; i < count; ++i) {
+    int index = indices[i];
+    if(index >= 0 && index < int(model.pending.size()))
+      model.restyle(index, model.pending[index].filter, model.pending[index].quarterTurns + 1);
+  }
   scanChanged();
 }
 
 void scanBack()
 {
-  if(!scanSession)
-    return;
-  if(scanSession->step == SCAN_FILTER)
-    showScanStep(SCAN_CORNERS);
-  else if(scanSession->step == SCAN_CORNERS && !scanSession->model.pending.empty()) {
+  if(scanSession && scanSession->step == SCAN_CORNERS && !scanSession->model.pending.empty()) {
     scanSession->model.dropPhoto();
     showScanStep(SCAN_GRID);
   }
@@ -2825,12 +2804,9 @@ bool scanDone()
   if(!scanSession)
     return false;
   ScanModel& model = scanSession->model;
-  if(scanSession->step == SCAN_FILTER) {
-    if(!model.commitCurrent())
-      return false;
-    if(model.pending.size() == 1 && !model.gridShown)
-      return insertScanSet();
-    showScanStep(SCAN_GRID);
+  if(scanSession->step == SCAN_CORNERS) {
+    if(model.commitCurrent())
+      showScanStep(SCAN_GRID);
     return false;
   }
   if(scanSession->step == SCAN_GRID && !model.pending.empty())
@@ -2838,17 +2814,32 @@ bool scanDone()
   return false;
 }
 
+// the next photo comes back through ScribbleApp::finishScan -> receiveScanPhoto: from the file picker before
+//  captureScan returns, later from the camera dialog's Capture or the mobile pickers.  The grid shows
+//  meanwhile, so a cancelled capture leaves the set (and its "+") on screen.
+static void captureNextScan()
+{
+  if(scanSession->step != SCAN_GRID)
+    showScanStep(SCAN_GRID);
+  ScribbleApp::app->captureScan();
+}
+
+void scanRetake()
+{
+  if(!scanSession || !ScribbleApp::app || scanSession->step != SCAN_CORNERS)
+    return;
+  scanSession->model.retake();
+  captureNextScan();
+}
+
 void scanAddMore()
 {
   if(!scanSession || !ScribbleApp::app)
     return;
-  if(scanSession->step == SCAN_FILTER && !scanSession->model.commitCurrent())
-    return;
-  if(scanSession->step != SCAN_GRID)
-    showScanStep(SCAN_GRID);
-  // the next photo comes back through ScribbleApp::finishScan -> receiveScanPhoto: from the file picker
-  //  before this returns, or later from the camera dialog's Capture
-  ScribbleApp::app->captureScan();
+  if(scanSession->step == SCAN_CORNERS)
+    return;  // the photo in hand is reviewed first
+  scanSession->model.replaceIndex = -1;  // a new page, not a cancelled Retake's
+  captureNextScan();
 }
 
 void scanEditPending(int index)

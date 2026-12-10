@@ -654,7 +654,8 @@ QtObject {
     readonly property int scanThumbWidth: 132
     readonly property int scanThumbHeight: 176
     readonly property int scanCellPadding: 8
-    readonly property int scanChoiceGroupGap: 16       // the filter group and Rotate: separate groups
+    readonly property int scanAddIconSize: 40          // the "+" on the grid's last, empty page
+    readonly property int scanAddCorner: pageThumbCorner
     readonly property int scanBarMargin: toolbarMargin  // the floating bar from the grid's bottom right
     readonly property int scanCountLabelWidth: pageSelectLabelWidth  // fixed, so the buttons never slide
     readonly property color scanBackdrop: cropBackdrop  // the photo's and the preview's own surface
@@ -664,6 +665,8 @@ QtObject {
     readonly property color textOnScanChoice: settingsText
     readonly property color scanChoiceSelected: settingsChoiceSelected
     readonly property color textOnScanChoiceSelected: textOnSettingsChoiceSelected
+    readonly property color scanAddPage: scanChoice     // the "+" page: a tappable well, not a page
+    readonly property color iconOnScanAddPage: textOnScanChoice
     // the desktop camera (CameraDialog.qml, the ugui CameraDialog)
     readonly property int cameraDialogMaxWidth: 800    // ugui's size
     readonly property int cameraDialogMaxHeight: 640

@@ -832,40 +832,57 @@ original (`__crop`/`__croporig`) and the single undo step are ImageCropDialog's.
 
 Scan Document (the "+" menu) and Scan Document as Page (the Add Page menu) run the core's own capture and
 imaging; QML shows the steps. The pages that reach the document are the ugui dialog's: same detection, warp,
-enhance, output size, insert path and single undo step.
+enhance, output size, insert path and single undo step. **The steps are not the ugui dialog's** (Dec 2026, as the
+user specified; document-scanning.md "The Qt host's flow"): capture -> **review** (the corners, Retake / Done) ->
+**pages grid** (every page so far plus a "+" page that captures the next one) -> Done inserts the set.
+
+![pages grid: 8 pages, scrolled to the "+" page](images/scan-qt-grid.png)
+
 - **One model, two frontends.** The ugui `ScanDialog`'s state and logic moved into `ScanModel` (`scandialog.h`,
   no widgets): the photo, quad, filter, quarter turns, the pending set (`PendingScan`, photo kept as JPEG),
   `render()`, `commitCurrent()`, `editPending()`, `discard()`, `takeResults()`. The ugui dialog now drives a
   `ScanModel` (its `ScanCornerWidget` edits the model's quad in place); the host keeps one in a `ScanSession`.
 - **Entry**: `ScribbleApp::finishScan()` in host builds calls `SumiHost::receiveScanPhoto(photo, asPage)`
   (`qthost_core.h`) instead of the modal dialog: the first photo opens the session, a photo arriving while one
-  is open (Add More) joins it as a new corner step. The step (corners / filter / grid) lives in the session, not
-  in QML, because the camera's Capture delivers a photo later, from outside the dialog. `scanState()`'s
+  is open ("+" or Retake) joins it as a new review step. The step (`SCAN_CORNERS` review / `SCAN_GRID`) lives in the
+  session, not in QML, because the camera's Capture (and on iOS the camera sheet) delivers a photo later, from
+  outside the dialog. `scanState()`'s
   revision is in `uiStateHash`; `SumiCanvas.scanStep`/`scanRevision` follow it, and the dialog opens on a
   non-zero step and closes on zero.
-- **Done / Add More are the ugui rules**, in `qthost.cpp`: Done on the filter step commits; a lone page with no
-  grid seen is inserted at once, otherwise the grid shows; the grid's Done inserts the set
-  (`insertScanPages()` as pages, `ScribbleArea::insertImages()` as images, one undo step either way). Add More
-  commits the page in hand, shows the grid, then calls `captureScan()`: the file picker waits inside that call
-  (nested loop, as every host picker), the camera returns at once and its Capture comes back later through
-  `finishScan()`. Back from a new photo's corners drops it (to the grid); Cancel / Escape drop the whole set
-  and close any camera.
-- **Images**: `image://scan/photo|preview|thumb/<i>|camera/<revision>` (`ScanProvider`, the `CropProvider`
+- **The steps**, in `qthost.cpp`: the review's Done commits the page (`commitCurrent()`) and always shows the
+  grid, a lone page too; the grid's Done inserts the set (`insertScanPages()` as pages,
+  `ScribbleArea::insertImages()` as images, one undo step either way). Retake (`scanRetake`, `ScanModel::retake()`)
+  and the grid's "+" (`scanAddMore`) both show the grid and call `captureScan()`: the file picker waits inside
+  that call (nested loop, as every host picker), the camera dialog and the iOS sheet return at once and the photo
+  comes back later through `finishScan()`. So while a capture is out the grid is behind it, and a cancelled
+  capture leaves the grid (with only "+" when the set is empty). A Retake of a page reopened with Edit Corners
+  replaces that page (`replaceIndex`; the review's title names it, "Page N"). Back from the review drops the photo
+  (to the grid, shown only when there are pages); Cancel / Escape drop the whole set and close any camera.
+- **Grid edits**: Edit Corners (one picked), **Rotate** (`scanRotate(indices)`, any picked) and Discard; the
+  **filter** is the set's, a connected choice group under the grid (`scanSetFilter` redoes every page whose filter
+  differs, and later photos take it). Rotate and filter use `ScanModel::restyle()`, a full render per page from its
+  stored photo, on the GUI thread: over 3 s for 8 pages of 1600x1200 in the Debug (-O0) build. A busy indicator
+  or a lazy render (thumbnails now, results at insert) would be the next step if it is slow on the iPad.
+- **Images**: `image://scan/photo|thumb/<i>|camera/<revision>` (`ScanProvider`, the `CropProvider`
   pattern). The photo is served full size and cached (`cache: true`, unique revision per photo) so the
-  magnifier shares the texture. A preview is rendered in the core on Next, a filter change and Rotate.
+  magnifier shares the texture. There is no preview any more (the filter step is gone): the grid's thumbnails
+  are the result.
 - **Corner editor, ugui's rules in QML**: a press anywhere grabs the nearest corner (no hit radius), the
   corner moves `scanDragRatio` (0.4) of the pointer's travel, a move that would fold the quad is refused
   (`scanQuadValid` = the core's `isConvexQuad`), clamped to the photo. The quad is local while dragging and sent
   on release (`scanSetQuad`). The magnifier (150 px, 3 logical px per photo px, crosshair) sits on the side away
   from the corner, as ugui's loupe.
-- **Look**: header with Back (when the core allows it) / title / close; the photo, preview or grid on its own
-  `scanBackdrop` surface; the filters as a connected choice group (Settings' look, the picked one a pill with a
-  check) plus a separate Rotate choice (`rotate_right`, added to the symbol font with `photo_camera`); the
-  bottom row holds only the ways forward, Add More left and Next / Done right with space between (the ugui
-  rule). The grid is the Pages view's selection look (badge on every page, ring when picked, page bottom
-  aligned in a fixed 132x176 slot, number under it) with the floating bar as connected `ToolbarSegment`s:
-  fixed-width count ("2 pages" / "1 selected"), Edit Corners (exactly one picked) and Discard (danger),
-  disabled rather than hidden. Tokens under `scan*` / `camera*`.
+- **Look**: header with Back (when the core allows it) / title ("Page N" on the review, "Scan Document [as
+  Page]" on the grid) / close; the photo or grid on its own `scanBackdrop` surface; the bottom row is Retake left
+  (review only) and Done right with space between (the ugui rule). The grid is the Pages view's selection look
+  (badge on every page, ring when picked, page bottom aligned in a fixed 132x176 slot, number under it); its
+  delegate is a `Loader` choosing `ScanCell` or `AddCell`, the "+" page: a `scanAddPage` well filling the slot
+  with the `ic_menu_plus` symbol and "Scan page" where the number would be. The grid calls `positionViewAtEnd()`
+  (after `forceLayout()`, via `Qt.callLater`) whenever it is entered or its count changes, so "+" is always in
+  view; a Rotate or filter change does not move it. The floating bar is connected `ToolbarSegment`s: fixed-width
+  count ("2 pages" / "1 selected"), Edit Corners, Rotate (`rotate_right`) and Discard (danger), disabled rather
+  than hidden. The filters are a connected choice group (Settings' look, the picked one a pill with a check),
+  disabled while the set is empty. Tokens under `scan*` / `camera*`.
 - **Camera: the core's backend, not Qt Multimedia.** `captureScan()` in host builds calls
   `SumiHost::openCamera(cameras)` where ugui opens `CameraDialog`; the session holds `Camera::open()`'s
   stream, `CameraDialog.qml` polls `cameraPoll()` every `cameraPollMs` (30, CameraDialog's timer) and shows
@@ -887,6 +904,19 @@ enhance, output size, insert path and single undo step.
   shown**: the agent display has no camera and the machine's own webcam was deliberately not opened.
 - Not verified: a live camera (frames, Capture, switching cameras), the ugui `ScanDialog` at run time after the
   `ScanModel` split (compile-checked only), a pen or touch on the corners.
+- **Review + pages grid flow** verified in the agent display (scratch HOME and library, three PIL photos round
+  robin through `SUMI_FILE_PICKER=fixed:`, as pages): review with detected corners; Retake swapped the photo;
+  Done -> grid with page 1 and "+"; "+" -> review "Page 2" with Back; eight pages, the grid scrolled to the "+"
+  on the third row; Rotate on pages 5 and 8 (picks kept); Black and white redid all eight; Edit Corners on page 6
+  -> Retake -> Done kept 8 pages with page 6 replaced; Discard of 7 and 8; Done inserted 6 pages after page 1
+  (2/7) and **one** Ctrl+Z removed them (1/1). With `SUMI_CAMERA=fail`: the camera dialog opened first, Choose
+  File... -> review; Retake reopened the camera over an empty grid and closing it left the grid with only "+"
+  (filters and Done disabled); "+" -> camera -> file -> Done; Edit Corners -> Retake -> file showed "Page 1" and
+  replaced page 1 (count stayed 1); the cross closed it with nothing inserted. **Not verified: the iOS sheet and
+  camera** (no device here). The flow uses the same `captureScan()` -> `showScanImagePicker()` -> `INSERT_IMAGE`
+  -> `finishScan()` path the old Add More did, with the grid behind the sheet; on the iPad, check Retake and "+"
+  each bring up Take Photo / Photo Library, that Cancel on the sheet or the camera leaves the grid, and how long
+  Rotate / a filter change take on 12 MP photos.
 
 ## Sidebar (`Sidebar.qml`, `SidebarRow.qml`)
 

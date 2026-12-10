@@ -5,8 +5,7 @@
 // image://scan/... - Scan Document's images (ScanDialog.qml, CameraDialog.qml), as the core's scan and camera
 //  sessions hand them over (qthost_api.h "document scanning"):
 //   photo/<photoRevision>          the photo whose corners are being placed, full size
-//   preview/<previewRevision>      the filter step's flattened, enhanced preview
-//   thumb/<index>/<photoRevision>  a pending page's thumbnail (the revision only defeats Qt's cache)
+//   thumb/<index>/<scanRevision>   a pending page's thumbnail (the revision only defeats Qt's cache)
 //   camera/<frameRevision>         the newest camera frame
 // Every id carries a revision that changes with the image, so Qt's cache never serves an old one.
 // Synchronous, on the GUI thread, like CropProvider: the core is single threaded.

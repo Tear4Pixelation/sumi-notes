@@ -598,39 +598,40 @@ void cancelCrop();
 // --- document scanning (docs/agent/document-scanning.md; qt-spike.md "Document scanning"): Scan Document opens
 //  a session in the core (ScanModel, the ugui ScanDialog's state) when the first photo arrives; QML shows its
 //  step and images and sends the user's edits back.  All imaging (detection, warp, enhance) stays in the core.
-//  Steps are the ugui dialog's: the corners, the filter (the flattened result), the review grid of pending pages.
-enum ScanStep { SCAN_NONE = 0, SCAN_CORNERS = 1, SCAN_FILTER = 2, SCAN_GRID = 3 };
+//  Steps (not the ugui dialog's): review a capture (its corners, Retake or Done), then the pages grid of the
+//  set so far with a "+" page that captures the next one; the grid's Done inserts the set as one undo step.
+//  The filter is the set's, picked on the grid; Rotate turns the picked pages.
+enum ScanStep { SCAN_NONE = 0, SCAN_CORNERS = 1, SCAN_GRID = 2 };
 struct ScanState {
   int step;                     // ScanStep; SCAN_NONE while no dialog is wanted
   unsigned int revision;        // changes whenever the core changes anything below (a photo arrives, a step)
   unsigned int photoRevision;   // a new number for every photo shown on the corner step
-  unsigned int previewRevision; // a new number for every preview render (filter step)
   int photoWidth, photoHeight;  // the photo being edited, 0 on the grid
   float quad[8];                // its corners in photo pixels, x, y clockwise from the top left
   int filter;                   // ScanFilter: 0 Original, 1 Color document, 2 Greyscale, 3 Black and white
-  int quarterTurns;
   int pendingCount;             // pages waiting in the set
-  int editIndex;                // the pending page whose corners are reopened, -1 for a new photo
-  bool gridShown;               // Done on the filter step returns to the grid rather than inserting
+  int editIndex;                // the pending page this review redoes (reopened, or its Retake), -1 for a new one
   bool asPage;                  // Scan Document as Page: the set becomes pages, else images on the page
 };
 bool scanState(ScanState* out);
-// the photo being edited at full size, the filter step's preview, a pending page's thumbnail; RGBA to `sink`
+// the photo being edited at full size, a pending page's thumbnail; RGBA to `sink`
 bool scanPhoto(ThumbnailSink sink, void* context);
-bool scanPreview(ThumbnailSink sink, void* context);
 bool scanThumbnail(int index, ThumbnailSink sink, void* context);
 // a quad (photo pixels, 4 x, y pairs) that would not fold over itself: a drag to anything else is refused
 bool scanQuadValid(const float* quadXY);
 void scanSetQuad(const float* quadXY);
-void scanNext();                  // corners -> filter, rendering the preview
-void scanSetFilter(int filter);   // and render the preview again
-void scanRotate();                // a quarter turn clockwise
-void scanBack();                  // filter -> corners; corners -> grid, dropping that photo
-// Done: on the filter step the page joins the set, and a lone page (no grid seen) is inserted at once; on
-//  the grid the whole set is inserted as one undo step.  True when the set was inserted (the session ends).
+// the set's filter: every pending page is redone from its photo, and the next photos take it
+void scanSetFilter(int filter);
+void scanRotate(const int* indices, int count);  // a quarter turn clockwise for these pending pages
+void scanBack();                  // review -> grid, dropping that photo (a reopened page keeps what it had)
+// Done: on the review step the page joins the set and the grid shows; on the grid the whole set is inserted
+//  as one undo step.  True when the set was inserted (the session ends).
 bool scanDone();
-// Add More: the page in hand joins the set, the grid shows, and the next photo is fetched (camera dialog,
-//  file picker - the picker waits inside this call); it arrives as a new corner step
+// Retake (review step): the photo is dropped, the grid shows, and the next photo is fetched; it replaces a
+//  reopened page.  The capture is ScribbleApp::captureScan: camera dialog or file picker (which waits inside
+//  this call) on desktop, the Take Photo / Photo Library sheet on iOS, the picker on Android.
+void scanRetake();
+// the grid's "+": the next photo is fetched the same way; it arrives as a new review step
 void scanAddMore();
 void scanEditPending(int index);  // reopen a pending page's corners
 void scanDiscard(const int* indices, int count);
