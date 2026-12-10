@@ -570,6 +570,8 @@ private:
   void runStartup();
   void onActiveChanged();
   void onApplicationStateChanged(Qt::ApplicationState state);
+  void applyLifecycleState(Qt::ApplicationState state);  // what a mobile state change does (also the debug hook)
+  void installLifecycleTestSignals();
   bool m_appSuspended = false;  // iOS/Android: in the background, where GL must not be touched
   // false while the core waits for a message box's, file picker's or page prompt's answer, or runs an import
   //  with its busy box up: nothing but rendering may call into it then

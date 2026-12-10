@@ -605,10 +605,19 @@ std::string UndoPersist::docKey(const std::string& docPath)
   std::string folder = canonicalPath(docInfo.parent());
   std::string key = folder.empty() ? docInfo.path : FSPath(folder).childPath(docInfo.fileName());
 #if PLATFORM_IOS
-  const char* home = getenv("HOME");
-  size_t homelen = home ? strlen(home) : 0;
-  if(homelen > 0 && key.compare(0, homelen, home) == 0)
-    key = key.substr(homelen);
+  // /var is a symlink to /private/var and canonicalPath() does not resolve it: a path arrives in either
+  //  spelling (HOME, the library path, a UIDocument URL), so both sides go to the short one first - else the
+  //  same document had two keys, and a history saved under one was not found under the other
+  auto shortForm = [](std::string path) {
+    if(StringRef(path).startsWith("/private/var/"))
+      path.erase(0, strlen("/private"));
+    return path;
+  };
+  key = shortForm(key);
+  const char* homeenv = getenv("HOME");
+  std::string home = homeenv ? shortForm(homeenv) : std::string();
+  if(!home.empty() && key.compare(0, home.size(), home) == 0)
+    key = key.substr(home.size());
 #endif
   return key;
 }
@@ -724,6 +733,11 @@ bool UndoPersist::save(ScribbleDoc* sd)
     counted.insert(record.defs.begin(), record.defs.end());
   };
   size_t nUndo = 0, nRedo = 0;
+  // the newest undo step is kept even when it alone is over the cap, as the in-memory cap does: that is a
+  //  deleted page full of ink or images, and dropping it made exactly the delete a user most wants back
+  //  impossible to undo once iOS killed the backgrounded app
+  if(!undoSteps.empty())
+    admit(undoSteps[nUndo++]);
   while(nUndo < undoSteps.size() && total + stepCost(undoSteps[nUndo]) <= maxBytes)
     admit(undoSteps[nUndo++]);
   while(nRedo < redoSteps.size() && total + stepCost(redoSteps[nRedo]) <= maxBytes)
@@ -775,9 +789,15 @@ bool UndoPersist::save(ScribbleDoc* sd)
   }
 
   // temp file then rename (atomicfile.h), so a crash mid-write leaves the old sidecar or none, never half of one
-  if(!createPath(FSPath(dir)))
+  // logged: a history that silently fails to write is only noticed when an undo the user needs is missing
+  //  (on iOS the folder was once a relative path that could never be created)
+  if(!createPath(FSPath(dir))) {
+    PLATFORM_LOG("Cannot create undo history folder %s\n", dir.c_str());
     return false;
+  }
   bool ok = AtomicFileStream::writeFile(sidecar.c_str(), out.str());
+  if(!ok)
+    PLATFORM_LOG("Writing undo history %s failed\n", sidecar.c_str());
   cleanup();
   return ok;
 }

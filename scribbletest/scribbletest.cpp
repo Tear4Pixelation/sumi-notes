@@ -4792,6 +4792,33 @@ int ScribbleTest::undoPersistTest()
       "a file changed elsewhere opens with no history");
   check(!FSPath(sidecar).exists(), "and its stale history is deleted");
 
+  // a page delete bigger than the byte cap is still kept when it is the newest step (the in-memory cap's
+  //  rule): it used to remove the sidecar, so the delete could not be undone after the app was killed
+  scribbleDoc->newDocument();
+  scribbleDoc->newPage();
+  for(int ii = 0; ii < 8; ++ii) {
+    scribbleMode->setMode(MODE_STROKE);
+    ie(120, 150 + 30*ii, 0, pen, press);
+    for(int jj = 1; jj < 40; ++jj)
+      ie(120 + 8*jj, 150 + 30*ii + (jj % 3), 0, pen);
+    ie(0, 0, 0, pen, release);
+  }
+  std::string inkState = docState();
+  scribbleDoc->deletePage(1);
+  std::string deletedState = docState();
+  int prevMaxKB = scribbleDoc->cfg->Int("undoPersistMaxKB", 4096);
+  scribbleDoc->cfg->set("undoPersistMaxKB", 1);
+  check(scribbleDoc->saveDocument(file.c_str()), "saving with a tiny byte cap succeeds");
+  scribbleDoc->cfg->set("undoPersistMaxKB", prevMaxKB);
+  scribbleDoc->newDocument();
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening after the big delete succeeds");
+  check(docState() == deletedState, "the reopened document is the one without the deleted page");
+  check(scribbleDoc->history->undoSteps() == 1, "an over-cap newest step (the page delete) is kept alone");
+  if(scribbleDoc->history->canUndo()) {
+    scribbleDoc->doUndoRedo(false);
+    check(docState() == inkState, "undo after reopening brings the deleted page back with its ink");
+  }
+
   cleanup();
   return nbad;
 }
