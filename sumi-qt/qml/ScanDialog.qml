@@ -4,36 +4,36 @@ import QtQuick.Shapes
 import QtQuick.Templates as T
 import Sumi
 
-// Scan Document (the ugui ScanDialog, docs/agent/document-scanning.md): a photo of a page -> adjust its four
-//  corners -> pick a filter on the flattened result -> Done, or Add More for the next page, which waits in a
-//  review grid until the set is confirmed.  The core holds the set and does all the imaging (detection, warp,
-//  enhance, thumbnails: ScanModel); it opens this dialog when the first photo arrives (canvas.scanStep) and
-//  serves the images (image://scan/, ScanProvider).  Here: the corner drag with its magnifier, the filter
-//  and rotation, the grid's selection, and the buttons, which call the ugui dialog's own steps.
+// Scan Document (docs/agent/document-scanning.md): capture a page -> review it (adjust the detected corners,
+//  Retake or Done) -> the pages grid: every page scanned so far and an empty "+" page at the end, which
+//  captures the next one (back to the review).  The grid's Done inserts the set as one undo step; its pages
+//  can be discarded, reopened (Edit Corners) or turned, and the filter is picked there for the whole set.
+//  The core holds the set and does all the imaging (detection, warp, enhance, thumbnails: ScanModel); it
+//  opens this dialog when the first photo arrives (canvas.scanStep) and serves the images (image://scan/,
+//  ScanProvider).  The capture itself is the core's: the camera dialog or file picker on desktop, the Take
+//  Photo / Photo Library sheet on iOS, so a photo can arrive later, from outside this dialog.
 T.Popup {
     id: dialog
 
     required property SumiCanvas canvas
 
     // the session, read from the core whenever it changes it
-    property int step: 0                 // 1 corners, 2 filter, 3 grid
+    property int step: 0                 // 1 review a capture (its corners), 2 the pages grid
     property int photoRevision: 0
-    property int previewRevision: 0
     property int photoWidth: 1
     property int photoHeight: 1
     property var quad: []                // the corners in photo pixels, clockwise from the top left
     property int filter: 1
     property int pendingCount: 0
-    property bool gridShown: false
+    property int editIndex: -1           // reviewing a page reopened from the grid
     property bool asPage: false
     property var selected: []            // the grid's picked pages (indices), cleared whenever it is shown
     property int dragIndex: -1
 
     readonly property bool cornersStep: step === 1
-    readonly property bool filterStep: step === 2
-    readonly property bool gridStep: step === 3
-    // from the corners, Back returns to the grid when there is one to return to
-    readonly property bool backShown: filterStep || (cornersStep && pendingCount > 0)
+    readonly property bool gridStep: step === 2
+    // from the review, Back returns to the grid without this photo when there is a grid to return to
+    readonly property bool backShown: cornersStep && pendingCount > 0
 
     readonly property int wantedStep: canvas.scanStep
     readonly property int wantedRevision: canvas.scanRevision
@@ -44,22 +44,24 @@ T.Popup {
         const state = canvas.scanState()
         if (!state.step)
             return
-        const enteringGrid = state.step === 3 && (step !== 3 || state.pendingCount !== pendingCount)
+        const enteringGrid = state.step === 2 && (step !== 2 || state.pendingCount !== pendingCount)
         step = state.step
         photoRevision = state.photoRevision
-        previewRevision = state.previewRevision
         photoWidth = Math.max(1, state.photoWidth)
         photoHeight = Math.max(1, state.photoHeight)
         if (dragIndex < 0)
             quad = state.quad.map(corner => Qt.point(corner.x, corner.y))
         filter = state.filter
         pendingCount = state.pendingCount
-        gridShown = state.gridShown
+        editIndex = state.editIndex
         asPage = state.asPage
-        if (enteringGrid || step !== 3)
+        if (enteringGrid || step !== 2)
             selected = []
         if (!visible)
             open()
+        // the grid always shows its end, so the "+" page is in view
+        if (enteringGrid)
+            Qt.callLater(grid.showEnd)
     }
     function toggleSelected(index) {
         const picked = selected.slice()
@@ -70,11 +72,9 @@ T.Popup {
             picked.push(index)
         selected = picked
     }
-    // Next on the corners, Done on the filter step and the grid (the ugui bottom row's way forward)
+    // Done: the reviewed page joins the set (to the grid); on the grid, the set goes into the document
     function forward() {
-        if (cornersStep)
-            canvas.scanNext()
-        else if (filterStep || (gridStep && pendingCount > 0))
+        if (cornersStep || (gridStep && pendingCount > 0))
             canvas.scanDone()
     }
 
@@ -125,7 +125,10 @@ T.Popup {
             Text {
                 Layout.fillWidth: true
                 Layout.leftMargin: Tokens.menuItemGap
-                text: dialog.asPage ? qsTr("Scan Document as Page") : qsTr("Scan Document")
+                // the review names the page it is about, the grid the whole set
+                text: dialog.cornersStep
+                    ? qsTr("Page %1").arg(dialog.editIndex >= 0 ? dialog.editIndex + 1 : dialog.pendingCount + 1)
+                    : dialog.asPage ? qsTr("Scan Document as Page") : qsTr("Scan Document")
                 color: Tokens.dialogTitle
                 font.family: Tokens.titleFontFamily
                 font.variableAxes: { "wght": Tokens.titleWeight }
@@ -299,27 +302,8 @@ T.Popup {
             }
         }
 
-        // the filter step: the flattened, enhanced result
-        Rectangle {
-            visible: dialog.filterStep
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            radius: Tokens.scanImageCorner
-            color: Tokens.scanBackdrop
-            clip: true
-            Image {
-                anchors.fill: parent
-                anchors.margins: Tokens.scanImageInset
-                fillMode: Image.PreserveAspectFit
-                source: dialog.filterStep && dialog.previewRevision > 0 ? "image://scan/preview/" + dialog.previewRevision : ""
-                asynchronous: false
-                cache: false
-                smooth: true
-                mipmap: true
-            }
-        }
-
-        // the review grid: every pending page in its slot, the floating bar over its corner
+        // the pages grid: every pending page in its slot and the "+" page after them, the floating bar over
+        //  its corner
         Rectangle {
             visible: dialog.gridStep
             Layout.fillWidth: true
@@ -337,8 +321,16 @@ T.Popup {
                 // room at the bottom so the last row can scroll clear of the floating bar
                 bottomMargin: Tokens.toolbarHeight + 2 * Tokens.scanBarMargin
                 boundsBehavior: Flickable.StopAtBounds
-                model: dialog.gridStep ? dialog.pendingCount : 0
-                delegate: ScanCell {}
+                // the pending pages, then the "+" page
+                model: dialog.gridStep ? dialog.pendingCount + 1 : 0
+                delegate: Loader {
+                    required property int index
+                    sourceComponent: index < dialog.pendingCount ? scanCell : addCell
+                }
+                function showEnd() {
+                    forceLayout()
+                    positionViewAtEnd()
+                }
             }
 
             Row {
@@ -375,6 +367,11 @@ T.Popup {
                         onClicked: dialog.canvas.scanEditPending(dialog.selected[0])
                     }
                     BarButton {
+                        icon: "rotate_right"      // a quarter turn clockwise
+                        enabled: dialog.selected.length > 0
+                        onClicked: dialog.canvas.scanRotate(dialog.selected)
+                    }
+                    BarButton {
                         icon: "ic_menu_discard"   // Discard
                         danger: true
                         enabled: dialog.selected.length > 0
@@ -384,61 +381,63 @@ T.Popup {
             }
         }
 
-        // the filter step's choices: the four filters as a connected group, and a quarter turn
+        // the set's filter, a connected group under the grid: every page is redone with it, and the next
+        //  photos take it (a set is nearly always one kind of paper)
         Row {
-            visible: dialog.filterStep
+            visible: dialog.gridStep
             Layout.alignment: Qt.AlignHCenter
-            spacing: Tokens.scanChoiceGroupGap
-
-            Row {
-                spacing: Tokens.segmentGap
-                Repeater {
-                    // the core's ScanFilter order: the index is the filter
-                    model: [qsTr("Original"), qsTr("Color document"), qsTr("Greyscale"), qsTr("Black and white")]
-                    ScanChoice {
-                        required property string modelData
-                        required property int index
-                        text: modelData
-                        selected: dialog.filter === index
-                        first: index === 0
-                        last: index === 3
-                        onClicked: dialog.canvas.scanSetFilter(index)
-                    }
+            spacing: Tokens.segmentGap
+            Repeater {
+                // the core's ScanFilter order: the index is the filter
+                model: [qsTr("Original"), qsTr("Color document"), qsTr("Greyscale"), qsTr("Black and white")]
+                ScanChoice {
+                    required property string modelData
+                    required property int index
+                    text: modelData
+                    selected: dialog.filter === index
+                    first: index === 0
+                    last: index === 3
+                    enabled: dialog.pendingCount > 0
+                    opacity: enabled ? 1 : Tokens.disabledContentOpacity
+                    onClicked: dialog.canvas.scanSetFilter(index)
                 }
-            }
-            ScanChoice {
-                text: qsTr("Rotate")
-                iconName: "rotate_right"
-                first: true
-                last: true
-                onClicked: dialog.canvas.scanRotate()
             }
         }
 
-        // the ways forward only: Add More at the left, Next / Done at the right, space between (the ugui rule:
-        //  a thumb reaching for Done cannot land on Add More)
+        // Retake at the left (the review only), Done at the right, space between (the ugui rule: a thumb
+        //  reaching for Done cannot land on the other one)
         RowLayout {
             Layout.fillWidth: true
             spacing: 0
             DialogButton {
-                visible: !dialog.cornersStep
-                text: qsTr("Add More")
-                onClicked: dialog.canvas.scanAddMore()
+                visible: dialog.cornersStep
+                text: qsTr("Retake")
+                onClicked: dialog.canvas.scanRetake()
             }
             Item { Layout.fillWidth: true; height: 1 }
             DialogButton {
-                text: dialog.cornersStep ? qsTr("Next") : qsTr("Done")
-                enabled: !dialog.gridStep || dialog.pendingCount > 0
+                text: qsTr("Done")
+                enabled: dialog.cornersStep || dialog.pendingCount > 0
                 onClicked: dialog.forward()
             }
         }
+    }
+
+    // the grid's cells, picked by the Loader delegate: a pending page, or the "+" page after the set
+    Component {
+        id: scanCell
+        ScanCell { index: parent ? parent.index : 0 }
+    }
+    Component {
+        id: addCell
+        AddCell {}
     }
 
     // a pending page: fitted into its slot, bottom aligned, its number under it; picked as the Pages view picks
     //  (check badge on every page, a ring on the picked ones)
     component ScanCell: Item {
         id: cell
-        required property int index
+        property int index: 0
         readonly property bool checked: dialog.selected.indexOf(index) >= 0
         width: grid.cellWidth
         height: grid.cellHeight
@@ -525,6 +524,55 @@ T.Popup {
             anchors.fill: parent
             hoverEnabled: true
             onClicked: dialog.toggleSelected(cell.index)
+        }
+    }
+
+    // the "+" page: a well filling a page slot with "+" in it and its label where a number would be; a tap
+    //  captures the next page (camera dialog, file picker, the iOS sheet), whose review follows
+    component AddCell: Item {
+        id: addPage
+        width: grid.cellWidth
+        height: grid.cellHeight
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Tokens.pageCellCorner
+            color: Tokens.pageCellHover
+            opacity: addMouse.pressed ? Tokens.pressedStateOpacity : addMouse.containsMouse ? Tokens.hoverStateOpacity : 0
+        }
+        Rectangle {
+            id: addWell
+            x: Tokens.scanCellPadding
+            y: Tokens.scanCellPadding
+            width: Tokens.scanThumbWidth
+            height: Tokens.scanThumbHeight
+            radius: Tokens.scanAddCorner
+            color: Tokens.scanAddPage
+            Icon {
+                anchors.centerIn: parent
+                name: "ic_menu_plus"
+                size: Tokens.scanAddIconSize
+                color: Tokens.iconOnScanAddPage
+            }
+        }
+        Text {
+            anchors.top: addWell.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: Tokens.pageNumberHeight
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: qsTr("Scan page")
+            color: Tokens.pageNumber
+            font.family: Tokens.fontFamily
+            font.pixelSize: Tokens.labelMediumSize
+            font.weight: Tokens.labelLargeWeight
+        }
+        MouseArea {
+            id: addMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: dialog.canvas.scanAddMore()
         }
     }
 

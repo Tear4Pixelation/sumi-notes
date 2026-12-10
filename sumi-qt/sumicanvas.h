@@ -465,20 +465,19 @@ public:
   Q_INVOKABLE bool acceptLink(const QColor& color, int type, int outlineIdx, int docIdx, int page, const QString& url);
   Q_INVOKABLE void cancelLink();
   // Scan Document (docs/agent/document-scanning.md; qthost_api.h "document scanning"): the session as {step,
-  //  photoRevision, previewRevision, photoWidth, photoHeight, quad: [4 QPointF], filter, quarterTurns,
-  //  pendingCount, editIndex, gridShown, asPage}, or {} while closed; images are image://scan/...
-  //  (ScanProvider).  The edits run the ugui ScanDialog's code on the core's ScanModel.
+  //  photoRevision, photoWidth, photoHeight, quad: [4 QPointF], filter, pendingCount, editIndex, asPage}, or
+  //  {} while closed; images are image://scan/... (ScanProvider).  Steps: 1 review a capture, 2 the pages grid.
   int scanStep() const { return m_scanStep; }
   int scanRevision() const { return m_scanRevision; }
   Q_INVOKABLE QVariantMap scanState() const;
   Q_INVOKABLE bool scanQuadValid(const QVariantList& quad) const;
   Q_INVOKABLE void scanSetQuad(const QVariantList& quad);
-  Q_INVOKABLE void scanNext();
-  Q_INVOKABLE void scanSetFilter(int filter);
-  Q_INVOKABLE void scanRotate();
+  Q_INVOKABLE void scanSetFilter(int filter);             // the whole set's
+  Q_INVOKABLE void scanRotate(const QVariantList& indices);
   Q_INVOKABLE void scanBack();
   Q_INVOKABLE bool scanDone();     // true: the set went into the document, the dialog closes
-  Q_INVOKABLE void scanAddMore();  // may wait in the file picker before it returns
+  Q_INVOKABLE void scanRetake();   // these two may wait in the file picker before they return
+  Q_INVOKABLE void scanAddMore();
   Q_INVOKABLE void scanEditPending(int index);
   Q_INVOKABLE void scanDiscard(const QVariantList& indices);
   Q_INVOKABLE void scanCancel();

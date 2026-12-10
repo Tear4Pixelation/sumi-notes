@@ -649,15 +649,19 @@ bool ScanModel::commitCurrent()
   warpQuadRGBA(scan.result.constPixels(), scan.result.width, scan.result.height,
       scan.thumbnail.pixels(), thumbWidth, thumbHeight, wholeResult, NULL);
   bool reopened = editIndex >= 0 && editIndex < int(pending.size());
+  bool replacing = !reopened && replaceIndex >= 0 && replaceIndex < int(pending.size());
   // a reopened page's photo is the one already stored; a photo decoded from a JPEG file returns its own
   //  bytes here, so only a camera frame is actually encoded
   scan.photoJpeg = reopened ? std::move(pending[editIndex].photoJpeg) : source.encodeJPEG(92);
   source = Image(0, 0);
   if(reopened)
     pending[editIndex] = std::move(scan);
+  else if(replacing)
+    pending[replaceIndex] = std::move(scan);
   else
     pending.push_back(std::move(scan));
   editIndex = -1;
+  replaceIndex = -1;
   return true;
 }
 
@@ -674,6 +678,7 @@ bool ScanModel::editPending(int index)
   filter = scan.filter;
   quarterTurns = scan.quarterTurns;
   editIndex = index;
+  replaceIndex = -1;
   return true;
 }
 
@@ -681,6 +686,35 @@ void ScanModel::dropPhoto()
 {
   source = Image(0, 0);
   editIndex = -1;
+  replaceIndex = -1;
+}
+
+void ScanModel::retake()
+{
+  if(editIndex >= 0)
+    replaceIndex = editIndex;  // a retake of a retake keeps the page it will replace
+  source = Image(0, 0);
+  editIndex = -1;
+}
+
+// the photo slot is borrowed (decoded, rendered at output size, released again), so the set's filter and
+//  rotation for the next photo are kept
+bool ScanModel::restyle(int index, int newFilter, int newQuarterTurns)
+{
+  if(hasPhoto())
+    return false;
+  int setFilter = filter;
+  bool done = editPending(index);
+  if(done) {
+    filter = newFilter;
+    quarterTurns = newQuarterTurns % 4;
+    done = commitCurrent();
+    if(!done)
+      dropPhoto();
+  }
+  filter = setFilter;
+  quarterTurns = 0;
+  return done;
 }
 
 void ScanModel::discard(const std::vector<char>& selected)
@@ -691,6 +725,7 @@ void ScanModel::discard(const std::vector<char>& selected)
       kept.push_back(std::move(pending[ii]));
   }
   pending.swap(kept);
+  replaceIndex = -1;  // its index no longer means the same page
 }
 
 std::vector<Image> ScanModel::takeResults()

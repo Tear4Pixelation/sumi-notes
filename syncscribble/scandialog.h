@@ -51,6 +51,10 @@ public:
   bool editPending(int index);
   // Back from the corners: the photo is dropped, a reopened page keeps what it had
   void dropPhoto();
+  // Retake: the photo is dropped, and a reopened page is replaced by the next photo's result
+  void retake();
+  // redoes a pending page from its photo with another filter / rotation; only while no photo is being edited
+  bool restyle(int index, int newFilter, int newQuarterTurns);
   // drops the pending pages whose entry in `selected` is set
   void discard(const std::vector<char>& selected);
   // the pages in order, leaving the set empty
@@ -61,6 +65,7 @@ public:
   int filter = SCAN_COLOR;
   int quarterTurns = 0;
   int editIndex = -1;  // the pending scan being redone, -1 for a new photo
+  int replaceIndex = -1;  // Retake on a reopened page: the pending scan the next new photo replaces
   bool gridShown = false;  // once the set has been seen as a grid, finishing a page returns to it
   std::vector<PendingScan> pending;
 };
