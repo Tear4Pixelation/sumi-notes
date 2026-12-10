@@ -405,6 +405,23 @@ centre.
     set by ugui's `refreshSelPopup`.
   - Not verified here: Move to Layer with several layers. Screenshot and Edit Image: "Crop dialog" below.
   - Testing: select with `agent-display.sh drag` (a rectangle). The select tool ignored `stroke` and taps.
+  - **Never shown on the iPad (fixed 2026-12-10).** `Application::hostTouch` closed the popup on *every*
+    finger down. SvgGui closes ugui's popup only on a press (`OUTSIDE_MODAL`), and `sdlTouchEvent` makes a
+    finger a press only when it is the first one down, with the pen up and no multitouch going on: every
+    other finger goes out as MULTITOUCH and closes nothing. On the iPad a palm is fingers (Qt gives no contact
+    size there, so `palmThreshold` cannot drop it), so a palm contact landing beside one already resting, after
+    the Pencil lifted, took the popup away before it was seen. The desktop never has a second finger then, so it
+    looked fine. Now the popup closes only when `touchPoints` is empty and neither `multiTouchActive` nor
+    `penDown` is set. Reproduced with `touchtest` (a finger held, a tablet rectangle selection, a second
+    finger landing after the pen-up): before, the selection stayed but the bar was gone; now it stays, and a
+    lone finger tap still closes it (and clears the selection, as in ugui). **Still open, iPad only:** a palm
+    landing *alone* after the pen-up is a plain tap to the core (no size), so it still closes the bar and
+    clears the selection. If the bar still never shows on the device, turn on Input diagnostics: the list now
+    has a `selection bar open at (x,y) in WxH` / `selection bar closed` line, and a close caused by a pointer
+    event is listed just before that event's own line.
+  - `touchtest` has a third device, `device tablet` (Stylus/Pen with pressure and hover, sent through
+    `QWindowSystemInterface::handleTabletEvent`, as the Apple Pencil arrives on iOS): `down|move|up|hover 0 x y`.
+    A tablet rectangle selection shows the bar on the desktop, so the Pencil path itself opens it.
 - **Paper Patch panel** (`RegionPanel.qml`): patches were made and selected all along (Insert menu's Patch,
   the "..." chip with the select tool), but the ugui region panel is never visible in the host, so a
   selected patch looked like nothing happened. The QML panel shows while `canvas.regionSelected`:

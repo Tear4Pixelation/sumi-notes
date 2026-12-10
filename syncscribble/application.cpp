@@ -1548,7 +1548,13 @@ void Application::hostTouch(int pane, int sdlType, long long fingerId, float x, 
     return;
   std::vector<SDL_Finger>& touchPoints = gui->touchPoints;
   if(sdlType == SDL_FINGERDOWN) {
-    ScribbleApp::app->hostSelPopupOpen = false;
+    // Only a press SvgGui would deliver as one closes the selection popup (its OUTSIDE_MODAL): the first
+    //  finger, with the pen up and no gesture in progress.  sdlTouchEvent sends every other finger as
+    //  MULTITOUCH, which closes nothing.  Closing on every finger down lost the popup on the iPad, where a
+    //  palm is fingers (Qt gives no contact size there, so palmThreshold cannot drop it): a palm contact
+    //  landing beside one already resting, after the Pencil lifted, took the popup away before it was seen.
+    if(touchPoints.empty() && !gui->multiTouchActive && !gui->penDown)
+      ScribbleApp::app->hostSelPopupOpen = false;
     // the first finger makes its pane the active one, as a mouse press does (hostPointer)
     if(touchPoints.empty() && area != ScribbleApp::app->activeArea())
       ScribbleApp::app->setActiveArea(area);
