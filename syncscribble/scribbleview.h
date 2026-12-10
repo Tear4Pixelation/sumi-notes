@@ -28,6 +28,8 @@ public:
   Dim getScrollPosition(Dim* extent = NULL);
 
   Dim getZoom() const { return mZoom; }
+  // the "Fit" hint is showing (a pinch that would snap to fit width on release); read by the Qt host
+  bool fitHintShown = false;
   Dim getScale() const { return mScale; }
   int getViewWidth() const { return screenRect.right; }
   int getViewHeight() const { return screenRect.bottom; }

@@ -141,6 +141,7 @@ public:
   bool recentStrokeDeselect();
   void recentStrokeSelDone();
   void zoomCenter(Dim newZoom, bool snap = false);
+  void zoomFitWidth();
 
   void setViewBox(const DocViewBox &vb);
   DocViewBox getViewBox() const;

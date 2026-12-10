@@ -8,7 +8,7 @@ import Sumi
 //    skips two or more pages, jumphistory.h);
 //  - pages: Previous Page, the page readout "3 / 12" (tap it to type a page), Next Page - which appends a
 //    page on the last one, with the append icon, as ugui's does - and Last Page;
-//  - zoom: the zoom button (tap: Reset Zoom; drag sideways: zoom; right click or long press: type a percent)
+//  - zoom: the zoom button (tap: Fit, fit width as the pinch snap; drag sideways: zoom; right click or long press: type a percent)
 //    and the zoom readout (tap it to type a percent);
 //  - time range: the clock button and, while on, the stroke times label (below).
 // It takes the read-only page indicator's place: one control, as ugui had.  Disabled states are the core's
@@ -29,7 +29,6 @@ Row {
     CoreAction { id: forwardAction; canvas: bar.canvas; name: "actionNext_View" }
     CoreAction { id: prevPageAction; canvas: bar.canvas; name: "action_Previous_Page" }
     CoreAction { id: nextPageAction; canvas: bar.canvas; name: "action_Next_Page" }
-    CoreAction { id: resetZoomAction; canvas: bar.canvas; name: "actionReset_Zoom" }
 
     // history (tooltips: ugui's status bar words, translated by the core; keys from the actions)
     ToolbarSegment {
@@ -101,7 +100,7 @@ Row {
             hasSecondary: true
             hasDrag: true
             property real dragStartZoom: 1
-            onClicked: resetZoomAction.trigger()
+            onClicked: bar.canvas.zoomFitWidth()
             onSecondaryClicked: zoomReadout.startEditing()
             onDragStarted: dragStartZoom = bar.canvas.zoom
             onDragged: dx => bar.canvas.setZoom(dragStartZoom * Math.pow(Tokens.zoomDragBase, Tokens.zoomDragRate * dx), false)
@@ -110,7 +109,8 @@ Row {
         }
         Readout {
             id: zoomReadout
-            text: bar.zoomPercent + "%"
+            // "Fit" while a pinch would snap to fit width on release (ugui's toast), via zoomChanged
+            text: bar.canvas.fitHint ? bar.canvas.translate("Fit") : bar.zoomPercent + "%"
             editText: String(bar.zoomPercent)
             widestText: "8888%"
             // never snapped, and clamped rather than refused, as ugui's typed zoom

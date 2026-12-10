@@ -368,6 +368,20 @@ void ScribbleArea::roundZoom(Dim px, Dim py)
   keepPageAtMiddle(pagenum);
 }
 
+// the zoom button's tap in the Qt UI: fit width of the page at the middle of the view, exactly what the
+//  snap does (the snap is skipped by continuousZoom, an explicit request is not)
+void ScribbleArea::zoomFitWidth()
+{
+  if(numPages() < 1)
+    return;
+  int pagenum = dominantPageNum();
+  zoomTo(fitWidthZoom(pagenum), getViewWidth()/2, getViewHeight()/2);
+  zoomStepsIdx = nearestZoomStep(mZoom);
+  alignFitPage(pagenum, true);
+  keepPageAtMiddle(pagenum);
+  uiChanged(UIState::Zoom);
+}
+
 // Ctrl+wheel: no step rounding (the wheel is continuous), only the snap to fit width the toast promised
 void ScribbleArea::wheelZoomFinish(Dim px, Dim py)
 {

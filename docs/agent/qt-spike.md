@@ -462,7 +462,13 @@ its `chip*` tokens): one control, as ugui had.
   canvas). Digits only; out of range is clamped, not refused (page 1..count; zoom to the cfg range, never
   snapped - ugui's typed zoom). Their width is fixed to the widest text ("88 / 88" for a two-digit count,
   "8888%"), so the buttons never slide (ui-floating-bar.md).
-- **Zoom button** as ugui's: tap = Reset Zoom; a sideways drag zooms by `zoomDragBase ^ (zoomDragRate * dx)`
+- **Fit hint**: while a pinch would snap to fit width on release the zoom readout reads "Fit" (ugui's toast,
+  `ScribbleArea::nearFitWidth()` -> `ScribbleView::showFitHint()`, which now also stores `fitHintShown`;
+  `SumiHost::fitHint()`). It rides `zoomChanged` (`SumiCanvas::fitHint`, announced when the percent or the hint
+  changes) - nothing per pinch step in `uiStateHash`.
+- **Zoom button**: tap = Fit (`SumiCanvas::zoomFitWidth` -> `ScribbleArea::zoomFitWidth()`: fit width of the
+  page at the view middle, what the snap and the Ctrl+wheel finish do, even with `continuousZoom`; the Reset
+  Zoom action stays in the menus); a sideways drag zooms by `zoomDragBase ^ (zoomDragRate * dx)`
   (ugui's 1.25 and 0.05) about the view centre, snapping on release (fit width when close: a drag from 100%
   landed on 167%, the 1280 px window's fit); right click or long press opens the zoom readout's field (ugui:
   a popup with a percent field). `BarButton` grew `hasDrag` + `dragStarted`/`dragged(dx)`/`dragEnded`: past the
