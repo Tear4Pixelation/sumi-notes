@@ -399,8 +399,58 @@ Item {
     }
 
     // --- outline ---
-    // folded entries by page number, as the ugui sidebar keeps them; a fold hides everything deeper below it
-    property var collapsedPages: ({})
+    // Folded entries, kept by the page's uid (stable while pages move) and, across restarts, per document in the
+    //  config (sidebarFolds, SumiCanvas::outlineFolds) by the entry's title and its ordinal among equal titles - never
+    //  a row or page number.  A fold hides everything deeper below it.
+    property var collapsedUids: ({})
+    // the same, by page number, for the rows (derived: a move renumbers the pages, the uids follow)
+    readonly property var collapsedPages: {
+        const folded = {}
+        for (const entry of canvas.outline)
+            if (collapsedUids[pageUid(entry.page)])
+                folded[entry.page] = true
+        return folded
+    }
+    function pageUid(page) {
+        return page >= 0 && page < canvas.pages.length ? canvas.pages[page].uid : -1
+    }
+    // each outline entry's uid and key, over the current outline
+    function entryKeys() {
+        const seen = {}
+        return canvas.outline.map(entry => {
+            const ordinal = seen[entry.title] = (seen[entry.title] || 0) + 1
+            return { uid: pageUid(entry.page), key: entry.title + "\u0001" + ordinal }
+        })
+    }
+    property string foldsDocument: ""   // the document collapsedUids belongs to
+    property var foldsSaved: []         // what the config holds for it
+    function syncFolds() {
+        const path = canvas.activeDocumentPath()
+        const keyed = entryKeys()
+        if (path === "" || keyed.length === 0)
+            return   // no document, or its outline not listed yet: try again at the next listing
+        if (path !== foldsDocument) {
+            foldsDocument = path
+            foldsSaved = canvas.outlineFolds()
+            const folded = {}
+            for (const item of keyed)
+                if (foldsSaved.indexOf(item.key) >= 0)
+                    folded[item.uid] = true
+            collapsedUids = folded
+            return
+        }
+        // an entry gone (deleted, or its page) drops out; a renamed or moved one keeps its fold under its new key
+        const keys = keyed.filter(item => collapsedUids[item.uid]).map(item => item.key)
+        if (JSON.stringify(keys) !== JSON.stringify(foldsSaved)) {
+            foldsSaved = keys
+            canvas.setOutlineFolds(keys)
+        }
+    }
+    Connections {
+        target: sidebar.canvas
+        function onListsChanged() { sidebar.syncFolds() }
+    }
+    onCollapsedUidsChanged: syncFolds()
     // the rows under a folded ancestor, by page.  The list's model stays the unfiltered array and each row
     //  reads its fold from here, so a fold does not reset the model and the rows can animate away.
     readonly property var foldedEntries: {
@@ -431,12 +481,13 @@ Item {
         return page
     }
     function toggleFold(page) {
-        const folds = Object.assign({}, collapsedPages)
-        if (folds[page])
-            delete folds[page]
+        const folds = Object.assign({}, collapsedUids)
+        const uid = pageUid(page)
+        if (folds[uid])
+            delete folds[uid]
         else
-            folds[page] = true
-        collapsedPages = folds
+            folds[uid] = true
+        collapsedUids = folds
     }
     function addOutlineEntry() {
         const page = canvas.currentPage - 1
@@ -487,9 +538,12 @@ Item {
             return
         // dropped on its own parent takes it back out of that parent (OUTLINE_OUTDENT)
         const parentPage = target >= 0 && target === outlineParentOf(source) ? -2 : target
-        // pages move: the folds, keyed by page, are cleared (as ugui's nestOutline)
-        if (target === -1 ? canvas.outlineToTopLevel(source) : canvas.nestOutline(source, parentPage))
-            collapsedPages = ({})
+        // the folds follow their pages; only the new parent opens, so the entry dropped on it does not vanish
+        if (target === -1 ? canvas.outlineToTopLevel(source) : canvas.nestOutline(source, parentPage)) {
+            const folds = Object.assign({}, collapsedUids)
+            delete folds[pageUid(target)]
+            collapsedUids = folds
+        }
     }
 
     Component {

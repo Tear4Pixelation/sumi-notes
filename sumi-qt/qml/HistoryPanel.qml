@@ -156,7 +156,7 @@ Item {
 
         Item {
             id: ruler
-            implicitWidth: laneSurface.minimumWidth - 2 * Tokens.toolbarPaddingH
+            implicitWidth: laneSurface.minimumWidth - 2 * (Tokens.toolbarPaddingH + Tokens.historyLanePaddingH)
             implicitHeight: Tokens.historyLaneHeight - 2 * Tokens.toolbarPaddingV
             clip: true
             opacity: laneSurface.armed ? 1 : Tokens.historyIdleLaneOpacity
@@ -173,7 +173,7 @@ Item {
 
             Text {
                 id: laneLabel
-                x: Tokens.historyLabelPaddingH - Tokens.toolbarPaddingH
+                x: 0
                 y: Tokens.historyLabelTop
                 text: laneSurface.label
                 color: laneSurface.contentColor
@@ -188,7 +188,7 @@ Item {
                 readonly property bool fitsCentred: ruler.centerX - implicitWidth / 2
                     > laneLabel.x + laneLabel.implicitWidth + Tokens.historyCountGap
                 x: fitsCentred ? ruler.centerX - implicitWidth / 2
-                    : ruler.width - implicitWidth - (Tokens.historyLabelPaddingH - Tokens.toolbarPaddingH)
+                    : ruler.width - implicitWidth
                 y: Tokens.historyLabelTop
                 text: laneSurface.countsSelected ? String(-laneSurface.offset)
                     : (laneSurface.offset > 0 ? "+" : "") + laneSurface.offset

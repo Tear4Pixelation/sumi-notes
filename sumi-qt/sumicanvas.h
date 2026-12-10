@@ -183,6 +183,10 @@ public:
   Q_INVOKABLE void setPenDashStyle(int style);
   QStringList tabs() const { return m_tabs; }
   int activeTab() const;
+  // the sidebar's folded outline entries of the active document, as the QML's entry keys (config sidebarFolds)
+  Q_INVOKABLE QString activeDocumentPath() const;
+  Q_INVOKABLE QStringList outlineFolds() const;
+  Q_INVOKABLE void setOutlineFolds(const QStringList& keys);
   int currentPage() const;
   int pageCount() const;
   qreal zoom() const;

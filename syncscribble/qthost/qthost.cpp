@@ -804,6 +804,14 @@ int tabTitle(int idx, char* out, int maxLen)
   return copyOut(FSPath(app->tabs[idx].path).baseName(), out, maxLen);
 }
 
+int tabPath(int idx, char* out, int maxLen)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || idx < 0 || idx >= app->tabs.size())
+    return 0;
+  return copyOut(app->tabs[idx].path, out, maxLen);
+}
+
 bool switchToTab(int idx)
 {
   ScribbleApp* app = ScribbleApp::app;

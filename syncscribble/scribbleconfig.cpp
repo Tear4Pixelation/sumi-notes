@@ -227,6 +227,9 @@ void ScribbleConfig::init()
   cfg["sidebarPinned"] = 1;
   cfg["sidebarLeft"] = 1;
   cfg["sidebarView"] = 0;  // Sidebar::OUTLINE
+  // Qt UI only: the outline entries folded in each document, JSON [{p: path, k: [entry keys]}], newest last
+  //  (sumi-qt, docs/agent/qt-spike.md)
+  cfgS["sidebarFolds"] = "";
   // Editor tabs (docs/agent/editor-tabs.md): a background tab's document is unloaded after this many
   //  seconds without being shown, and reloaded from its file when it is switched back to; 0 = never
   cfg["tabUnloadSecs"] = 600;

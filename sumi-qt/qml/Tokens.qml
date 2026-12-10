@@ -573,7 +573,7 @@ QtObject {
     //  stacked under the toolbar, each a ruler of ticks under a fixed mark ---
     readonly property int historyTickSpacing: 20       // one tick of drag is one step (ugui TIMELINE_STEP_PX)
     readonly property int historyLaneHeight: toolbarHeight
-    readonly property int historyLabelPaddingH: 12     // the lane's name from its leading edge
+    readonly property int historyLanePaddingH: 20      // the ruler (ticks, name, count) from the lane's rounded ends, inside the toolbar padding
     readonly property int historyLabelTop: 4           // ... and from its top, inside the toolbar padding
     readonly property int historyCountGap: 8           // the step count keeps this clear of the name
     readonly property int historyTickBaseline: 4       // every tick grows up from here, above the lane's bottom padding

@@ -571,6 +571,8 @@ with ugui) at the end of that gesture.
 - `BarButton` grew `tracksPress` (+ `pressStarted(secondary, scenePos)`, `pressMoved`, `pressHeld`,
   `pressEnded`, `pressDragging`): the whole press in scene px, `preventStealing` on, right button accepted; a
   press that dragged or was held is not a click. `hasDrag` (the zoom button's sideways drag) is unchanged.
+- **Lane padding**: the ruler (name, count, ticks) is inset `historyLanePaddingH` (20) from each rounded end of
+  its lane, on top of the toolbar padding; the ticks are clipped at that inset, not at the lane's edge.
 - **Look**: connected toolbars stacked under the bar where the quick settings were (they fade out while it is
   open; the bar's bottom corners go inner), as wide as the bar. Each lane is a `ToolbarSegment`; the armed one
   takes `historyLaneArmed` = `currentContainer` (where you are) with its name bold, the other is at
@@ -892,6 +894,24 @@ enhance, output size, insert path and single undo step.
 
 Floating, it closes on a press anywhere over the canvas, except on the sidebar button: that press used to
 close it and then reach the button, whose click opened it again.
+
+**State kept across restarts.** Open, pinned, side and view use ugui's config keys (`sidebarVisible`,
+`sidebarPinned`, `sidebarLeft`, `sidebarView`; `Main.qml` `loadSidebarState`). There is no width key: the
+sidebar is a fixed `Tokens.sidebarWidth` in both UIs, nothing to keep. **Folded outline entries** are new
+(ugui forgot them): config string `sidebarFolds` (registered in `scribbleconfig.cpp`; ugui ignores it), JSON
+`[{p: document path, k: [entry keys]}]`, at most 200 documents (the least recently changed drop).
+`SumiCanvas::outlineFolds()` / `setOutlineFolds()` / `activeDocumentPath()` (host: `SumiHost::tabPath`).
+- **Identity.** At run time folds are keyed by the page's `uid` (`collapsedUids`), so moves, nesting and
+  deletes no longer clear them (only the new parent of a drop opens); `collapsedPages` is derived for the rows.
+  `Page::uid` is per process, so the stored key is the entry's **title + ordinal among equal titles**
+  (`"Vektoren\u00011"`), never a row or page number. The core has no persistent page id without writing one into
+  the document (`anchorId` exists only once a link targets the page), so an entry renamed while the app is closed
+  loses its fold; renamed while open it keeps it (`syncFolds` rewrites the keys at each listing).
+- `syncFolds()` runs at each `listsChanged`: a different document loads its folds (waiting for a non-empty outline),
+  the same one saves when the keys changed. The config is written at a clean exit, as every other key.
+- Verified (agent display, scratch HOME, copy of Mathe): folded two parents, moved the sidebar to the right,
+  Layers view, SIGTERM; after the restart the sidebar opened on the right in Layers, Outline showed both parents
+  folded.
 
 **Press-through areas** (the floating sidebar's dismiss area in `Main.qml`, the navigation readout's in
 `NavigationBar.qml`): a full-canvas `MouseArea` that watches presses and passes them on

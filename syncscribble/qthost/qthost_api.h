@@ -167,6 +167,7 @@ unsigned long long pageStateHash();
 int tabCount();
 int activeTab();  // -1 for an untitled document
 int tabTitle(int idx, char* out, int maxLen);
+int tabPath(int idx, char* out, int maxLen);  // the tab's file, full path
 bool switchToTab(int idx);
 bool closeTab(int idx);
 // going to the library (the home screen) is a save point, as the ugui app's openDocument() -> maybeSave():

@@ -1,6 +1,9 @@
 #include "sumicanvas.h"
 
 #include <algorithm>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <cstdio>
@@ -928,6 +931,54 @@ void SumiCanvas::onActiveChanged()
 
 int SumiCanvas::penWidthCount() const { return m_ready ? SumiHost::penWidthCount() : 0; }
 int SumiCanvas::penWidthSelected() const { return m_ready ? SumiHost::penWidthSelected() : -1; }
+// Per document, by the document's path.  The entries are the QML sidebar's keys (title + ordinal among equal
+//  titles), never a page number or row index, so a reorder between runs does not fold the wrong entry.
+QString SumiCanvas::activeDocumentPath() const
+{
+  if(!m_ready)
+    return QString();
+  char path[2048];
+  return SumiHost::tabPath(SumiHost::activeTab(), path, sizeof(path)) > 0 ? QString::fromUtf8(path) : QString();
+}
+
+static QJsonArray readFoldStore()
+{
+  static char text[65536];
+  SumiHost::configString("sidebarFolds", text, sizeof(text));
+  return QJsonDocument::fromJson(QByteArray(text)).array();
+}
+
+QStringList SumiCanvas::outlineFolds() const
+{
+  const QString path = activeDocumentPath();
+  QStringList keys;
+  if(path.isEmpty())
+    return keys;
+  for(const QJsonValue& document : readFoldStore()) {
+    if(document.toObject().value("p").toString() != path)
+      continue;
+    for(const QJsonValue& key : document.toObject().value("k").toArray())
+      keys.append(key.toString());
+  }
+  return keys;
+}
+
+void SumiCanvas::setOutlineFolds(const QStringList& keys)
+{
+  const QString path = activeDocumentPath();
+  if(path.isEmpty())
+    return;
+  QJsonArray kept;
+  for(const QJsonValue& document : readFoldStore())
+    if(document.toObject().value("p").toString() != path)
+      kept.append(document);
+  if(!keys.isEmpty())
+    kept.append(QJsonObject{{"p", path}, {"k", QJsonArray::fromStringList(keys)}});
+  while(kept.size() > 200)   // the documents not touched for longest go first
+    kept.removeFirst();
+  SumiHost::setConfigValue("sidebarFolds", QJsonDocument(kept).toJson(QJsonDocument::Compact).constData());
+}
+
 int SumiCanvas::activeTab() const { return m_ready ? SumiHost::activeTab() : -1; }
 int SumiCanvas::currentPage() const { return m_ready ? SumiHost::currentPage() : 0; }
 int SumiCanvas::pageCount() const { return m_ready ? SumiHost::pageCount() : 0; }
