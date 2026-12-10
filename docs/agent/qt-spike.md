@@ -1221,6 +1221,13 @@ documents.
   Modified, config `docListSort`, ties and missing dates by name, case-insensitive), within each match group.
   `docListSort` now defaults to 1 (newest first), what the Qt grid always showed. The Pinned section
   (header without "+", like the Tags one) shows only while a tag is pinned.
+  - **Tag search** (`tagQuery`, `railTags`; ugui's `tagSearchQuery`): a stadium field "Search tags" under the
+    Tags header (the Sidebar's search look, shown once a tag exists). Typing replaces the tree by a flat list
+    of every tag whose name contains the text, case-insensitive, depth 0, no folds; "No tags match" when
+    none; Escape clears. Not a picker, so no Enter action. The other tag lists already had search
+    (`TagMenu`: card Manage Tags, tab Manage Tags, Create Notebook, page tag button; Enter adds the top
+    suggestion there). Verified in the agent display: "a" and "at" filter the scratch library's tags.
+    `agent-display.sh type` does not reach the Qt window; use `wkey`, one key per call.
   - **Several tags** (`activeTags`, TagDocList's rules, [pinned-tags.md](pinned-tags.md)): single-select
     replaces the pick but keeps the default tag (default + one at most); the rail's filter button (bottom
     row, `ic_menu_filter`, filled while on) is Multi-select Tags, where picks accumulate; turning it off
