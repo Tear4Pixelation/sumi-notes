@@ -578,7 +578,9 @@ private:
     return m_ready && !m_messageBoxLoop && !m_filePickerLoop && !m_pageNumberLoop && !m_progressShown && !m_waitLoop;
   }
   SumiPane* paneAt(const QPointF& scenePos) const;  // the pane topmost under the point, if any
+  bool popupOpen() const;  // a Qt Quick Controls popup is open in the window's overlay
   bool tabletInput(QTabletEvent* tablet);
+  bool tabletToQtMouse(QTabletEvent* tablet);  // leaves the event to Qt as the mouse (m_penToQtMouse)
   // forcedPane: the pane a press goes to whatever paneAt says (paneStylusMouse)
   bool penInput(int pointerEvent, const QPointF& scenePos, float pressure, bool eraser, bool barrel, bool hovering,
       SumiPane* forcedPane = nullptr);
@@ -610,6 +612,10 @@ private:
   bool m_touchToQt = false;
   QString m_touchPath;  // the last touch event's path, for the diagnostics log
   float m_lastTabletPressure = 1;  // the last tablet event's (paneStylusMouse)
+  // a pen press landed while a popup was open and off every pane: it and its moves and release are left to Qt as
+  //  the mouse events Qt makes from an unaccepted tablet event, never delivered as tablet events (tabletInput)
+  bool m_penToQtMouse = false;
+  bool m_tabletAsMouse = false;  // the current tablet event went that way, for the diagnostics log
   bool m_inputDiagnostics = false;
   QStringList m_inputLog;
   QString m_frameStatsText;

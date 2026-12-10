@@ -1305,6 +1305,14 @@ bool SumiCanvas::openDocument(const QString& path)
   return opened;
 }
 
+// Qt Quick Controls' overlay has an open popup: a visible QQuickPopupItem child
+static bool overlayHasOpenPopup(const QQuickItem* overlay)
+{
+  const QList<QQuickItem*> children = overlay->childItems();
+  return std::any_of(children.cbegin(), children.cend(),
+      [](QQuickItem* child) { return child->isVisible() && child->inherits("QQuickPopupItem"); });
+}
+
 // Topmost item under the point, Qt Quick's way: children above their parent, later and higher z above
 //  earlier.  Only items that take pointer input count - a toolbar's plain Rectangle does not, so the
 //  toolbar puts a MouseArea under its buttons to keep the pen off the canvas there.
@@ -1325,12 +1333,8 @@ static QQuickItem* topmostInputItem(QQuickItem* item, const QPointF& scenePos)
   //  delivers it on), so it is not counted; with one open it is, and the press is Qt's (a non-modal popup
   //  closes on it, a modal one keeps the canvas from drawing).  Counted always, it hid every pane: the pen and
   //  fingers went to Qt, the Pencil reaching the canvas as Qt's mouse with no pressure.
-  if(item->inherits("QQuickOverlay")) {
-    const bool popupOpen = std::any_of(children.cbegin(), children.cend(),
-        [](QQuickItem* child) { return child->isVisible() && child->inherits("QQuickPopupItem"); });
-    if(!popupOpen)
-      return nullptr;
-  }
+  if(item->inherits("QQuickOverlay") && !overlayHasOpenPopup(item))
+    return nullptr;
   // a MouseArea's `enabled` is its own property, not the item's: a disabled one is still an enabled item,
   //  so the full-canvas pass-through areas (NavigationBar's, the floating sidebar's) hid the canvas from the
   //  pen and every finger.  property("enabled") reads the MouseArea's for it and isEnabled() for any other item.
@@ -1349,6 +1353,17 @@ SumiPane* SumiCanvas::paneAt(const QPointF& scenePos) const
     return nullptr;
   SumiPane* pane = qobject_cast<SumiPane*>(topmostInputItem(m_window->contentItem(), scenePos));
   return pane && pane->canvas() == this ? pane : nullptr;
+}
+
+// The overlay is a child of the window's content item (QQuickOverlay::overlay creates it there)
+bool SumiCanvas::popupOpen() const
+{
+  if(!m_window)
+    return false;
+  const QList<QQuickItem*> children = m_window->contentItem()->childItems();
+  return std::any_of(children.cbegin(), children.cend(), [](QQuickItem* child) {
+    return child->inherits("QQuickOverlay") && child->isVisible() && overlayHasOpenPopup(child);
+  });
 }
 
 SumiPane* SumiCanvas::paneItem(int pane) const
@@ -1404,7 +1419,8 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
     if(qtFrameStats.active())
       qtFrameStats.input(inputTimer.nsecsElapsed()/1e6);
     if(m_inputDiagnostics)
-      logPointerEvent(event, taken ? QStringLiteral("pen") : QStringLiteral("Qt (not over a pane)"));
+      logPointerEvent(event, m_tabletAsMouse ? QStringLiteral("Qt mouse (popup open)")
+          : taken ? QStringLiteral("pen") : QStringLiteral("Qt (not over a pane)"));
     return taken;
   }
   if(coreAvailable() && touch) {
@@ -1447,9 +1463,42 @@ bool SumiCanvas::tabletInput(QTabletEvent* tablet)
   const bool eraser = tablet->pointerType() == QPointingDevice::PointerType::Eraser;
   const bool barrel = tablet->buttons() & (Qt::RightButton | Qt::MiddleButton);
   const bool hovering = type == QEvent::TabletMove && tablet->buttons() == Qt::NoButton;
-  if(!penInput(pointerEvent, tablet->position(), tabletPressure(tablet->pressure()), eraser, barrel, hovering))
+  m_tabletAsMouse = false;
+  if(type == QEvent::TabletPress)
+    m_penToQtMouse = false;
+  else if(m_penToQtMouse) {
+    if(type == QEvent::TabletRelease)
+      m_penToQtMouse = false;
+    return tabletToQtMouse(tablet);
+  }
+  if(!penInput(pointerEvent, tablet->position(), tabletPressure(tablet->pressure()), eraser, barrel, hovering)) {
+    // A pen press off every pane while a popup is open (the overlay is then the topmost input item) goes to the
+    //  popup as the mouse.  Delivered as a tablet event, the overlay's window filter accepts it for a modal popup
+    //  (every menu here) without closing it (QQuickOverlayPrivate::eatEventIfBlockedByModal ->
+    //  QQuickPopup::overlayEvent: TabletPress is accepted when modal), so Qt made no mouse press and
+    //  CloseOnPressOutside never saw one: a Pencil tap outside a menu did nothing.  Only on a press that missed
+    //  the panes - a stroke on the canvas never gets here.
+    if(type == QEvent::TabletPress && popupOpen()) {
+      m_penToQtMouse = true;
+      return tabletToQtMouse(tablet);
+    }
     return false;
+  }
   tablet->accept();
+  return true;
+}
+
+// Keeps a tablet event from Qt Quick (true: the event filter stops it) but leaves it unaccepted, so QGuiApplication
+//  makes the mouse event from it that it makes for any unhandled tablet event (processTabletEvent,
+//  AA_SynthesizeMouseForUnhandledTabletEvents; source MouseEventSynthesizedByQt, the pen's device) - the press
+//  then reaches the overlay exactly as a mouse press does: it closes the popup per its closePolicy and goes no
+//  further (a modal popup's overlay takes it), so the canvas does not draw.  iOS, xcb and Wayland all turn the
+//  platform's own synthesis off (platformSynthesizesMouse false); where a platform keeps it, its mouse events
+//  arrive anyway.
+bool SumiCanvas::tabletToQtMouse(QTabletEvent* tablet)
+{
+  m_tabletAsMouse = true;
+  tablet->ignore();
   return true;
 }
 

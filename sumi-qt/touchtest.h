@@ -14,6 +14,10 @@
 //   cancel                                QEvent::TouchCancel for every finger down
 //   device finger|pen                     the device later lines use: a finger touch screen, or a touch
 //                                         screen whose pointer type is Pen (a stylus reported as touch)
+//   tablet press|move|release|hover X Y   one QTabletEvent from a Stylus/Pen device ("touchtest pencil",
+//                                         as Qt on iOS reports the Apple Pencil), via handleTabletEvent
+//   tablet nosynth                        platform mouse synthesis off for tablet events, as the iOS plugin
+//                                         sets it: Qt then makes the mouse only from an unaccepted tablet event
 //   log TEXT                              printed to stderr ("touchtest: TEXT"), to line up with core logs
 //   #...                                  comment
 
