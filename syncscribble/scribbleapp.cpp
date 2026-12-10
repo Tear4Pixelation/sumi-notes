@@ -153,8 +153,15 @@ ScribbleApp::ScribbleApp(int argc, char* argv[])
 #endif
   createPath(tempPath.c_str());
   // beside saved/: app-private on every platform, never in the user's library (undopersist.h)
+#if PLATFORM_IOS
+  // savedPath is relative to HOME, and nothing makes HOME the working directory: an iOS app starts in "/"
+  //  (the SDL app in its read-only bundle), so the relative "Library/undo-history/" could never be created
+  //  and no history was ever kept on iOS.  Resolved here, every start, since HOME moves with app updates
+  UndoPersist::dir = FSPath(getenv("HOME"), "Library/undo-history/").c_str();
+#else
   if(!savedPath.empty())
     UndoPersist::dir = FSPath(savedPath).parent().childPath(PLATFORM_ANDROID ? ".undo-history/" : "undo-history/");
+#endif
 
   cfg = new ScribbleConfig;
   if(!cfg->loadConfigFile(cfgFile.c_str())) {

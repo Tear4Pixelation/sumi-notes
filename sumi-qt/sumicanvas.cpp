@@ -30,6 +30,12 @@
 #include <QWheelEvent>
 #include <QMetaEnum>
 #include <QTimer>
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <QSocketNotifier>
+#include <csignal>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 #ifdef Q_OS_IOS
 #include "ios/iosplatform.h"
 #endif
@@ -209,6 +215,9 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   //  returns (the app may be killed once in the background)
   connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &SumiCanvas::onApplicationStateChanged,
       Qt::DirectConnection);
+  // SUMI_LIFECYCLE_SIGNALS=1: SIGUSR1/SIGUSR2 act as going to the background / coming back (Linux, testing)
+  if(qEnvironmentVariableIntValue("SUMI_LIFECYCLE_SIGNALS"))
+    installLifecycleTestSignals();
 }
 
 // The ugui app saves on SDL_APP_WILLENTERBACKGROUND, which SDL sends on every resign active (Control Center, the
@@ -218,6 +227,14 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
 void SumiCanvas::onApplicationStateChanged(Qt::ApplicationState state)
 {
 #if defined(Q_OS_IOS) || defined(Q_OS_ANDROID)
+  applyLifecycleState(state);
+#else
+  Q_UNUSED(state);
+#endif
+}
+
+void SumiCanvas::applyLifecycleState(Qt::ApplicationState state)
+{
   if(!m_ready)
     return;
   if(state == Qt::ApplicationActive) {
@@ -239,10 +256,50 @@ void SumiCanvas::onApplicationStateChanged(Qt::ApplicationState state)
     m_settleFrameTimer.stop();
     SumiHost::setSuspended(true);
   }
-#else
-  Q_UNUSED(state);
-#endif
 }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+// Debug hook for the mobile lifecycle on the desktop: SIGUSR1 runs what iOS's lock or home gesture does
+//  (Inactive, then Suspended: the save, then no GL), SIGUSR2 what coming back does (Active).  With a SIGKILL
+//  after SIGUSR1 this is "iOS killed the suspended app" (docs/agent/qt-spike.md, "Background save").  As in
+//  main.cpp, the handler only writes to a socket; the notifier acts from the event loop, as UIKit's callback would
+static int lifecycleSignalPipe[2] = {-1, -1};
+
+static void onLifecycleSignal(int signum)
+{
+  const char byte = signum == SIGUSR1 ? 1 : 2;
+  [[maybe_unused]] ssize_t written = ::write(lifecycleSignalPipe[0], &byte, 1);
+}
+
+void SumiCanvas::installLifecycleTestSignals()
+{
+  if(lifecycleSignalPipe[0] >= 0 || ::socketpair(AF_UNIX, SOCK_STREAM, 0, lifecycleSignalPipe) != 0)
+    return;
+  QSocketNotifier* notifier = new QSocketNotifier(lifecycleSignalPipe[1], QSocketNotifier::Read, this);
+  connect(notifier, &QSocketNotifier::activated, this, [this](){
+    char byte = 0;
+    if(::read(lifecycleSignalPipe[1], &byte, 1) != 1)
+      return;
+    if(byte == 1) {
+      fprintf(stderr, "Sumi: simulated background (Inactive, Suspended)\n");
+      applyLifecycleState(Qt::ApplicationInactive);
+      applyLifecycleState(Qt::ApplicationSuspended);
+    }
+    else {
+      fprintf(stderr, "Sumi: simulated foreground (Active)\n");
+      applyLifecycleState(Qt::ApplicationActive);
+    }
+  });
+  struct sigaction action = {};
+  action.sa_handler = onLifecycleSignal;
+  sigemptyset(&action.sa_mask);
+  action.sa_flags = SA_RESTART;
+  sigaction(SIGUSR1, &action, nullptr);
+  sigaction(SIGUSR2, &action, nullptr);
+}
+#else
+void SumiCanvas::installLifecycleTestSignals() {}
+#endif
 
 void SumiCanvas::setCommandLine(int argc, char** argv)
 {

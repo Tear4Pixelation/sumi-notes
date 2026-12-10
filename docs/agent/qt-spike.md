@@ -1888,7 +1888,8 @@ a file of that name is on the default branch; a run uses the dispatched branch's
 - **Suspend save**: `QGuiApplication::applicationStateChanged` (direct connection: it arrives inside UIKit's
   callback) calls `SumiHost::appSuspending()` on Inactive and Suspended - the ugui app's save on
   `SDL_APP_WILLENTERBACKGROUND`, which SDL sends on every resign active. Suspended also sets
-  `Application::isSuspended` and `SumiCanvas` draws nothing until Active.
+  `Application::isSuspended` and `SumiCanvas` draws nothing until Active. See "Background save and undo
+  history" below for the lock screen and the history that did not survive a kill.
 - **Resources from the bundle**: `sumiResourcePath()` (`iconprovider.cpp`) - on iOS `icons/` and `qtfonts/` beside
   the executable and the scribbleres fonts plus `Intro.svg` at the bundle's top, where the core's `appDir`
   (`SDL_GetBasePath()`) finds them; copied by a POST_BUILD step in `ios.cmake`. Desktop still reads the source tree.
@@ -1923,6 +1924,54 @@ a file of that name is on the default branch; a run uses the dispatched branch's
   the share sheet's popover anchor, "Open in Sumi" from Files (Qt's app delegate gets the URL, not ioshelper's
   `SDLUIKitDelegate(Drop)`: very likely not handled), the home screen's and Pages view's own Qt `FileDialog`s
   (Qt's iOS document picker; security-scoped URLs), safe areas with the status bar shown, rotation, and resume.
+
+### Background save and undo history (2026-12-10)
+
+Report: work lost on the iPad around the lock screen, once, not reproducible; most likely a page deleted
+by accident, the app killed in the background, and after the restart the delete could not be undone.
+
+- **The document itself was saved; the lock takes the home gesture's path.** Qt's iOS plugin turns
+  `UIApplicationWillResignActive` into Inactive and `DidEnterBackground` into Suspended (it passes Inactive
+  explicitly, as `applicationState` still reads Active at that point) and delivers both synchronously, so the
+  direct connection runs `appSuspending()` inside UIKit's callback, before iOS suspends. The lock sends both,
+  like the home gesture. The save is not tied to rendering: no timer, no frame. The thumbnail is drawn with
+  the SW painter, so no GL runs in the background. The basic render loop means `m_rendering` cannot be true
+  in that callback. The "OpenGL ES calls are not allowed while an application is backgrounded" lines in
+  `ipad-syslog-4` (21:57:29, build e353f9c) are Qt's own `QRhiGles2` makeCurrent being refused after
+  `glFinish` and deactivate: a refused call, not the GPU kill, and 94ce5ac stops all rendering there anyway.
+  No `beginBackgroundTask` was added: the save runs at Inactive, while the app is still in the foreground.
+- **Root cause: the undo history was never kept on iOS** (either UI). `ScribbleApp` sets
+  `savedPath = "Library/saved/"` on iOS, *relative* to HOME, and `UndoPersist::dir` came out as the
+  relative `Library/undo-history/`. Nothing makes HOME the working directory: an iOS process starts in `/`
+  (SDL's app chdirs into its read-only bundle), and no `chdir` exists in the core, the host or ulib. So
+  `createPath()` failed, `UndoPersist::save()` returned false without a word, and every reopen, including the
+  one after iOS killed the app, came up with no history. Fix: on iOS the folder is
+  `$HOME/Library/undo-history/`, resolved at every start (HOME moves with app updates). A failed folder or
+  sidecar write is now logged (`PLATFORM_LOG`), so it shows up in the device log.
+- **Second iOS key trap, fixed with it**: `docKey()` stripped `getenv("HOME")` from a path that
+  `canonicalPath()` does not de-symlink, so `/var/...` and `/private/var/...` gave the same document two
+  keys (and with the HOME prefix not stripped, a key that changes with the container). Both sides now go to
+  the short `/var` spelling first, as `DocLibrary::contains()` does.
+- **Third: the on-disk byte cap dropped a large page delete.** `undoPersistMaxKB` (4 MB) cut at the first
+  step over it, newest first, so a deleted page heavier than that (a PDF page or images) left *no* history,
+  and the sidecar was removed. The newest undo step is now always kept, as the in-memory cap already did.
+  Still a limit: once newer steps follow such a delete, the persisted history stops before it (contiguity,
+  [undo-persistence.md](undo-persistence.md)). The in-memory cap (`undoMaxKB`, 10 MB) also drops a delete
+  bigger than that as soon as one more step follows it, in the running app too.
+- **The fingerprint is not the problem.** `Document::save` flushes and commits (temp file renamed over the
+  target) before `UndoPersist::save` fingerprints the file, and the sidecar holds the items' held state
+  against exactly that file, so a reopen after the background save matches.
+- **A stroke still being drawn when the save runs is dropped**: `saveDocument()` starts with
+  `doCancelAction()`. Only that one unfinished stroke; iOS cancels the touch on lock anyway. Not changed.
+- **Debug hook**: `SUMI_LIFECYCLE_SIGNALS=1` (Linux) makes SIGUSR1 run `applyLifecycleState(Inactive)`
+  then `(Suspended)`, the code iOS's lock runs, and SIGUSR2 `Active`. Verified with it in agent-display:
+  Pages view, Delete Page, SIGUSR1 (document and sidecar written), `kill -9`, relaunch: the undo button is
+  enabled and one tap brings the deleted page back. On Linux the folder was always absolute, so this proves
+  the host's path, not the iOS folder. `undoPersistTest()` gained the over-cap page delete (fails with the
+  cap fix reverted).
+- **Only the iPad can show**: that `Library/undo-history/*.undo` now appears in the app container after
+  going to the background, and that delete, lock, kill (swipe away from the switcher), reopen, undo brings
+  the page back. No "Cannot create undo history folder" / "Writing undo history" line should appear in the log.
 
 ## Quit, Discard Changes, library, recent (parity fixes 2026-12-09)
 

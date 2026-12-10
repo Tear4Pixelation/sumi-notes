@@ -11,20 +11,24 @@ The most recent undo (and redo) steps of a document survive saving, closing and 
   (4096 KB) per document. 0 for either turns it off. A step of strokes costs a few hundred bytes (live
   content is referenced, not copied), so 50 steps of drawing is a few KB; what the byte cap is for is a
   step that deletes content - a deleted page full of images is written in full. Undo steps win over
-  redo steps under the cap, recent over old.
+  redo steps under the cap, recent over old. **The newest undo step is always kept**, even alone over the
+  cap (as the in-memory cap does): before 2026-12-10 a page delete over 4 MB left no history at all.
 - **Redo is kept.** The mechanism handles undone content exactly like deleted content, so it cost
   nothing extra, and editor tabs save on switch: dropping redo would lose it every time the user
   looked at another document.
 - **Never in the document.** A sidecar in app-private storage: `undo-history/` beside `saved/` (on
   Linux `~/.config/sumi/undo-history/`, debug builds `Debug/undo-history/`, Android
-  `<app storage>/.undo-history/`, iOS `Library/undo-history/`). A shared or exported file must not carry
+  `<app storage>/.undo-history/`, iOS `$HOME/Library/undo-history/` - absolute: until 2026-12-10 it was
+  the relative `Library/undo-history/`, iOS apps do not run in HOME, and no history was ever kept on iOS;
+  qt-spike.md, "Background save and undo history"). A shared or exported file must not carry
   content its author erased - a deleted stroke would be recoverable from it.
 - **Keyed by path**, file name `<fnv1a-64 of the key>.undo`. Documents have no id of their own (no doc
   uuid exists; sync ids are per session), and adding one to the file was rejected: it changes the
   format, makes copies of a file linkable, and the path plus the fingerprint already does the job. The key
   is the canonical *folder* plus the file name, so it is the same whether or not the file still exists (a
   rename is reported after the fact). On iOS it is taken relative to HOME, because the container path
-  changes with app updates. In-app renames and moves (`TagDocList::renameDoc`, `DocumentList`
+  changes with app updates, after both sides are reduced to the `/var` spelling (`/private/var` is the
+  same folder and `canonicalPath()` does not resolve the link). In-app renames and moves (`TagDocList::renameDoc`, `DocumentList`
   rename and cut/paste) carry the sidecar along (`UndoPersist::documentMoved`); deletes from
   `TagDocList` remove it (`documentDeleted`). DocumentList's trash delete leaves it, since that delete
   can be undone and brings the file back to the same path; age cleanup takes it otherwise.
