@@ -4,12 +4,14 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QMap>
+#include <QPointer>
 #include <QPointingDevice>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QStringList>
 #include <QTimer>
 #include <qpa/qwindowsysteminterface.h>
+#include <qpa/qwindowsysteminterface_p.h>
 #include <cstdio>
 
 namespace {
@@ -42,6 +44,22 @@ public:
   }
 
 private:
+  // A tablet stylus as the iOS plugin reports the Apple Pencil (qiosintegration.mm).  Made when first needed and
+  //  again whenever it is gone: xcb deletes every registered device it does not find on an XI2 hierarchy change
+  //  (xi2SetupDevices: qDeleteAll of the devices no longer listed), which each agent-display click causes by
+  //  adding its virtual pointer - a device kept from start-up was a dangling pointer by the first tablet line.
+  QPointingDevice* tabletDevice()
+  {
+    if(!m_tabletDevice) {
+      m_tabletDevice = new QPointingDevice(QStringLiteral("touchtest pencil"), 0x5e18,
+          QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+          QInputDevice::Capability::Position | QInputDevice::Capability::Pressure | QInputDevice::Capability::Hover,
+          1, 0, QString(), QPointingDeviceUniqueId::fromNumericId(0x5e18), this);
+      QWindowSystemInterface::registerInputDevice(m_tabletDevice);
+    }
+    return m_tabletDevice;
+  }
+
   void poll()
   {
     if(m_running || !QFile::exists(m_commandPath))
@@ -98,6 +116,25 @@ private:
       return;
     if(line.startsWith(QLatin1String("log "))) {
       std::fprintf(stderr, "touchtest: %s\n", qPrintable(line.mid(4)));
+      return;
+    }
+    if(line == QLatin1String("tablet nosynth")) {
+      // as the iOS plugin does: only Qt makes mouse events from tablet events, from unaccepted ones
+      QWindowSystemInterfacePrivate::TabletEvent::setPlatformSynthesizesMouse(false);
+      return;
+    }
+    if(line.startsWith(QLatin1String("tablet "))) {
+      const QStringList words = line.split(' ', Qt::SkipEmptyParts);
+      if(words.size() < 4)
+        return;
+      const QPointF windowPos(words[2].toDouble(), words[3].toDouble());
+      Qt::MouseButtons buttons = Qt::NoButton;
+      if(words[1] == QLatin1String("press") || words[1] == QLatin1String("move"))
+        buttons = Qt::LeftButton;
+      // "hover" and "release" carry no button
+      const qreal pressure = buttons ? 0.5 : 0;
+      QWindowSystemInterface::handleTabletEvent(window, tabletDevice(), windowPos, window->mapToGlobal(windowPos),
+          buttons, pressure, 0, 0, 0, 0, 0);
       return;
     }
     if(line.startsWith(QLatin1String("device "))) {
@@ -158,6 +195,7 @@ private:
   QPointingDevice* m_penDevice = nullptr;
   QPointingDevice* m_tabletDevice = nullptr;
   QPointingDevice* m_device = nullptr;
+  QPointer<QPointingDevice> m_tabletDevice;
   QMap<QPointingDevice*, QMap<int, QPoint>> m_fingersByDevice;  // down, with their last position
 };
 

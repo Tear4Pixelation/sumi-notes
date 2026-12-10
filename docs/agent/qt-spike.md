@@ -791,6 +791,34 @@ pressure to the ugui app's `force / 2` (`tabletPressure`), and on iOS only a `Su
 device is drawn as the pen (`paneStylusMouse`, with the last tablet event's pressure) in case a tablet press is
 ever left to Qt again. A touch point from a Stylus device or with a Pen/Eraser pointer type takes the pen path.
 
+**A pen tap outside a popup (fixed 2026-12-10; the Pencil opened menus but never closed them).** With a popup open
+`paneAt` is null (the overlay counts), so the `QTabletEvent` went on to Qt - where the overlay's window filter
+handles a tablet event by `QQuickOverlayPrivate::eatEventIfBlockedByModal`, which asks each popup's
+`overlayEvent`, and a **modal** popup (every menu here: `MenuPopup`, `MenuPanel`, `TagMenu`, `PickerPopup`, the
+dialogs) simply *accepts* a TabletPress/Move/Release outside it (qquickpopup.cpp `overlayEvent`). Accepted, Qt
+makes no mouse press from it, and `closePolicy` (CloseOnPressOutside) only ever looks at mouse and touch: the menu
+stayed open and nothing drew. A finger is a touch event the overlay handles itself; a mouse press reaches the
+overlay item, which closes the popup and takes the press. Every platform the Qt build runs on (iOS, xcb, Wayland)
+turns platform mouse synthesis for tablets off, so desktop tablets had the same bug. Now `tabletInput`, when a
+pen *press* misses every pane while `popupOpen()` (the overlay, a child of the content item, has a visible
+`QQuickPopupItem`), returns true from the application filter (so Qt Quick never sees the tablet event) and
+leaves the event *unaccepted* (`tabletToQtMouse`) - QGuiApplication then makes its usual mouse event from it
+(`processTabletEvent`, `AA_SynthesizeMouseForUnhandledTabletEvents`, source `MouseEventSynthesizedByQt`, the
+pen's device), which goes through the overlay exactly like a mouse press: the popup closes per its policy, a
+modal popup's overlay keeps the press off the canvas, and a pen tap *inside* a popup works as before (Qt
+synthesized the mouse there already). `m_penToQtMouse` sends the stroke's moves and release the same way until
+the release. Nothing is added to a stroke on the canvas: the check runs only after `penInput` refused a press.
+Verified (agent display, xcb) with `SUMI_TOUCHTEST` `tablet` lines (a Stylus/Pen `QTabletEvent` via
+`handleTabletEvent`; `tablet nosynth` sets what the iOS plugin sets): with the editor's overflow menu open, a pen
+stroke on the canvas closes it and draws nothing (log: `TabletPress -> Qt mouse (popup open)`, then Qt's
+`MouseButtonPress ... hit QQuickOverlay`), the same as a mouse drag there; a pen tap on Theme... opens the Theme
+dialog; a pen stroke with no popup still draws (`-> pen`). With the new branch disabled the menu stayed open
+(`-> Qt (not over a pane)`, no mouse event after it) - the reported bug. Not tried on a real iPad or tablet.
+**touchtest trap**: xcb deletes every registered input device it does not find on an XI2 hierarchy change
+(`xi2SetupDevices`), and each agent-display click adds a virtual pointer, so a device made at start-up dangles by
+the first `tablet` line (SIGSEGV in `processTabletEvent`); the tablet device is a `QPointer`, remade when gone.
+The touch screen devices made at start-up have the same exposure and were left as they are.
+
 **Input diagnostics** (Settings > Advanced > Expert > Input diagnostics; config `inputDiagnostics`; env
 `SUMI_INPUT_DIAGNOSTICS=1`): `InputDiagnostics.qml` over everything shows the last 16 pointer events the window
 filter saw - type, `DeviceType/PointerType 'name' #systemId`, point count, pressure, window and global position, the
