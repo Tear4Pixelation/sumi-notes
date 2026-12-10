@@ -31,12 +31,6 @@ public:
     // Qt drops touch events from a device it was not told about, as a platform plugin tells it of its own
     QWindowSystemInterface::registerInputDevice(m_fingerDevice);
     QWindowSystemInterface::registerInputDevice(m_penDevice);
-    // a pen sending QTabletEvents, as the Apple Pencil does on iOS (Stylus, Pen, pressure and hover)
-    m_tabletDevice = new QPointingDevice(QStringLiteral("touchtest tablet"), 0x5e18,
-        QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
-        QInputDevice::Capability::Position | QInputDevice::Capability::Pressure | QInputDevice::Capability::Hover,
-        1, 0, QString(), QPointingDeviceUniqueId(), this);
-    QWindowSystemInterface::registerInputDevice(m_tabletDevice);
     m_device = m_fingerDevice;
     connect(&m_pollTimer, &QTimer::timeout, this, &TouchDriver::poll);
     m_pollTimer.start(50);
@@ -140,17 +134,17 @@ private:
     if(line.startsWith(QLatin1String("device "))) {
       const QString name = line.mid(7).trimmed();
       m_device = name == QLatin1String("pen") ? m_penDevice
-          : name == QLatin1String("tablet") ? m_tabletDevice : m_fingerDevice;
+          : name == QLatin1String("tablet") ? tabletDevice() : m_fingerDevice;
       return;
     }
-    if(m_device == m_tabletDevice) {
+    if(m_tabletDevice && m_device == m_tabletDevice) {
       // "down|move|up|hover <id> x y": tablet events with the tip as the left button, hover with none
       const QStringList words = line.split(' ', Qt::SkipEmptyParts);
       if(words.size() < 4)
         return;
       const QPointF windowPos(words[2].toInt(), words[3].toInt());
       const bool tipDown = words[0] == QLatin1String("down") || words[0] == QLatin1String("move");
-      QWindowSystemInterface::handleTabletEvent(window, m_tabletDevice, windowPos, window->mapToGlobal(windowPos),
+      QWindowSystemInterface::handleTabletEvent(window, tabletDevice(), windowPos, window->mapToGlobal(windowPos),
           tipDown ? Qt::LeftButton : Qt::NoButton, tipDown ? 0.5 : 0, 0, 0, 0, 0, 0);
       return;
     }
@@ -193,7 +187,6 @@ private:
   bool m_running = false;
   QPointingDevice* m_fingerDevice = nullptr;
   QPointingDevice* m_penDevice = nullptr;
-  QPointingDevice* m_tabletDevice = nullptr;
   QPointingDevice* m_device = nullptr;
   QPointer<QPointingDevice> m_tabletDevice;
   QMap<QPointingDevice*, QMap<int, QPoint>> m_fingersByDevice;  // down, with their last position
