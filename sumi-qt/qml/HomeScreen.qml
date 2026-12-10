@@ -97,6 +97,16 @@ Rectangle {
     }
 
     readonly property var tags: library ? library.tags : []
+    // the rail's tag search (TagDocList::tagSearchQuery): while it has text the list is every tag whose name
+    //  contains it (case-insensitive), flat like ugui's - no depth, no folds
+    property string tagQuery: ""
+    readonly property var railTags: {
+        const wanted = tagQuery.trim().toLowerCase()
+        if (wanted === "")
+            return tags
+        return tags.filter(tag => tag.name.toLowerCase().includes(wanted))
+            .map(tag => ({ id: tag.id, name: tag.name, depth: 0, childCount: 0 }))
+    }
     readonly property var docs: library ? library.docs : []
     readonly property var tagIndex: {
         const index = {}
@@ -442,6 +452,65 @@ Rectangle {
                     buttonIcon: "ic_menu_plus"
                     onButtonClicked: home.addTag("")
                 }
+                // the tag search, a stadium under the header (the Sidebar's search field)
+                Item {
+                    width: parent.width
+                    height: Tokens.searchFieldHeight + Tokens.searchFieldBelow
+                    visible: home.tags.length > 0
+                    T.TextField {
+                        id: tagSearchField
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: Tokens.sectionHeaderPaddingStart
+                        anchors.rightMargin: Tokens.sectionHeaderPaddingEnd
+                        height: Tokens.searchFieldHeight
+                        leftPadding: Tokens.searchFieldTextInset
+                        rightPadding: tagSearchClear.visible ? Tokens.iconButtonSize + Tokens.buttonSpacing : Tokens.searchFieldIconInset
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Tokens.rowText
+                        selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
+                        selectedTextColor: Tokens.rowText
+                        font.family: Tokens.fontFamily
+                        font.pixelSize: Tokens.bodyMediumSize
+                        onTextChanged: home.tagQuery = text
+                        background: Rectangle {
+                            radius: height / 2
+                            color: Tokens.sidebarSearchField
+                            border.width: tagSearchField.activeFocus ? 2 : 0
+                            border.color: Tokens.fieldOutlineFocused
+                        }
+                        Text {
+                            x: tagSearchField.leftPadding
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: tagSearchField.text === "" && !tagSearchField.preeditText
+                            text: qsTr("Search tags")
+                            color: Tokens.rowSubtle
+                            font: tagSearchField.font
+                        }
+                        Icon {
+                            x: Tokens.searchFieldIconInset
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "ic_menu_search2"
+                            color: Tokens.rowSubtle
+                            size: Tokens.iconSize
+                        }
+                        IconButton {
+                            id: tagSearchClear
+                            anchors.right: parent.right
+                            anchors.rightMargin: Tokens.buttonSpacing
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: tagSearchField.text !== ""
+                            icon: "ic_menu_cancel"
+                            tooltip: home.canvas.translate("Clear")
+                            contentColor: Tokens.rowSubtle
+                            onClicked: {
+                                tagSearchField.text = ""
+                                tagSearchField.forceActiveFocus()
+                            }
+                        }
+                        Keys.onEscapePressed: { text = ""; focus = false }
+                    }
+                }
             }
 
             ListView {
@@ -453,7 +522,7 @@ Rectangle {
                 anchors.bottomMargin: Tokens.sidebarPaddingH
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                model: home.tags
+                model: home.railTags
                 delegate: TagRow {
                     required property var modelData
                     width: ListView.view.width
@@ -462,9 +531,22 @@ Rectangle {
                     level: modelData.depth
                     hasChildren: modelData.childCount > 0
                     expanded: !home.collapsedTags[modelData.id]
-                    folded: !!home.foldedTags[modelData.id]
+                    folded: home.tagQuery.trim() === "" && !!home.foldedTags[modelData.id]
                     onChevronClicked: home.toggleFold(modelData.id)
                 }
+            }
+            Text {
+                visible: home.tagQuery.trim() !== "" && home.railTags.length === 0
+                anchors.top: fixedRows.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Tokens.sectionHeaderPaddingStart
+                anchors.rightMargin: Tokens.sectionHeaderPaddingStart
+                wrapMode: Text.Wrap
+                text: qsTr("No tags match “%1”.").arg(home.tagQuery.trim())
+                color: Tokens.rowSubtle
+                font.family: Tokens.fontFamily
+                font.pixelSize: Tokens.bodyMediumSize
             }
             Text {
                 visible: home.library !== null && home.tags.length === 0
