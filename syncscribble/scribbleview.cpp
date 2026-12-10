@@ -215,6 +215,7 @@ void ScribbleView::roundZoom(Dim px, Dim py)
 
 void ScribbleView::showFitHint(bool show)
 {
+  fitHintShown = show;
   if(widget)
     widget->showFitToast(show);
 }

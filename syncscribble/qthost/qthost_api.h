@@ -209,6 +209,10 @@ int pageCount();
 void goToLastPage();
 // the active pane's zoom, 1 = 100%; mixed into uiStateHash
 float zoomLevel();
+// the "Fit" hint: a pinch is in progress and releasing now would snap to fit width (ScribbleView::fitHintShown)
+bool fitHint();
+// the zoom button's tap: ScribbleArea::zoomFitWidth, the same fit width the snap gives
+void zoomFitWidth();
 // cfg MIN_ZOOM / MAX_ZOOM, which the zoom field clamps to
 float minZoom();
 float maxZoom();

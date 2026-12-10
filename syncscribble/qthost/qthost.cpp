@@ -946,6 +946,18 @@ float zoomLevel()
   return area ? float(area->getZoom()) : 1;
 }
 
+bool fitHint()
+{
+  ScribbleArea* area = activeArea();
+  return area && area->fitHintShown;
+}
+
+void zoomFitWidth()
+{
+  if(ScribbleArea* area = activeArea())
+    area->zoomFitWidth();
+}
+
 float minZoom() { return ScribbleApp::cfg ? ScribbleApp::cfg->Float("MIN_ZOOM") : 0.1f; }
 float maxZoom() { return ScribbleApp::cfg ? ScribbleApp::cfg->Float("MAX_ZOOM") : 10.0f; }
 

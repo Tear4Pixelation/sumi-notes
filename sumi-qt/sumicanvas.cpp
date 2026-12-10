@@ -482,8 +482,10 @@ void SumiCanvas::syncFromCore()
     return;
   takeNotices();
   const int zoomPercent = int(SumiHost::zoomLevel()*100 + 0.5f);
-  if(zoomPercent != m_zoomPercent) {
+  const bool fitHint = SumiHost::fitHint();
+  if(zoomPercent != m_zoomPercent || fitHint != m_fitHint) {
     m_zoomPercent = zoomPercent;
+    m_fitHint = fitHint;
     logSignal("zoom");
     emit zoomChanged();
   }
@@ -983,6 +985,7 @@ int SumiCanvas::activeTab() const { return m_ready ? SumiHost::activeTab() : -1;
 int SumiCanvas::currentPage() const { return m_ready ? SumiHost::currentPage() : 0; }
 int SumiCanvas::pageCount() const { return m_ready ? SumiHost::pageCount() : 0; }
 qreal SumiCanvas::zoom() const { return m_ready ? SumiHost::zoomLevel() : 1; }
+bool SumiCanvas::fitHint() const { return m_ready && m_fitHint; }
 qreal SumiCanvas::minZoom() const { return m_ready ? SumiHost::minZoom() : 0.1; }
 qreal SumiCanvas::maxZoom() const { return m_ready ? SumiHost::maxZoom() : 10; }
 QString SumiCanvas::timeRange() const
@@ -2025,6 +2028,15 @@ void SumiCanvas::goToLastPage()
   if(!coreAvailable())
     return;
   SumiHost::goToLastPage();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::zoomFitWidth()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::zoomFitWidth();
   syncFromCore();
   requestFrame();
 }

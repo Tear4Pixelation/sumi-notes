@@ -55,6 +55,8 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int pageCount READ pageCount NOTIFY uiChanged)
   // the navigation bar's zoom readout and its field's range (1 = 100%)
   Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
+  // a pinch is on that would snap to fit width on release (ugui's "Fit" toast); announced by zoomChanged too
+  Q_PROPERTY(bool fitHint READ fitHint NOTIFY zoomChanged)
   Q_PROPERTY(qreal minZoom READ minZoom NOTIFY readyChanged)
   Q_PROPERTY(qreal maxZoom READ maxZoom NOTIFY readyChanged)
   // the navigation bar's time range (ugui's clock button and label): the first and last stroke times of the
@@ -190,6 +192,7 @@ public:
   int currentPage() const;
   int pageCount() const;
   qreal zoom() const;
+  bool fitHint() const;
   qreal minZoom() const;
   qreal maxZoom() const;
   QString timeRange() const;
@@ -293,6 +296,7 @@ public:
   // the sidebar's actions, each one undo step in the core where it is an edit (qthost_api.h)
   Q_INVOKABLE void jumpToPage(int pagenum);
   Q_INVOKABLE void goToLastPage();                  // the status bar's Last Page (ID_LASTPAGE)
+  Q_INVOKABLE void zoomFitWidth();  // the zoom button: fit width, as the snap
   Q_INVOKABLE void setZoom(qreal zoom, bool snap);  // about the view's centre, clamped
   // the clock button (MainWindow::toggleTimeRange): on/off, or detailed (ugui: Shift+click) - size and strokes
   Q_INVOKABLE void toggleTimeRange(bool detailed);
@@ -626,6 +630,7 @@ private:
   int m_revision = 0;
   unsigned long long m_stateHash = 0;
   int m_zoomPercent = -1;
+  bool m_fitHint = false;
   unsigned long long m_pageHash = 0;  // SumiHost::pageStateHash() last seen
   QTimer m_settleFrameTimer;  // a sharp frame after a pinch preview (SumiHost::canvasFrameDelay)
   QTimer m_pageSettleTimer;  // the whole UI re-read after the current page settles  // the zoom last announced (zoomChanged), in whole percent as the readout shows it
