@@ -125,6 +125,8 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int whiteboardState READ whiteboardState NOTIFY uiChanged)
   // Settings > Advanced > Input diagnostics (InputDiagnostics.qml): every pointer event the window filter sees,
   //  with its device and the path it took (pen, touch, Qt) - for reports from devices nothing here can run on
+  // Settings > Advanced > Expert > Scan feedback: ScanDialog's Detected badly button (kept in config scanFeedback)
+  Q_PROPERTY(bool scanFeedback READ scanFeedback WRITE setScanFeedback NOTIFY scanFeedbackChanged)
   Q_PROPERTY(bool haptics READ haptics WRITE setHaptics NOTIFY hapticsChanged)
   Q_PROPERTY(bool inputDiagnostics READ inputDiagnostics WRITE setInputDiagnostics NOTIFY inputDiagnosticsChanged)
   Q_PROPERTY(QStringList inputLog READ inputLog NOTIFY inputLogChanged)
@@ -144,6 +146,8 @@ public:
 
   bool ready() const { return m_ready; }
   bool inputDiagnostics() const { return m_inputDiagnostics; }
+  bool scanFeedback() const { return m_scanFeedback; }
+  void setScanFeedback(bool enabled) { if(m_scanFeedback != enabled) { m_scanFeedback = enabled; emit scanFeedbackChanged(); } }
   bool haptics() const;
   void setHaptics(bool enabled);
   void setInputDiagnostics(bool enabled);
@@ -477,6 +481,7 @@ public:
   Q_INVOKABLE void scanSetQuad(const QVariantList& quad);
   Q_INVOKABLE void scanSetFilter(int filter);             // the whole set's
   Q_INVOKABLE void scanRotate(const QVariantList& indices);
+  Q_INVOKABLE void scanReportDetectedBadly();  // scan feedback: save this photo and its corners for review
   Q_INVOKABLE void scanBack();
   Q_INVOKABLE bool scanDone();     // true: the set went into the document, the dialog closes
   Q_INVOKABLE void scanRetake();   // these two may wait in the file picker before they return
@@ -505,6 +510,7 @@ signals:
   void readyChanged();
   void inputDiagnosticsChanged();
   void hapticsChanged();
+  void scanFeedbackChanged();
   void inputLogChanged();
   void frameStatsChanged();
   void windowInsetsChanged();
@@ -686,6 +692,7 @@ private:
   int m_linkRevision = 0;
   int m_scanStep = 0;
   int m_scanRevision = 0;
+  bool m_scanFeedback = false;
   bool m_cameraOpen = false;
   QEventLoop* m_filePickerLoop = nullptr;  // the nested loop waiting for a file picker's answer
   int m_filePickerId = 0;

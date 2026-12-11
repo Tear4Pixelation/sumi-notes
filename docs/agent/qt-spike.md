@@ -925,6 +925,26 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
   (`scanQuadValid` = the core's `isConvexQuad`), clamped to the photo. The quad is local while dragging and sent
   on release (`scanSetQuad`). The magnifier (150 px, 3 logical px per photo px, crosshair) sits on the side away
   from the corner, as ugui's loupe.
+- **Review controls and source** (Dec 2026): the review has the same filter row as the grid and a floating **Rotate**
+  bar over the photo's corner (`ToolbarSegment` + `BarButton`, as the grid's). Rotate (`scanRotate`, which on the
+  review step ignores its indices) only bumps `ScanModel::quarterTurns` of the photo in hand; QML shows it by
+  turning a `stage` item holding photo, outline, handles and magnifier (odd turns swap its sides), so Qt maps a corner
+  drag into photo space and nothing is rendered until Done renders that one page. The **filter is the set's**, as on
+  the grid: the photo in hand takes it at once (and later photos), the other pages are redone by `applySetFilter()`
+  when the review is left (Done, Back, Retake) - not per click, since they are not on screen. Each page remembers
+  its source (`PendingScan::fromCamera`, `ScanModel::fromCamera`, passed `finishScan(photo, fromCamera)` ->
+  `receiveScanPhoto`): desktop `cameraCapture()` and the iOS Take Photo sheet (`iosLastPickWasCamera()`, set in
+  `presentImagePicker`) are camera; the file picker and the Photo Library are imports; Android's chooser cannot say
+  and counts as camera. The review's left button is **Retake** for a camera photo, **Back** for an import (back to
+  the grid, or a cancel of the scan when the set is empty; it never reopens the camera); the header's Back arrow
+  shows only beside Retake. `SUMI_SCAN_SOURCE=camera` is a test hook making picker photos count as camera.
+
+  ![review of an import, Detected badly on](images/scan-qt-review-import.png)
+  ![review of a camera photo: Retake](images/scan-qt-review-camera.png)
+  ![rotated a quarter turn, filter Greyscale, report saved](images/scan-qt-review-rotated.png)
+- **Scan feedback** (Settings > Advanced > Expert, `SumiCanvas.scanFeedback`, config `scanFeedback`, default off): the
+  review shows **Detected badly** for a fresh capture (not a page reopened with Edit Corners); see
+  document-scanning.md "Scan feedback" for what it saves and where.
 - **Look**: header with Back (when the core allows it) / title ("Page N" on the review, "Scan Document [as
   Page]" on the grid) / close; the photo or grid on its own `scanBackdrop` surface; the bottom row is Retake left
   (review only) and Done right with space between (the ugui rule). The grid is the Pages view's selection look
@@ -942,7 +962,7 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
   `image://scan/camera/<frameRevision>`. So V4L2's device filtering, the largest frame size and the MJPEG
   Huffman-table fix stay in one place, and Windows/macOS get their backends for free. Capture closes the camera
   first, then `finishScan()`; Choose File... closes it and runs `pickImage()`; several cameras show as buttons.
-- **Test hooks**: `SUMI_CAMERA=none` skips the camera (as before); new `SUMI_CAMERA=fail` offers one camera at
+- **Test hooks**: `SUMI_SCAN_SOURCE=camera` (see above), `SUMI_CAMERA=none` skips the camera (as before); new `SUMI_CAMERA=fail` offers one camera at
   a path that does not exist, so the failure path shows without touching a real webcam. The host picker now
   honours `SUMI_FILE_PICKER=fixed:/a.jpg,/b.jpg` too, round robin (the ugui build already took one path).
 - Verified in the agent display with PIL photos (a rotated, perspective-skewed ruled page on a dark wood

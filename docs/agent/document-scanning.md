@@ -123,7 +123,9 @@ The Qt Quick UI (qt-spike.md "Document scanning") uses the same `ScanModel`, cap
 different order of steps, as the user specified (Dec 2026); the ugui dialog above is unchanged:
 
 1. **Capture** - `ScribbleApp::captureScan()`, exactly as above per platform.
-2. **Review** (`SCAN_CORNERS`) - the photo with the detected quad and its corner handles. **Retake** drops the
+2. **Review** (`SCAN_CORNERS`) - the photo with the detected quad and its corner handles, the set's filter row and a
+   Rotate button (turns this page only; its result is rendered once, at Done). The left button is **Retake** when
+   the page came from the camera and **Back** when it was imported (below). **Retake** drops the
    photo and captures again; **Done** commits it (`commitCurrent()`) and always goes to the grid, even for a
    lone page - there is no "insert a single page at once" shortcut and no filter step.
 3. **Pages grid** (`SCAN_GRID`) - every pending page plus an empty **"+" page** at the end, which captures the
@@ -143,6 +145,35 @@ different order of steps, as the user specified (Dec 2026); the ugui dialog abov
   `commitCurrent()` then encodes the new photo and writes it at `replaceIndex`. Back (`dropPhoto()`),
   `editPending()`, `discard()` and the grid's "+" clear it, so a cancelled Retake cannot make a later "+"
   overwrite a page.
+
+**Source of a page.** `ScanModel::setPhoto(photo, fromCamera)` and `PendingScan::fromCamera` record whether a page
+was taken or imported, so a reopened page (Edit Corners) shows the right button. Desktop: `cameraCapture()` (and the
+ugui CameraDialog result) is camera, the file picker is an import. iOS: the Take Photo / Photo Library sheet decides
+(`iosLastPickWasCamera()` in `ioshelper.m`). Android's chooser mixes both and counts as camera. **Back** on an
+import returns to the grid, or cancels the scan when the set is empty; it never reopens the camera.
+
+**Filter and rotation on the review.** Rotate only changes the photo in hand's `quarterTurns`; the filter is still the
+set's: the page in hand takes it at once and the other pages are `restyle()`d once, when the review is left
+(`applySetFilter()`), not per click. So the review never renders anything extra; the full per-page redo of the grid
+(see `restyle()` above) stays confined to grid edits.
+
+### Scan feedback ("Detected badly")
+
+Settings > Advanced > Expert > **Scan feedback** (`scanFeedback`, default off) adds a **Detected badly** button to the
+Qt review of a fresh capture. Tapping it (only then) writes the ORIGINAL photo (a JPEG file's own bytes, a camera
+frame encoded at q95) and a JSON sidecar `scan-<date>-<time>-<n>.{jpg,json}` into a report folder, and shows "Saved
+for review". The JSON holds `detectedQuad` (what detection gave), `userQuad` (rewritten with the user's final corners
+when they press Done, Back, Retake or cancel), `imageWidth/Height`, `filter`, `quarterTurns`, `source`
+(camera/import), `appVersion` (`SCRIBBLE_REV_NUMBER`), `platform`, `timestamp`. Reopened pages have no detection of
+their own, so the button is not shown for them. Code: `scanReport()` / `writeScanReportJson()` in `qthost.cpp`.
+
+- **iOS**: `<app Documents>/Scan Reports/`. `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` are already set
+  in `sumi-qt/ios/Info.plist`, so it shows in the Files app under Sumi and over USB. Pull it with
+  `ifuse --documents de.gipflig.sumi /mnt/ipad && cp "/mnt/ipad/Scan Reports/"* .` or
+  `pymobiledevice3 apps pull de.gipflig.sumi "/Documents/Scan Reports" ./reports`.
+- **Desktop**: `scan-reports/` in the config folder (beside `sumi.xml`, e.g. `~/.config/sumi/scan-reports/`; beside the
+  binary in a Debug / portable build).
+- Never inside the library.
 
 While a capture is out (camera dialog, file picker, the iOS sheet or camera), the grid is the step shown, so a
 cancelled capture simply leaves the set and its "+" on screen; with no pages yet that is a grid holding only

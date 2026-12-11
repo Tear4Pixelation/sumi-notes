@@ -137,7 +137,9 @@ public:
   //  whether the result becomes a floating element or the background of a new page.
   void scanDocument(bool asPage);
   void captureScan();
-  void finishScan(Image photo);
+  // fromCamera: the photo was just taken (desktop camera dialog, iOS Take Photo), not imported from a file or
+  //  the photo library - the Qt review screen offers Retake for the first and Back for the second
+  void finishScan(Image photo, bool fromCamera = false);
   void insertScanPages(std::vector<Image> scans);
   bool pendingScan = false;
   bool pendingScanAsPage = false;
@@ -382,6 +384,8 @@ public:
 
   // the folder the tag document browser lists, whose .write-tags holds the tags page tags come from
   std::string tagBrowserRoot() const;
+  // the config file's path (its folder holds scan-reports/)
+  const std::string& configFilePath() const { return cfgFile; }
 
 private:
   friend class ScribbleTest;

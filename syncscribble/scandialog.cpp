@@ -580,11 +580,12 @@ void ScanDialog::updateGridBar()
 
 // --- ScanModel
 
-bool ScanModel::setPhoto(Image photo)
+bool ScanModel::setPhoto(Image photo, bool photoFromCamera)
 {
   if(photo.isNull() || photo.width <= 0 || photo.height <= 0)
     return false;
   source = std::move(photo);
+  fromCamera = photoFromCamera;
   initialQuad(source, quad);
   quarterTurns = 0;
   editIndex = -1;
@@ -639,6 +640,7 @@ bool ScanModel::commitCurrent()
   std::copy(quad, quad + 4, scan.quad);
   scan.filter = filter;
   scan.quarterTurns = quarterTurns;
+  scan.fromCamera = fromCamera;
   // a supersampled warp of the whole result is a box-filtered downscale, so text does not alias
   real thumbScale = real(THUMB_PIXELS)/std::max(scan.result.width, scan.result.height);
   int thumbWidth = std::max(1, int(scan.result.width*thumbScale + 0.5));
@@ -677,6 +679,7 @@ bool ScanModel::editPending(int index)
   std::copy(scan.quad, scan.quad + 4, quad);
   filter = scan.filter;
   quarterTurns = scan.quarterTurns;
+  fromCamera = scan.fromCamera;
   editIndex = index;
   replaceIndex = -1;
   return true;

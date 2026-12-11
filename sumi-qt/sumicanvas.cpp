@@ -3106,6 +3106,8 @@ QVariantMap SumiCanvas::scanState() const
       {QStringLiteral("photoWidth"), state.photoWidth}, {QStringLiteral("photoHeight"), state.photoHeight},
       {QStringLiteral("quad"), quad}, {QStringLiteral("filter"), state.filter},
       {QStringLiteral("pendingCount"), state.pendingCount}, {QStringLiteral("editIndex"), state.editIndex},
+      {QStringLiteral("quarterTurns"), state.quarterTurns}, {QStringLiteral("fromCamera"), state.fromCamera},
+      {QStringLiteral("canReport"), state.canReport}, {QStringLiteral("reported"), state.reported},
       {QStringLiteral("asPage"), state.asPage}};
 }
 
@@ -3144,6 +3146,15 @@ void SumiCanvas::scanRotate(const QVariantList& indices)
     return;
   const std::vector<int> picked = scanIndices(indices);
   afterCore((SumiHost::scanRotate(picked.data(), int(picked.size())), 0));
+}
+
+void SumiCanvas::scanReportDetectedBadly()
+{
+  if(!coreAvailable())
+    return;
+  const bool saved = SumiHost::scanReport();
+  emit notice(saved ? tr("Saved for review") : tr("Could not save the report"));
+  syncFromCore();
 }
 
 void SumiCanvas::scanBack()

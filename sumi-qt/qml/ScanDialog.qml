@@ -24,6 +24,11 @@ T.Popup {
     property int photoHeight: 1
     property var quad: []                // the corners in photo pixels, clockwise from the top left
     property int filter: 1
+    property int quarterTurns: 0         // the photo in hand: clockwise quarter turns its page will get
+    readonly property bool feedbackOn: canvas.scanFeedback   // the Scan feedback setting
+    property bool canReport: false       // a fresh detection is on screen
+    property bool reported: false        // ... and it was saved with Detected badly
+    property bool fromCamera: false      // the photo in hand was taken (Retake), else imported (Back)
     property int pendingCount: 0
     property int editIndex: -1           // reviewing a page reopened from the grid
     property bool asPage: false
@@ -32,8 +37,9 @@ T.Popup {
 
     readonly property bool cornersStep: step === 1
     readonly property bool gridStep: step === 2
-    // from the review, Back returns to the grid without this photo when there is a grid to return to
-    readonly property bool backShown: cornersStep && pendingCount > 0
+    // The header's Back arrow returns to the grid without the photo.  An import has the same Back as its bottom
+    // button, so only a camera photo (whose bottom button is Retake) needs the arrow
+    readonly property bool backShown: cornersStep && pendingCount > 0 && fromCamera
 
     readonly property int wantedStep: canvas.scanStep
     readonly property int wantedRevision: canvas.scanRevision
@@ -52,6 +58,10 @@ T.Popup {
         if (dragIndex < 0)
             quad = state.quad.map(corner => Qt.point(corner.x, corner.y))
         filter = state.filter
+        quarterTurns = state.quarterTurns
+        fromCamera = state.fromCamera
+        canReport = state.canReport
+        reported = state.reported
         pendingCount = state.pendingCount
         editIndex = state.editIndex
         asPage = state.asPage
@@ -71,6 +81,16 @@ T.Popup {
         else
             picked.push(index)
         selected = picked
+    }
+    // the review's left button: a camera photo is retaken, an import goes back to the grid, or cancels the scan
+    // when there is no grid yet (nothing to go back to)
+    function leftAction() {
+        if (fromCamera)
+            canvas.scanRetake()
+        else if (pendingCount > 0)
+            canvas.scanBack()
+        else
+            close()
     }
     // Done: the reviewed page joins the set (to the grid); on the grid, the set goes into the document
     function forward() {
@@ -152,152 +172,177 @@ T.Popup {
             color: Tokens.scanBackdrop
             clip: true
 
-            readonly property real imageScale: Math.max(0.001, Math.min(
-                (width - 2 * Tokens.scanImageInset) / dialog.photoWidth,
-                (height - 2 * Tokens.scanImageInset) / dialog.photoHeight))
-            readonly property real originX: (width - dialog.photoWidth * imageScale) / 2
-            readonly property real originY: (height - dialog.photoHeight * imageScale) / 2
-            function toWidget(point) { return Qt.point(originX + point.x * imageScale, originY + point.y * imageScale) }
-            readonly property var outlinePath: {
-                const path = dialog.quad.map(corner => toWidget(corner))
-                if (path.length > 0)
-                    path.push(path[0])
-                return path
-            }
-            // a press anywhere grabs the nearest corner, so the finger never has to land on the handle
-            function nearestCorner(local) {
-                let best = 0
-                let bestDistance = Infinity
-                for (let i = 0; i < dialog.quad.length; ++i) {
-                    const handle = toWidget(dialog.quad[i])
-                    const distance = Math.hypot(handle.x - local.x, handle.y - local.y)
-                    if (distance < bestDistance) {
-                        bestDistance = distance
-                        best = i
+            // the page's quarter turns are shown by turning the whole stage (photo, outline, handles, magnifier); an
+            // odd count swaps its sides so it still fills this area.  Nothing is re-rendered (the result is made
+            // when the page is committed), and Qt maps a drag into the stage, so the corner math stays in photo space.
+            Item {
+                id: stage
+                anchors.centerIn: parent
+                readonly property bool sideways: dialog.quarterTurns % 2 === 1
+                width: sideways ? photoArea.height : photoArea.width
+                height: sideways ? photoArea.width : photoArea.height
+                rotation: 90 * dialog.quarterTurns
+
+                readonly property real imageScale: Math.max(0.001, Math.min(
+                    (width - 2 * Tokens.scanImageInset) / dialog.photoWidth,
+                    (height - 2 * Tokens.scanImageInset) / dialog.photoHeight))
+                readonly property real originX: (width - dialog.photoWidth * imageScale) / 2
+                readonly property real originY: (height - dialog.photoHeight * imageScale) / 2
+                function toWidget(point) { return Qt.point(originX + point.x * imageScale, originY + point.y * imageScale) }
+                readonly property var outlinePath: {
+                    const path = dialog.quad.map(corner => toWidget(corner))
+                    if (path.length > 0)
+                        path.push(path[0])
+                    return path
+                }
+                // a press anywhere grabs the nearest corner, so the finger never has to land on the handle
+                function nearestCorner(local) {
+                    let best = 0
+                    let bestDistance = Infinity
+                    for (let i = 0; i < dialog.quad.length; ++i) {
+                        const handle = toWidget(dialog.quad[i])
+                        const distance = Math.hypot(handle.x - local.x, handle.y - local.y)
+                        if (distance < bestDistance) {
+                            bestDistance = distance
+                            best = i
+                        }
+                    }
+                    return best
+                }
+
+                Image {
+                    id: photo
+                    x: stage.originX
+                    y: stage.originY
+                    width: dialog.photoWidth * stage.imageScale
+                    height: dialog.photoHeight * stage.imageScale
+                    source: dialog.cornersStep && dialog.photoRevision > 0 ? "image://scan/photo/" + dialog.photoRevision : ""
+                    asynchronous: false   // the core is single threaded: the provider runs on the GUI thread
+                    cache: true           // shared with the magnifier; every photo has its own revision
+                    smooth: true
+                    mipmap: true
+                }
+
+                Shape {
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: Tokens.scanOutline
+                        strokeWidth: Tokens.scanOutlineWidth
+                        fillColor: "transparent"
+                        PathPolyline { path: stage.outlinePath }
                     }
                 }
-                return best
-            }
 
-            Image {
-                id: photo
-                x: photoArea.originX
-                y: photoArea.originY
-                width: dialog.photoWidth * photoArea.imageScale
-                height: dialog.photoHeight * photoArea.imageScale
-                source: dialog.cornersStep && dialog.photoRevision > 0 ? "image://scan/photo/" + dialog.photoRevision : ""
-                asynchronous: false   // the core is single threaded: the provider runs on the GUI thread
-                cache: true           // shared with the magnifier; every photo has its own revision
-                smooth: true
-                mipmap: true
-            }
-
-            Shape {
-                anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    strokeColor: Tokens.scanOutline
-                    strokeWidth: Tokens.scanOutlineWidth
-                    fillColor: "transparent"
-                    PathPolyline { path: photoArea.outlinePath }
+                Repeater {
+                    model: dialog.quad
+                    Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property point center: stage.toWidget(modelData)
+                        x: center.x - Tokens.scanHandleRadius
+                        y: center.y - Tokens.scanHandleRadius
+                        width: 2 * Tokens.scanHandleRadius
+                        height: width
+                        radius: width / 2
+                        color: Qt.alpha(Tokens.scanHandle, index === dialog.dragIndex ? 1 : Tokens.scanHandleRestOpacity)
+                        border.width: Tokens.scanHandleBorder
+                        border.color: Tokens.scanOutline
+                    }
                 }
-            }
 
-            Repeater {
-                model: dialog.quad
+                // the magnifier while a corner is dragged, on the side away from it (the finger covers the corner)
                 Rectangle {
-                    required property var modelData
-                    required property int index
-                    readonly property point center: photoArea.toWidget(modelData)
-                    x: center.x - Tokens.scanHandleRadius
-                    y: center.y - Tokens.scanHandleRadius
-                    width: 2 * Tokens.scanHandleRadius
+                    id: loupe
+                    visible: dialog.dragIndex >= 0
+                    readonly property point corner: dialog.dragIndex >= 0 ? dialog.quad[dialog.dragIndex] : Qt.point(0, 0)
+                    readonly property bool cornerOnRight: stage.toWidget(corner).x > stage.width / 2
+                    x: cornerOnRight ? Tokens.scanLoupeInset : stage.width - width - Tokens.scanLoupeInset
+                    y: Tokens.scanLoupeInset
+                    width: Tokens.scanLoupeSize
                     height: width
-                    radius: width / 2
-                    color: Qt.alpha(Tokens.scanHandle, index === dialog.dragIndex ? 1 : Tokens.scanHandleRestOpacity)
-                    border.width: Tokens.scanHandleBorder
-                    border.color: Tokens.scanOutline
+                    radius: Tokens.scanLoupeCorner
+                    color: Tokens.scanBackdrop
+                    clip: true
+                    Image {
+                        source: loupe.visible ? photo.source : ""
+                        cache: true
+                        smooth: true
+                        width: dialog.photoWidth * Tokens.scanLoupeZoom
+                        height: dialog.photoHeight * Tokens.scanLoupeZoom
+                        x: loupe.width / 2 - loupe.corner.x * Tokens.scanLoupeZoom
+                        y: loupe.height / 2 - loupe.corner.y * Tokens.scanLoupeZoom
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 2 * Tokens.scanLoupeCrossArm
+                        height: Tokens.scanLoupeCrossWidth
+                        color: Tokens.scanOutline
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Tokens.scanLoupeCrossWidth
+                        height: 2 * Tokens.scanLoupeCrossArm
+                        color: Tokens.scanOutline
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: "transparent"
+                        border.width: Tokens.scanLoupeCrossWidth
+                        border.color: Tokens.scanOutline
+                    }
                 }
-            }
 
-            // the magnifier while a corner is dragged, on the side away from it (the finger covers the corner)
-            Rectangle {
-                id: loupe
-                visible: dialog.dragIndex >= 0
-                readonly property point corner: dialog.dragIndex >= 0 ? dialog.quad[dialog.dragIndex] : Qt.point(0, 0)
-                readonly property bool cornerOnRight: photoArea.toWidget(corner).x > photoArea.width / 2
-                x: cornerOnRight ? Tokens.scanLoupeInset : photoArea.width - width - Tokens.scanLoupeInset
-                y: Tokens.scanLoupeInset
-                width: Tokens.scanLoupeSize
-                height: width
-                radius: Tokens.scanLoupeCorner
-                color: Tokens.scanBackdrop
-                clip: true
-                Image {
-                    source: loupe.visible ? photo.source : ""
-                    cache: true
-                    smooth: true
-                    width: dialog.photoWidth * Tokens.scanLoupeZoom
-                    height: dialog.photoHeight * Tokens.scanLoupeZoom
-                    x: loupe.width / 2 - loupe.corner.x * Tokens.scanLoupeZoom
-                    y: loupe.height / 2 - loupe.corner.y * Tokens.scanLoupeZoom
-                }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 2 * Tokens.scanLoupeCrossArm
-                    height: Tokens.scanLoupeCrossWidth
-                    color: Tokens.scanOutline
-                }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: Tokens.scanLoupeCrossWidth
-                    height: 2 * Tokens.scanLoupeCrossArm
-                    color: Tokens.scanOutline
-                }
-                Rectangle {
+                // relative, not absolute: the corner moves scanDragRatio of the pointer's travel from where it went
+                //  down, so it never jumps to the pointer; a move that would fold the quad over is refused
+                MouseArea {
                     anchors.fill: parent
-                    radius: parent.radius
-                    color: "transparent"
-                    border.width: Tokens.scanLoupeCrossWidth
-                    border.color: Tokens.scanOutline
+                    preventStealing: true
+                    property point pressPoint
+                    property point cornerStart
+                    onPressed: mouse => {
+                        if (dialog.quad.length !== 4)
+                            return
+                        pressPoint = Qt.point(mouse.x, mouse.y)
+                        dialog.dragIndex = stage.nearestCorner(pressPoint)
+                        cornerStart = dialog.quad[dialog.dragIndex]
+                    }
+                    onPositionChanged: mouse => {
+                        if (dialog.dragIndex < 0)
+                            return
+                        const factor = Tokens.scanDragRatio / stage.imageScale
+                        const moved = Qt.point(
+                            Math.min(dialog.photoWidth, Math.max(0, cornerStart.x + (mouse.x - pressPoint.x) * factor)),
+                            Math.min(dialog.photoHeight, Math.max(0, cornerStart.y + (mouse.y - pressPoint.y) * factor)))
+                        const corners = dialog.quad.slice()
+                        corners[dialog.dragIndex] = moved
+                        if (dialog.canvas.scanQuadValid(corners))
+                            dialog.quad = corners
+                    }
+                    onReleased: {
+                        if (dialog.dragIndex < 0)
+                            return
+                        dialog.dragIndex = -1
+                        dialog.canvas.scanSetQuad(dialog.quad)
+                    }
+                    onCanceled: {
+                        dialog.dragIndex = -1
+                        dialog.canvas.scanSetQuad(dialog.quad)
+                    }
                 }
             }
 
-            // relative, not absolute: the corner moves scanDragRatio of the pointer's travel from where it went
-            //  down, so it never jumps to the pointer; a move that would fold the quad over is refused
-            MouseArea {
-                anchors.fill: parent
-                preventStealing: true
-                property point pressPoint
-                property point cornerStart
-                onPressed: mouse => {
-                    if (dialog.quad.length !== 4)
-                        return
-                    pressPoint = Qt.point(mouse.x, mouse.y)
-                    dialog.dragIndex = photoArea.nearestCorner(pressPoint)
-                    cornerStart = dialog.quad[dialog.dragIndex]
-                }
-                onPositionChanged: mouse => {
-                    if (dialog.dragIndex < 0)
-                        return
-                    const factor = Tokens.scanDragRatio / photoArea.imageScale
-                    const moved = Qt.point(
-                        Math.min(dialog.photoWidth, Math.max(0, cornerStart.x + (mouse.x - pressPoint.x) * factor)),
-                        Math.min(dialog.photoHeight, Math.max(0, cornerStart.y + (mouse.y - pressPoint.y) * factor)))
-                    const corners = dialog.quad.slice()
-                    corners[dialog.dragIndex] = moved
-                    if (dialog.canvas.scanQuadValid(corners))
-                        dialog.quad = corners
-                }
-                onReleased: {
-                    if (dialog.dragIndex < 0)
-                        return
-                    dialog.dragIndex = -1
-                    dialog.canvas.scanSetQuad(dialog.quad)
-                }
-                onCanceled: {
-                    dialog.dragIndex = -1
-                    dialog.canvas.scanSetQuad(dialog.quad)
+            // Rotate, on a floating bar over the corner as the grid's: it turns the page in hand
+            Row {
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: Tokens.scanBarMargin
+                ToolbarSegment {
+                    BarButton {
+                        icon: "rotate_right"      // a quarter turn clockwise
+                        onClicked: dialog.canvas.scanRotate([])
+                    }
                 }
             }
         }
@@ -381,10 +426,11 @@ T.Popup {
             }
         }
 
-        // the set's filter, a connected group under the grid: every page is redone with it, and the next
-        //  photos take it (a set is nearly always one kind of paper)
+        // the set's filter, a connected group under the grid and the review: every page gets it, and the next
+        //  photos take it (a set is nearly always one kind of paper).  On the review it is the photo in hand
+        //  that changes now; the other pages follow once it is done
         Row {
-            visible: dialog.gridStep
+            visible: dialog.gridStep || dialog.cornersStep
             Layout.alignment: Qt.AlignHCenter
             spacing: Tokens.segmentGap
             Repeater {
@@ -397,24 +443,32 @@ T.Popup {
                     selected: dialog.filter === index
                     first: index === 0
                     last: index === 3
-                    enabled: dialog.pendingCount > 0
+                    enabled: dialog.cornersStep || dialog.pendingCount > 0
                     opacity: enabled ? 1 : Tokens.disabledContentOpacity
                     onClicked: dialog.canvas.scanSetFilter(index)
                 }
             }
         }
 
-        // Retake at the left (the review only), Done at the right, space between (the ugui rule: a thumb
+        // Retake (a camera photo) or Back (an import) at the left (the review only), Done at the right, space between (the ugui rule: a thumb
         //  reaching for Done cannot land on the other one)
         RowLayout {
             Layout.fillWidth: true
             spacing: 0
             DialogButton {
                 visible: dialog.cornersStep
-                text: qsTr("Retake")
-                onClicked: dialog.canvas.scanRetake()
+                text: dialog.fromCamera ? qsTr("Retake") : qsTr("Back")
+                onClicked: dialog.leftAction()
             }
             Item { Layout.fillWidth: true; height: 1 }
+            // scan feedback (Settings > Advanced > Expert): saves this photo and its corners for the developer
+            DialogButton {
+                visible: dialog.cornersStep && dialog.feedbackOn && dialog.canReport
+                text: qsTr("Detected badly")
+                enabled: !dialog.reported
+                onClicked: dialog.canvas.scanReportDetectedBadly()
+            }
+            Item { Layout.fillWidth: true; height: 1; visible: dialog.cornersStep && dialog.feedbackOn && dialog.canReport }
             DialogButton {
                 text: qsTr("Done")
                 enabled: dialog.cornersStep || dialog.pendingCount > 0

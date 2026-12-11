@@ -617,6 +617,10 @@ struct ScanState {
   int filter;                   // ScanFilter: 0 Original, 1 Color document, 2 Greyscale, 3 Black and white
   int pendingCount;             // pages waiting in the set
   int editIndex;                // the pending page this review redoes (reopened, or its Retake), -1 for a new one
+  int quarterTurns;             // the photo being edited: clockwise quarter turns its page will get (0..3)
+  bool canReport;               // a fresh detection is on screen: "Detected badly" may save it (scan feedback)
+  bool reported;                // ... and it has been saved
+  bool fromCamera;              // the photo being edited was taken by the camera (else imported: file, library)
   bool asPage;                  // Scan Document as Page: the set becomes pages, else images on the page
 };
 bool scanState(ScanState* out);
@@ -626,10 +630,18 @@ bool scanThumbnail(int index, ThumbnailSink sink, void* context);
 // a quad (photo pixels, 4 x, y pairs) that would not fold over itself: a drag to anything else is refused
 bool scanQuadValid(const float* quadXY);
 void scanSetQuad(const float* quadXY);
-// the set's filter: every pending page is redone from its photo, and the next photos take it
+// the set's filter: every pending page is redone from its photo, and the next photos take it.  On the review
+//  step only the photo in hand follows at once (nothing is rendered); the other pages follow when it is
+//  committed, or when the review is left
 void scanSetFilter(int filter);
-void scanRotate(const int* indices, int count);  // a quarter turn clockwise for these pending pages
-void scanBack();                  // review -> grid, dropping that photo (a reopened page keeps what it had)
+void scanRotate(const int* indices, int count);  // a quarter turn clockwise for these pending pages; on the
+                                                //  review step the one photo in hand (indices ignored), not rendered yet
+// Detected badly (scan feedback): the original photo and a JSON sidecar into the report folder (iOS Documents/Scan
+//  Reports/, else scan-reports/ beside the config), the JSON rewritten with the user's corners when the review
+//  is left.  False when it could not be written.
+bool scanReport();
+void scanBack();                  // review -> grid, dropping that photo (a reopened page keeps what it had); with an
+                                  //  empty set (an import's Back) it is the QML dialog's cancel, not this
 // Done: on the review step the page joins the set and the grid shows; on the grid the whole set is inserted
 //  as one undo step.  True when the set was inserted (the session ends).
 bool scanDone();

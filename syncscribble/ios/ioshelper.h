@@ -9,6 +9,8 @@ extern void iosWakeEventLoop(void);
 extern void showImagePicker(void);
 // Take Photo / Photo Library when there is a camera; results go to imagePicked() like showImagePicker()
 extern void showScanImagePicker(void);
+// whether the picker that delivered the last image was the camera (Take Photo), not the photo library
+extern int iosLastPickWasCamera(void);
 extern void iosOpenUrl(const char* url);
 extern void iosRequestReview(void);
 extern const char* iosGetLocale(void);

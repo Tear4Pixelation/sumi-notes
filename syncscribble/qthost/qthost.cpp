@@ -86,6 +86,13 @@ struct ScanSession {
   int step = SCAN_CORNERS;
   bool asPage = false;
   unsigned int photoRevision = 0;
+  // "Detected badly" (scan feedback setting): the photo in hand is a fresh capture with its own detection (not a
+  //  reopened page, whose stored corners are the user's), the corners detection gave, and where its report was
+  //  written (the JSON is rewritten with the user's final corners when the review is left)
+  bool freshDetection = false;
+  Point detectedQuad[4];
+  std::string reportJson;
+  std::string reportBase;  // the report's path without extension
 };
 static std::unique_ptr<ScanSession> scanSession;
 static unsigned int scanRevision = 0;
@@ -2673,20 +2680,27 @@ static unsigned int nextScanPhotoRevision()
   return ++counter;
 }
 
-void receiveScanPhoto(Image photo, bool asPage)
+void receiveScanPhoto(Image photo, bool asPage, bool fromCamera)
 {
+  // test hook: a scripted run has no camera, so SUMI_SCAN_SOURCE=camera makes the file picker's photos count as taken
+  const char* sourceOverride = getenv("SUMI_SCAN_SOURCE");
+  if(sourceOverride)
+    fromCamera = strcmp(sourceOverride, "camera") == 0;
   bool opened = false;
   if(!scanSession) {
     scanSession.reset(new ScanSession);
     scanSession->asPage = asPage;
     opened = true;
   }
-  if(!scanSession->model.setPhoto(std::move(photo))) {
+  if(!scanSession->model.setPhoto(std::move(photo), fromCamera)) {
     if(opened)
       scanSession.reset();  // a first photo that cannot be used opens nothing
     return;
   }
   scanSession->photoRevision = nextScanPhotoRevision();
+  scanSession->freshDetection = true;
+  std::copy(scanSession->model.quad, scanSession->model.quad + 4, scanSession->detectedQuad);
+  scanSession->reportJson.clear();
   showScanStep(SCAN_CORNERS);
 }
 
@@ -2708,6 +2722,10 @@ bool scanState(ScanState* out)
   out->pendingCount = int(model.pending.size());
   // the pending page this review redoes: reopened, or replaced by a Retake of a reopened page
   out->editIndex = model.editIndex >= 0 ? model.editIndex : model.replaceIndex;
+  out->canReport = scanSession->freshDetection && model.hasPhoto();
+  out->reported = !scanSession->reportJson.empty();
+  out->quarterTurns = model.quarterTurns;
+  out->fromCamera = model.fromCamera;
   out->asPage = scanSession->asPage;
   return true;
 }
@@ -2765,27 +2783,118 @@ void scanSetQuad(const float* quadXY)
   scanChanged();
 }
 
-// the set's filter, redone on every pending page from its photo (a set is nearly always one kind of paper)
+// --- scan feedback ("Detected badly", config scanFeedback): the original photo and a JSON sidecar saved where a PC
+//  can fetch them over USB - iOS Documents/Scan Reports/ (Files app, house_arrest), elsewhere scan-reports/ in the
+//  config folder; never in the library.  Only when the user taps; the JSON is rewritten with their final corners
+//  when the review is left, so it holds the correction
+
+static std::string scanReportDir()
+{
+#if PLATFORM_IOS
+  return FSPath(getenv("HOME"), "Documents/Scan Reports/").c_str();
+#else
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || app->configFilePath().empty())
+    return "";
+  return FSPath(FSPath(app->configFilePath()).parentPath().c_str(), "scan-reports/").c_str();
+#endif
+}
+
+static std::string quadJson(const Point* quad)
+{
+  char text[256];
+  snprintf(text, sizeof(text), "[[%.1f, %.1f], [%.1f, %.1f], [%.1f, %.1f], [%.1f, %.1f]]",
+      quad[0].x, quad[0].y, quad[1].x, quad[1].y, quad[2].x, quad[2].y, quad[3].x, quad[3].y);
+  return text;
+}
+
+static void writeScanReportJson()
+{
+  const ScanSession& session = *scanSession;
+  if(session.reportJson.empty())
+    return;
+  const ScanModel& model = session.model;
+  time_t now = time(NULL);
+  char stamp[40];
+  strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", localtime(&now));
+  std::string base = session.reportBase.substr(session.reportBase.find_last_of('/') + 1);
+  std::string json = "{\n";
+  json += "  \"photo\": \"" + base + ".jpg\",\n";
+  json += "  \"detectedQuad\": " + quadJson(session.detectedQuad) + ",\n";
+  json += "  \"userQuad\": " + quadJson(model.quad) + ",\n";
+  json += "  \"imageWidth\": " + std::to_string(model.source.width) + ",\n";
+  json += "  \"imageHeight\": " + std::to_string(model.source.height) + ",\n";
+  json += "  \"filter\": " + std::to_string(model.filter) + ",\n";
+  json += "  \"quarterTurns\": " + std::to_string(model.quarterTurns) + ",\n";
+  json += std::string("  \"source\": \"") + (model.fromCamera ? "camera" : "import") + "\",\n";
+  json += "  \"appVersion\": \"" PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER) "\",\n";
+  json += "  \"platform\": \"" PLATFORM_NAME "\",\n";
+  json += std::string("  \"timestamp\": \"") + stamp + "\"\n}\n";
+  AtomicFileStream::writeFile(session.reportJson.c_str(), json);
+}
+
+bool scanReport()
+{
+  if(!scanSession || !scanSession->freshDetection || !scanSession->model.hasPhoto())
+    return false;
+  ScanSession& session = *scanSession;
+  if(!session.reportJson.empty())
+    return true;  // already saved for this photo
+  std::string dir = scanReportDir();
+  if(dir.empty() || !createPath(FSPath(dir)))
+    return false;
+  time_t now = time(NULL);
+  char stamp[40];
+  strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", localtime(&now));
+  session.reportBase = dir + "scan-" + stamp + "-" + std::to_string(session.photoRevision);
+  // the original: a photo decoded from a JPEG file hands back its own bytes, a camera frame is encoded (q95)
+  Image::EncodeBuff photo = session.model.source.encodeJPEG(95);
+  if(photo.empty() || !AtomicFileStream::writeFile((session.reportBase + ".jpg").c_str(), photo.data(), photo.size()))
+    return false;
+  session.reportJson = session.reportBase + ".json";
+  writeScanReportJson();
+  scanChanged();
+  return true;
+}
+
+// the set's filter on every pending page that has another (a set is nearly always one kind of paper); each is
+//  redone from its photo.  Not while a photo is in hand (restyle borrows its slot): the review defers this
+//  until its page is committed or dropped
+static void applySetFilter()
+{
+  ScanModel& model = scanSession->model;
+  if(model.hasPhoto())
+    return;
+  for(int i = 0; i < int(model.pending.size()); ++i) {
+    if(model.pending[i].filter != model.filter)
+      model.restyle(i, model.filter, model.pending[i].quarterTurns);
+  }
+}
+
+// On the grid the set's filter is applied at once.  On the review it is only noted (the photo in hand takes it
+//  when committed, and later photos too): the other pages are not on screen, so they follow afterwards
+//  (applySetFilter) instead of costing a render each per click
 void scanSetFilter(int filter)
 {
   if(!scanSession || filter < SCAN_ORIGINAL || filter > SCAN_MONO)
     return;
-  ScanModel& model = scanSession->model;
-  if(scanSession->step == SCAN_GRID) {
-    for(int i = 0; i < int(model.pending.size()); ++i) {
-      if(model.pending[i].filter != filter)
-        model.restyle(i, filter, model.pending[i].quarterTurns);
-    }
-  }
-  model.filter = filter;
+  scanSession->model.filter = filter;
+  if(scanSession->step == SCAN_GRID)
+    applySetFilter();
   scanChanged();
 }
 
 void scanRotate(const int* indices, int count)
 {
-  if(!scanSession || scanSession->step != SCAN_GRID)
+  if(!scanSession)
     return;
   ScanModel& model = scanSession->model;
+  if(scanSession->step == SCAN_CORNERS) {
+    // the one page being reviewed: only its turn count changes, the result is rendered when it is committed
+    model.quarterTurns = (model.quarterTurns + 1) % 4;
+    scanChanged();
+    return;
+  }
   for(int i = 0; i < count; ++i) {
     int index = indices[i];
     if(index >= 0 && index < int(model.pending.size()))
@@ -2797,7 +2906,9 @@ void scanRotate(const int* indices, int count)
 void scanBack()
 {
   if(scanSession && scanSession->step == SCAN_CORNERS && !scanSession->model.pending.empty()) {
+    writeScanReportJson();
     scanSession->model.dropPhoto();
+    applySetFilter();  // a filter picked on the review is the set's
     showScanStep(SCAN_GRID);
   }
 }
@@ -2829,8 +2940,11 @@ bool scanDone()
     return false;
   ScanModel& model = scanSession->model;
   if(scanSession->step == SCAN_CORNERS) {
-    if(model.commitCurrent())
+    writeScanReportJson();
+    if(model.commitCurrent()) {
+      applySetFilter();  // a filter picked on the review is the set's
       showScanStep(SCAN_GRID);
+    }
     return false;
   }
   if(scanSession->step == SCAN_GRID && !model.pending.empty())
@@ -2852,7 +2966,9 @@ void scanRetake()
 {
   if(!scanSession || !ScribbleApp::app || scanSession->step != SCAN_CORNERS)
     return;
+  writeScanReportJson();
   scanSession->model.retake();
+  applySetFilter();
   captureNextScan();
 }
 
@@ -2870,6 +2986,8 @@ void scanEditPending(int index)
 {
   if(!scanSession || !scanSession->model.editPending(index))
     return;
+  scanSession->freshDetection = false;  // its corners are the user's, not a detection
+  scanSession->reportJson.clear();
   scanSession->photoRevision = nextScanPhotoRevision();
   showScanStep(SCAN_CORNERS);
 }
@@ -2889,6 +3007,8 @@ void scanDiscard(const int* indices, int count)
 
 void scanCancel()
 {
+  if(scanSession)
+    writeScanReportJson();  // a report keeps the corners the user ended with
   scanSession.reset();
   cameraSession.reset();  // closes the device
   scanChanged();
@@ -2979,7 +3099,7 @@ void cameraCapture()
   cameraSession.reset();
   ++cameraRevision;
   if(ScribbleApp::app)
-    ScribbleApp::app->finishScan(std::move(photo));
+    ScribbleApp::app->finishScan(std::move(photo), true);
 }
 
 void cameraChooseFile()

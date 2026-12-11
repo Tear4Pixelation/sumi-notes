@@ -980,8 +980,16 @@ bool ScribbleApp::sdlEventHandler(SDL_Event* event)
         bool fromintent = event->user.data2;
         // a scan goes through the same picker as a plain image insert, so intercept it here rather
         //  than duplicating the per-platform picker code
-        if(pendingScan && !fromintent)
-          finishScan(std::move(*image));
+        if(pendingScan && !fromintent) {
+          // iOS: the Take Photo / Photo Library sheet decided; Android's chooser merges the camera apps with
+          //  the gallery and cannot say, so it counts as a camera (Retake opens the chooser again)
+#if PLATFORM_IOS
+          bool fromCamera = iosLastPickWasCamera();
+#else
+          bool fromCamera = PLATFORM_ANDROID;
+#endif
+          finishScan(std::move(*image), fromCamera);
+        }
         else
           insertImage(std::move(*image), fromintent);
       }
@@ -3626,7 +3634,7 @@ void ScribbleApp::captureScan()
       photo = dialog.takePhoto();
   }  // closes the camera before the scan dialog opens, so its light goes off while cropping
   if(res == Dialog::ACCEPTED)
-    finishScan(std::move(photo));
+    finishScan(std::move(photo), true);
   else if(res == CameraDialog::CHOOSE_FILE)
     pickImage();
   else
@@ -3636,7 +3644,7 @@ void ScribbleApp::captureScan()
   //  clears it and the next scan overwrites it
 }
 
-void ScribbleApp::finishScan(Image photo)
+void ScribbleApp::finishScan(Image photo, bool fromCamera)
 {
   bool asPage = pendingScanAsPage;
   pendingScan = false;
@@ -3644,7 +3652,7 @@ void ScribbleApp::finishScan(Image photo)
     return;
 #if SUMI_QT_HOST
   // the QML scan dialog: the first photo opens its session, Add More's joins the open one
-  SumiHost::receiveScanPhoto(std::move(photo), asPage);
+  SumiHost::receiveScanPhoto(std::move(photo), asPage, fromCamera);
   return;
 #endif
   // Add More's photo: the dialog is still open, holding the pages scanned so far
