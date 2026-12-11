@@ -17,6 +17,12 @@ Item {
     property bool recentFirst: true
     property string selectedLayout: ""
     property real maxHeight: 100000
+    // the room across (a phone): fewer tiles to a row rather than a grid cut off at the screen's edge
+    property real maxWidth: 100000
+    readonly property int tilesPerRow: Math.max(1, Math.min(Tokens.paperTilesPerRow,
+        Math.floor((maxWidth - Tokens.paperCategoryWidth + Tokens.paperTileGap) / (tileWidth + Tokens.paperTileGap))))
+    readonly property int recentColumns: Math.max(1, Math.min(Tokens.paperRecentColumns,
+        Math.floor((maxWidth + Tokens.paperTileGap) / (tileWidth + Tokens.paperTileGap))))
     property string title: qsTr("Choose Layout")
     property bool editable: false
     signal picked(string layout)
@@ -62,8 +68,8 @@ Item {
         const tiles = recentEntries.slice()
         tiles.push({ more: true })
         const rows = []
-        for (let i = 0; i < tiles.length; i += Tokens.paperRecentColumns)
-            rows.push(tiles.slice(i, i + Tokens.paperRecentColumns))
+        for (let i = 0; i < tiles.length; i += chooser.recentColumns)
+            rows.push(tiles.slice(i, i + chooser.recentColumns))
         return rows
     }
     // the grid's rows: each category's tiles, a few to a row, the category named on its first row only
@@ -75,16 +81,16 @@ Item {
             let end = start
             while (end < gridEntries.length && gridEntries[end].category === category)
                 ++end
-            for (let i = start; i < end; i += Tokens.paperTilesPerRow)
+            for (let i = start; i < end; i += chooser.tilesPerRow)
                 rows.push({ category: i === start ? category : "",
-                            entries: gridEntries.slice(i, Math.min(end, i + Tokens.paperTilesPerRow)) })
+                            entries: gridEntries.slice(i, Math.min(end, i + chooser.tilesPerRow)) })
             start = end
         }
         return rows
     }
     readonly property real tileWidth: Tokens.paperPreviewWidth + 2 * Tokens.paperTilePadding
     readonly property real gridWidth: Tokens.paperCategoryWidth
-        + Tokens.paperTilesPerRow * tileWidth + (Tokens.paperTilesPerRow - 1) * Tokens.paperTileGap
+        + chooser.tilesPerRow * tileWidth + (chooser.tilesPerRow - 1) * Tokens.paperTileGap
 
     implicitWidth: gridShown ? gridWidth : recentColumn.implicitWidth
     implicitHeight: gridShown ? Math.min(maxHeight, header.height + gridColumn.implicitHeight) : recentColumn.implicitHeight
