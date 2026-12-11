@@ -116,6 +116,7 @@ var codepoints = {
     "ic_menu_visible": 0xE417,
     "ic_menu_zoom": 0xE8FF,
     "ic_tag": 0xE9EF,
+    "ink_eraser": 0xE6D0,
     "line_axis": 0xEA9A,
     "menu": 0xE5D2,
     "more_horiz": 0xE5D3,
