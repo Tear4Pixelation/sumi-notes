@@ -325,6 +325,7 @@ struct RegionState {
   bool outline;
   bool angled;       // angle != 0, so Level has something to do
   bool sliding;      // a spacing drag is under way (previewed, not yet recorded)
+  bool keptMarks;    // Uneven is off but the patch keeps its line marks (setRegionUneven(true) restores them)
 };
 bool selectedRegion(RegionState* stateOut);
 // translated title of a kind (the kind menu's items, the panel's kind button)
@@ -349,6 +350,9 @@ void previewRegionLineMarks(const float* fractions, int count);
 void endRegionLineMarks();
 // a mark added or removed (the whole new list): one undo step
 void setRegionLineMarks(const float* fractions, int count);
+// the panel's Uneven toggle (MainWindow::setSelRegionUneven): off keeps the marks with the patch and rules it
+//  evenly, on restores the kept marks; one undo step each, none when there is nothing to move
+void setRegionUneven(bool on);
 // Detect lines: marks from the scan behind the patch, one undo step; returns how many lines were found
 //  (0: none, the patch unchanged) and posts a status saying so
 int detectRegionLines();

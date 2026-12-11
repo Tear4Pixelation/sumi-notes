@@ -1488,6 +1488,20 @@ void ScribbleArea::setSelRegionParams(const RulingRegionParams& params)
   doRefresh();  // edits come from the region panel, not from input on the canvas, which would refresh
 }
 
+bool ScribbleArea::setSelRegionUneven(bool on)
+{
+  Element* region = selectedRegion();
+  if(!region)
+    return false;
+  RulingRegionParams params = region->regionParams();
+  if(on ? params.inactiveMarks.empty() : params.lineMarks.empty())
+    return false;  // nothing to move: no undo step
+  params.setUneven(on);
+  params.sanitize();
+  setSelRegionParams(params);
+  return true;
+}
+
 // The point a spacing change scales the selected region's ruling about: its red handle.  A default
 //  handle sits on the first line, which a finer pitch would replace with a new first line above it, so it
 //  is pinned where it is first - the user sees it stay put and the lines scale around it.  A coordinate

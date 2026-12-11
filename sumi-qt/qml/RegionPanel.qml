@@ -17,10 +17,14 @@ Item {
 
     visible: canvas.regionSelected && paneHere
 
-    // Mark Lines (uneven lines): RegionLineMarks.qml shows its strip on the patch's edge while this is on.
-    //  Off again whenever the patch is let go.
-    property bool marking: false
-    onVisibleChanged: if (!visible) marking = false
+    // Uneven lines: RegionLineMarks.qml shows its strip on the patch's edge while this is on.  On whenever
+    //  the patch has marks (selecting an uneven patch shows its controls), or after the toggle is turned on
+    //  and before the first mark is placed.  Turning it off makes the patch even again and keeps its marks
+    //  with it (canvas.setRegionUneven, one undo step); turning it on brings them back (one step).
+    property bool markingRequested: false
+    readonly property bool uneven: canvas.regionMarks.length > 0
+    readonly property bool marking: uneven || markingRequested
+    onVisibleChanged: if (!visible) markingRequested = false
 
     // The side is picked as RegionPanel::calcOffset does: below the patch, else above, else right, else left,
     //  else over the patch at its bottom left (the "..." button and the size handle are at the bottom right).
@@ -167,13 +171,23 @@ Item {
                     selected: regionPanel.canvas.regionOutline
                     onClicked: regionPanel.canvas.toggleRegionOutline()
                 }
-                // Mark Lines: one dot per printed line along the patch's edge, for a scan whose lines are
-                //  not evenly spaced
+                // Uneven: one dot per printed line along the patch's edge, for a scan whose lines are not
+                //  evenly spaced.  Off: even lines with the usual controls, the marks kept for turning it on
+                //  again
                 BarButton {
                     icon: "format_line_spacing"
-                    tooltip: regionPanel.canvas.translate("Mark the lines of the page behind, one dot per line")
+                    tooltip: regionPanel.marking
+                        ? regionPanel.canvas.translate("Evenly spaced lines again; the marks are kept for later")
+                        : regionPanel.canvas.regionKeptMarks
+                        ? regionPanel.canvas.translate("Uneven lines again, as marked before")
+                        : regionPanel.canvas.translate("Mark the lines of the page behind, one dot per line")
                     selected: regionPanel.marking
-                    onClicked: regionPanel.marking = !regionPanel.marking
+                    onClicked: {
+                        const turnOn = !regionPanel.marking
+                        regionPanel.markingRequested = turnOn
+                        // no undo step when there are no marks to keep, or none kept to bring back
+                        regionPanel.canvas.setRegionUneven(turnOn)
+                    }
                 }
                 // Level: the lines horizontal again, the outline kept
                 BarButton {

@@ -524,6 +524,9 @@ public:
   void selectRegion(Element* region);
   // edit the selected region's ruling (region panel); one undo step
   void setSelRegionParams(const RulingRegionParams& params);
+  // Uneven off (marks kept with the patch) or on (kept marks restored): one undo step, none and false
+  //  when there is nothing to move (RulingRegionParams::setUneven)
+  bool setSelRegionUneven(bool on);
   // show `params` on the selected region without recording anything - for a slider drag, which is
   //  committed with setSelRegionParams once it ends
   void previewSelRegionParams(const RulingRegionParams& params);

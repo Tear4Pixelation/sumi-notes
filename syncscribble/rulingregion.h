@@ -220,9 +220,21 @@ struct RulingRegionParams
   //  fillLineGaps(lineMarks), held in `lineTable`, and yRuling is their median spacing.  Lined only.
   std::vector<Dim> lineMarks;
   std::shared_ptr<const UnevenLines> lineTable;
+  // Uneven turned off (the panel's Uneven toggle, the kind menu): the marks kept with the patch but not
+  //  used, so turning Uneven on again restores the same pattern.  Same convention as lineMarks (ascending,
+  //  the first at 0) but measured from their own point `inactiveMarksOrigin` (page coordinates, on the
+  //  first mark), not from `origin`: the even lines may be slid or rescaled meanwhile, which moves `origin`
+  //  but must not move the pattern off the scan.  transform() maps both.  Never set together with
+  //  lineMarks (sanitize drops these when lineMarks has any).  The patch rules as even while only these exist.
+  std::vector<Dim> inactiveMarks;
+  Point inactiveMarksOrigin;
 
   bool isValid() const { return corners.size() >= 3; }
   bool isUneven() const { return bool(lineTable); }
+  // Turn uneven lines off (the marks move to inactiveMarks, the lines become even at the current median
+  //  pitch from the first mark - what an older build draws) or on (inactiveMarks back to lineMarks, in
+  //  the same place on the page).  Nothing to move: no change.
+  void setUneven(bool on);
   // Set the marks, as true local y relative to the current origin, in any order: sorted, a mark closer
   //  than MIN_PITCH to the one before it dropped, the origin moved to the first, the table and yRuling
   //  derived; a patch with marks is lined (no x ruling, dots, staff or axes).  Empty: back to even lines

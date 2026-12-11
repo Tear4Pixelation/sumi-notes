@@ -1040,6 +1040,14 @@ void Element::updateFromNode()
     params.axes = toReal(node->getStringAttr("__rraxes"), 0) != 0;
     // uneven lines: the user's marks; sanitize() derives the lines by the gap rule
     parseRegionValues(node->getStringAttr("__rrlines"), params.lineMarks);
+    // uneven turned off: the marks kept for turning it on again, from their own point
+    parseRegionValues(node->getStringAttr("__rrlinesoff"), params.inactiveMarks);
+    std::vector<Point> inactiveOrigin;
+    parseRegionPoints(node->getStringAttr("__rrlinesoffat"), inactiveOrigin);
+    if(!inactiveOrigin.empty())
+      params.inactiveMarksOrigin = inactiveOrigin[0];
+    else
+      params.inactiveMarks.clear();
     // a build that saw only a plain <g> may have moved it with a transform attribute; fold that into the
     //  parameters, which are otherwise always in page coordinates
     if(node->hasTransform()) {
@@ -1518,6 +1526,17 @@ void Element::serializeAttr(SvgWriter* writer)
       node->setAttr("__rrlines", serializeRegionValues(region.lineMarks).c_str());
     else
       node->removeAttr("__rrlines");
+    // Uneven turned off: the kept marks and their point, written only when there are any.  Not __rrlines,
+    //  so an older build (and this one) rules the patch evenly, as it looks; the older build leaves the
+    //  unknown attributes on the node unless it rewrites the region.
+    if(!region.inactiveMarks.empty()) {
+      node->setAttr("__rrlinesoff", serializeRegionValues(region.inactiveMarks).c_str());
+      node->setAttr("__rrlinesoffat", serializeRegionPoints({region.inactiveMarksOrigin}).c_str());
+    }
+    else {
+      node->removeAttr("__rrlinesoff");
+      node->removeAttr("__rrlinesoffat");
+    }
   }
   // written only when non-default, so an unlayered document gains no attributes at all.  A region has
   //  one too (it used to be on no layer and draw below every layer, behind a lower layer's image)

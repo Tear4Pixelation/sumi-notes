@@ -243,8 +243,44 @@ line along the patch's left edge; big gaps between marks are filled with lines.
   `previewSelRegionMarks`/`endSelRegionMarks`/`setSelRegionMarks`; host `regionLineMarks` etc.), which marks
   never move - only the origin rebases. A row under the slider while marking: **Detect lines** (`auto_fix`),
   **Clear** (back to even lines at the median pitch), and a one-line hint. The kind menu picking anything but
-  Lined drops the marks; the spacing slider scales the marks about the red handle (`setPitchesAbout`). One
+  Lined turns Uneven off (marks kept, below); the spacing slider scales the marks about the red handle (`setPitchesAbout`). One
   mark only phases even lines through it. The ugui panel has no marks UI.
+- **Uneven on/off keeps the pattern** (user report: turning the toggle off left an uneven patch without its
+  controls - the toggle was only the strip's visibility). The `format_line_spacing` toggle is now the
+  patch's state: on whenever it has marks (selecting an uneven patch shows the strip and Detect/Clear), or
+  after a tap before the first mark. **Off** (`setSelRegionUneven(false)` -> `RulingRegionParams::
+  setUneven`): the marks move to `inactiveMarks`, `lineMarks` is emptied, the patch is even at the current
+  median pitch from the first mark (exactly the fallback an older build draws), and every tool and the
+  panel's slider see an even patch, because every consumer reads `frame().lines`. **On**: the kept marks come
+  back *where they were on the page*. One undo step each (`RegionChangedItem`, none when there is nothing to
+  move). The kind menu's non-Lined kinds also keep the marks this way instead of dropping them; **Clear**
+  still discards them.
+  - Format: `__rrlinesoff="0 40 80 380"` (same convention as `__rrlines`) plus `__rrlinesoffat="x,y"`, the
+    page point of their first mark. Their own point, not `__rrorigin`: while off, the slider
+    (`setPitchesAbout`) and the red handle move the origin, and marks measured from it would come back
+    shifted off the scan. `transform()` maps the point and scales the marks, so moving/rotating/scaling the
+    patch (and Convert to Subpage's shift) carries them; the slider, Level and corner drags do not touch
+    them. `sanitize()` cleans them like marks and drops them whenever `lineMarks` is set - only one set
+    exists at a time. Written only when there are any. Wire and undo persistence: `linesoff` /
+    `linesoffat`. Older builds: no `__rrlines`, so they draw (and rule) an even patch - which is what it
+    is; they keep the unknown attributes unless they rewrite the region, and an older peer's
+    `<regionchanged>` drops them, as it drops `lines`. The gap rule is untouched (marks are only moved).
+  - Host: `SumiHost::setRegionUneven`, `RegionState::keptMarks` (`canvas.regionKeptMarks`, the toggle's
+    tooltip). `RegionPanel.qml`: `marking = uneven || markingRequested`. The guard and the edit live in
+    `ScribbleArea::setSelRegionUneven` (MainWindow only forwards), so the in-app test reaches them without
+    the window's active area.
+  - Tested: `ScribbleTest::unevenToolsTest()` (toggle: one step each, none when nothing moves, undo/redo,
+    the slid origin, a move while off, kind change, sync wire, file attributes and reload, persisted undo)
+    and, on the same patch uneven **and** turned off, every ruled tool by gesture or its API: line numbers
+    and band heights, marker and tape centre on line, ruled select, the ruled eraser's `inkBelongsToLines`,
+    insert space, Insert Lines on a rule, reflow by ruled insert space (wrapped words on their new rule),
+    ruled move, Resize Handwriting (letters stay within a band, one step), Convert to Subpage (marks or kept
+    marks shifted with the page). All passed with no tool code changed: every consumer reads `frame().lines`,
+    so off is exactly even. Standalone in `regiontest.cpp`. Mutation-checked: restoring the marks from the
+    current origin fails 2 standalone checks; not writing `__rrlinesoff` plus not parsing `linesoff` fails 5
+    in-app. The kind-menu check runs only when the test's area is the app's active one (it is not in
+    `--test`, so it is skipped there). Checked in SumiQt (agent display): selecting an uneven patch shows the
+    strip, off gives even lines at 52 and the plain panel, on brings the same dots back, undo is one step.
 - **Detect lines** (`detectRuleLines`, `regionBackgroundProfile` in screenshot.cpp): renders what is behind the
   patch - the rule layer's scan/PDF image and `<image>` elements among the ink (`SHOT_IMAGES`), never ink or
   patches - at 2 px per unit, and projects it along the patch's own (affine) rows inside the outline. Then:
