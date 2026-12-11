@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include "basics.h"
 #include "ulib/painter.h"
 #include "centeroffset.h"
@@ -14,6 +15,14 @@ public:
   Dim spdMax;
   Dim dirAngle;
   Dim dash, gap;
+  // a chisel's fixed nib angle in degrees, counterclockwise from the page's horizontal as seen: 90 is the
+  //  upright nib every chisel had before it could be set (bit for bit the same outline), 45 the classic `/`
+  //  broad edge.  Kept in [0, 180) (u and -u are one nib).  Used while TIP_TILT is off, and by a tilted pen
+  //  wherever the stylus gives no tilt.  Not a constructor argument: every pen starts upright.  Saved in
+  //  toolModes after everything an older build reads (ScribbleMode::saveModes, "nib" section)
+  //  (docs/agent/pen-and-tools.md "Tilt the chisel" / "Custom nib angle")
+  static constexpr Dim UPRIGHT_NIB_ANGLE = 90;
+  Dim nibAngle = UPRIGHT_NIB_ANGLE;
 
   unsigned int flags;
   // existing numerical values must NOT be changed - flags is serialized to config file when saving pen
@@ -46,13 +55,24 @@ public:
   bool operator==(const ScribblePen& b) const
   {
     return color == b.color && width == b.width && wRatio == b.wRatio && prParam == b.prParam
-        && spdMax == b.spdMax && dirAngle == b.dirAngle && dash == b.dash && gap == b.gap && flags == b.flags;
+        && spdMax == b.spdMax && dirAngle == b.dirAngle && dash == b.dash && gap == b.gap && nibAngle == b.nibAngle
+        && flags == b.flags;
   }
 
   // Center on Line offset, -1..1 (centeroffset.h): stored in flags bits 16-23, so it is saved and compared
   //  with the rest of the pen
   Dim centerOffset() const { return CenterOffset::unpack(flags); }
   void setCenterOffset(Dim offset) { flags = (flags & ~CenterOffset::MASK) | CenterOffset::pack(offset); }
+
+  // any angle into [0, 180): a nib turned half a turn is the same nib; not a number keeps the upright one
+  static Dim normalizedNibAngle(Dim degrees)
+  {
+    if(!std::isfinite(degrees))
+      return UPRIGHT_NIB_ANGLE;
+    Dim wrapped = std::fmod(degrees, Dim(180));
+    return wrapped < 0 ? wrapped + 180 : wrapped;
+  }
+  void setNibAngle(Dim degrees) { nibAngle = normalizedNibAngle(degrees); }
 
   bool hasFlag(unsigned int flag) const { return (flags & flag) == flag; }
   void setFlag(unsigned int flag, bool value) { if(value) flags |= flag; else flags &= ~flag; }

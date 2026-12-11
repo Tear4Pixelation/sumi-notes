@@ -643,11 +643,16 @@ void ScribbleSync::processItem(pugi::xml_node& node)
     // ShapeChangedItem (spec 7.5)
     int aliasFlags = 0;
     Dim aliasTight = -1;
-    int shapeid = shapeIdByStringId(node.attribute("shape").as_string(), &aliasFlags, &aliasTight);
+    bool chiselShape = false;
+    const char* shapeStr = stripChiselShapePrefix(node.attribute("shape").as_string(), &chiselShape);
+    int shapeid = shapeIdByStringId(shapeStr, &aliasFlags, &aliasTight);
     const ShapeDef* def = shapeDef(shapeid);
     if(mpage && def) {
       ShapeParams params;
       params.id = shapeid;
+      params.chisel = chiselShape;
+      if(chiselShape)
+        params.nibAngle = ScribblePen::normalizedNibAngle(node.attribute("nib").as_double(ScribblePen::UPRIGHT_NIB_ANGLE));
       parseShapePoints(node.attribute("shapepts").as_string(), params.points);
       params.rx = node.attribute("rx").as_double();
       params.ry = node.attribute("ry").as_double();

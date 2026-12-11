@@ -969,7 +969,8 @@ void SumiCanvas::refreshPen()
     {"pressure", state.pressure}, {"centerOffered", state.centerOffered}, {"centerOnLine", state.centerOnLine},
     {"centerOffset", state.centerOffset}, {"snapToGrid", state.snapToGrid}, {"drawLines", state.drawLines},
     {"dashStyle", state.dashStyle}, {"drawTool", state.drawTool},
-    {"tiltOffered", state.tiltOffered}, {"tiltNib", state.tiltNib}};
+    {"tiltOffered", state.tiltOffered}, {"tiltNib", state.tiltNib},
+    {"nibAngleOffered", state.nibAngleOffered}, {"nibAngle", state.nibAngle}};
   if(pen != m_pen) {
     m_pen = pen;
     logSignal("pen");
@@ -1031,6 +1032,7 @@ void SumiCanvas::setPenSnapToGrid(bool on) { if(!m_ready) return; SumiHost::setP
 void SumiCanvas::setPenDrawLines(bool on) { if(!m_ready) return; SumiHost::setPenDrawLines(on); afterPenEdit(); }
 void SumiCanvas::setPenDashStyle(int style) { if(!m_ready) return; SumiHost::setPenDashStyle(style); afterPenEdit(); }
 void SumiCanvas::setPenTiltNib(bool on) { if(!m_ready) return; SumiHost::setPenTiltNib(on); afterPenEdit(); }
+void SumiCanvas::setPenNibAngle(double degrees) { if(!m_ready) return; SumiHost::setPenNibAngle(degrees); afterPenEdit(); }
 
 void SumiCanvas::takeNotices()
 {

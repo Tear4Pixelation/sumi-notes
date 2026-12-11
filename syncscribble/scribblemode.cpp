@@ -91,6 +91,9 @@ ScribblePen& ScribbleMode::penForDrawTool(int tool)
 
 // the last word of saveModes(); see loadModes()
 static const char* MARKER_UNIT_KEPT = "markerunit";
+// after it, the four pens' chisel nib angles (ScribblePen::nibAngle), in writePen()'s order then the tape's;
+//  an older build stops reading at MARKER_UNIT_KEPT, and a config without them keeps the upright nib
+static const char* NIB_ANGLES = "nib";
 
 // every number exactly (exactNumber): an ostream's default 6 significant digits reloaded a converted width
 //  as a different number, and the pen then no longer equalled its preset (docs/agent/pen-storage.md)
@@ -148,6 +151,9 @@ std::string ScribbleMode::saveModes()
   // says the marker's unit is the user's: a config without it predates relative widths, or comes from a
   //  build that forced the marker relative on every start, and loadModes() converts it once
   ss << ' ' << MARKER_UNIT_KEPT;
+  ss << ' ' << NIB_ANGLES;
+  for(const ScribblePen* pen : {&drawPen, &highlightPen, &ephemeralPen, &tapePen})
+    ss << ' ' << exactNumber(pen->nibAngle);
   return ss.str();
 }
 
@@ -229,6 +235,15 @@ void ScribbleMode::loadModes(const char* modestr)
   readPen(ss, tapePen, ScribblePen::TAPE);
   std::string unitKept;
   bool markerUnitKept = (ss >> unitKept) && unitKept == MARKER_UNIT_KEPT;
+  std::string nibSection;
+  if(markerUnitKept && (ss >> nibSection) && nibSection == NIB_ANGLES) {
+    Dim angle;
+    for(ScribblePen* pen : {&drawPen, &highlightPen, &ephemeralPen, &tapePen}) {
+      if(!(ss >> angle))
+        break;
+      pen->setNibAngle(angle);
+    }
+  }
   // The marker's width is a fraction of the line height, always - that is the number that means
   //  something for a tool whose job is to cover a line of text, and it is the default above.  A config
   //  written before relative widths existed (or with the toggle turned off) carries an absolute width,

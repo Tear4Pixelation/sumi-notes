@@ -5563,6 +5563,195 @@ int ScribbleTest::tiltChiselTest()
   return nbad;
 }
 
+int ScribbleTest::nibAngleTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: nib angle: %s\n", what); }
+  };
+  // the axis an angle means, worked out here rather than by the code under test: counterclockwise as seen
+  auto axisAt = [](Dim degrees) { return Point(std::cos(degToRad(degrees)), -std::sin(degToRad(degrees))); };
+  auto along = [](Point nib, Point axis) {
+    Dim len = nib.dist();
+    return len > 0 && std::abs(nib.x*axis.y - nib.y*axis.x)/len < 1E-6;
+  };
+  auto nibsAlong = [&](Element* stroke, Point axis) {
+    std::vector<PenPoint> pts = stroke->toPenPoints();
+    if(pts.size() < 2)
+      return false;
+    for(const PenPoint& pp : pts) {
+      if(!along(pp.dr, axis))
+        return false;
+    }
+    return true;
+  };
+  // a chisel shape's first nib, read off its outline's first three corners: the long edge is the nib
+  auto outlineNib = [](Element* shape) {
+    const Path2D& path = *static_cast<SvgPath*>(shape->node)->path();
+    if(path.size() < 3)
+      return Point(0, 0);
+    Point edgeA = path.point(1) - path.point(0), edgeB = path.point(2) - path.point(1);
+    return edgeA.dist() > edgeB.dist() ? edgeA : edgeB;
+  };
+  auto pathPoints = [](Element* stroke) { return static_cast<SvgPath*>(stroke->node)->path()->points; };
+  auto samePoints = [](const std::vector<Point>& a, const std::vector<Point>& b) {
+    return a.size() == b.size() && (a.empty() || memcmp(a.data(), b.data(), a.size()*sizeof(Point)) == 0);
+  };
+  auto build = [](const ScribblePen& pen, Dim tiltX, Dim tiltY) {
+    StrokeBuilder* builder = StrokeBuilder::create(pen);
+    for(int ii = 0; ii <= 20; ++ii)
+      builder->addInputPoint(StrokePoint(100.3 + 7.1*ii, 200.7 - 2.6*ii, 1, tiltX, tiltY, Timestamp(ii*8)));
+    Element* stroke = builder->finish();
+    delete builder;
+    return stroke;
+  };
+
+  // the builder: upright is the old nib exactly, a set angle turns it, Tilt the chisel overrides it
+  {
+    check(FilledStrokeBuilder::nibAxisForAngle(ScribblePen::UPRIGHT_NIB_ANGLE) == Point(0, 1),
+        "the upright angle is exactly the fixed nib's axis");
+    ScribblePen chisel(Color(255, 127, 255, 127), 12, ScribblePen::TIP_CHISEL);
+    check(chisel.nibAngle == 90, "a new pen's nib is upright");
+    ScribblePen turned = chisel;
+    turned.setNibAngle(45);
+    Element* upright = build(chisel, 0, 0);
+    Element* custom = build(turned, 0, 0);
+    check(nibsAlong(upright, Point(0, 1)), "the default nib reads back upright");
+    check(nibsAlong(custom, axisAt(45)), "a 45 degree nib reads back at 45 degrees");
+    check(!samePoints(pathPoints(custom), pathPoints(upright)), "a custom angle changes the outline");
+    ScribblePen tilted = turned;
+    tilted.setFlag(ScribblePen::TIP_TILT, true);
+    Element* tiltedNoData = build(tilted, 0, 0);
+    check(samePoints(pathPoints(tiltedNoData), pathPoints(custom)),
+        "Tilt the chisel without tilt data draws the custom angle");
+    Element* tiltedData = build(tilted, 30, 30);
+    check(nibsAlong(tiltedData, Point(-1, 1)/std::sqrt(Dim(2))), "with tilt data the stylus sets the nib, not the angle");
+    for(Element* stroke : {upright, custom, tiltedNoData, tiltedData})
+      stroke->deleteNode();
+    check(ScribblePen::normalizedNibAngle(-30) == 150 && ScribblePen::normalizedNibAngle(180) == 0,
+        "angles wrap into [0, 180)");
+  }
+
+  // saved with the tool's pen, exactly; a config without the nib section keeps upright
+  {
+    ScribbleConfig modesCfg;
+    ScribbleMode saved(&modesCfg);
+    saved.loadModes("");
+    saved.highlightPen.setNibAngle(37.25);
+    saved.drawPen.setNibAngle(1.0/3);
+    std::string modes = saved.saveModes();
+    ScribbleMode loaded(&modesCfg);
+    loaded.loadModes(modes.c_str());
+    check(loaded.highlightPen.nibAngle == 37.25 && loaded.drawPen.nibAngle == 1.0/3
+        && loaded.tapePen.nibAngle == 90, "nib angles load exactly as saved");
+    loaded.loadModes("0 0 0 0 0 0  4278190080 0 1.6 0 0 0 0 0 0  2768257216 0 30 0 0 0 0 0 0");
+    check(loaded.highlightPen.nibAngle == 90, "an old config keeps the upright nib");
+  }
+
+  Page* page = NULL;
+  auto lastElement = [&]() {
+    Element* elem = NULL;
+    for(Element* child : page->children())
+      elem = child;
+    return elem;
+  };
+  ScribblePen chiselPen(Color::BLUE, 8, ScribblePen::TIP_CHISEL);
+  chiselPen.setNibAngle(30);
+
+  // Centre on Line: the marker's straight stroke has the angle
+  {
+    scribbleDoc->newDocument();
+    scribbleMode->setMode(MODE_STROKE);
+    page = scribbleArea->currPage;
+    ScribblePen centred = chiselPen;
+    centred.setFlag(ScribblePen::CENTER_ON_LINE, true);
+    scribbleDoc->app->setPen(centred);
+    ie(100, 205, 1, pen, press);
+    ie(180, 210, 1, pen);
+    ie(260, 207, 1, pen);
+    ie(0, 0, 0, pen, release);
+    Element* stroke = lastElement();
+    check(stroke && nibsAlong(stroke, axisAt(30)), "a centred stroke has the pen's nib angle");
+  }
+
+  // hold to snap: the line is a chisel shape at the angle, and keeps it through an edit, save and reload
+  {
+    scribbleDoc->newDocument();
+    const float snapDelayWas = scribbleDoc->cfg->Float("shapeSnapDelay");
+    scribbleDoc->cfg->set("shapeSnapDelay", 0.8f);
+    scribbleMode->setMode(MODE_STROKE);
+    page = scribbleArea->currPage;
+    scribbleDoc->app->setPen(chiselPen);
+    for(int i = 0; i <= 40; ++i)
+      ie(200 + 6*i, 300 + 0.3*std::sin(Dim(i)), 1, pen, i == 0 ? press : 0);
+    for(int i = 0; i < 8; ++i)
+      ie(440 + 0.4*(i % 2), 300 + 0.3*((i/2) % 2), 1, pen);
+    scribbleArea->checkShapeSnap(scribbleArea->snapHoldStart + 1600);
+    ie(0, 0, 0, pen, release);
+    scribbleDoc->cfg->set("shapeSnapDelay", snapDelayWas);
+    Element* line = lastElement();
+    check(page->strokeCount() == 1 && line && line->isShape() && line->shapeParams().id == SHAPE_LINE,
+        "a held chisel stroke snaps to a line");
+    if(line && line->isShape()) {
+      check(line->shapeParams().chisel && line->shapeParams().nibAngle == 30, "the snapped line is a chisel shape at 30");
+      check(along(outlineNib(line), axisAt(30)), "the snapped line's outline has the 30 degree nib");
+      check(line->node->getColorAttr("fill", Color::NONE) == Color::BLUE
+          && line->node->getColorAttr("stroke", Color::NONE) == Color::NONE, "a chisel shape is filled, not stroked");
+      ShapeParams edited = line->shapeParams();
+      edited.points.back() += Point(0, 80);
+      line->setShapeParams(edited);
+      check(along(outlineNib(line), axisAt(30)), "an edited chisel line keeps its nib");
+      Rect outlineBox = static_cast<SvgPath*>(line->node)->path()->getBBox();
+      std::string file = outPath + "/nib_angle_out.html";
+      check(scribbleDoc->saveDocument(file.c_str()), "saving the document should succeed");
+      scribbleDoc->newDocument();
+      check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reloading should succeed");
+      removeFile(file.c_str());
+      page = scribbleArea->currPage;
+      Element* reloaded = lastElement();
+      check(reloaded && reloaded->isShape() && reloaded->shapeParams().chisel
+          && reloaded->shapeParams().nibAngle == 30, "a reloaded chisel line is still a chisel shape at 30");
+      check(reloaded && approxEq(static_cast<SvgPath*>(reloaded->node)->path()->getBBox(), outlineBox, 1E-3),
+          "and draws the same outline");
+    }
+  }
+
+  // Draw Lines: the pen's line is a chisel shape at the angle; with Tilt the chisel, at the press' tilt
+  {
+    scribbleDoc->newDocument();
+    scribbleMode->setMode(MODE_STROKE);
+    page = scribbleArea->currPage;
+    ScribblePen linePen = chiselPen;
+    linePen.setFlag(ScribblePen::LINE_DRAWING, true);
+    scribbleDoc->app->setPen(linePen);
+    ie(100, 400, 1, pen, press);
+    ie(200, 430, 1, pen);
+    ie(300, 460, 1, pen);
+    ie(0, 0, 0, pen, release);
+    Element* line = lastElement();
+    check(line && line->isShape() && line->shapeParams().chisel && line->shapeParams().nibAngle == 30
+        && along(outlineNib(line), axisAt(30)), "a Draw Lines chisel line has the pen's nib angle");
+    linePen.setFlag(ScribblePen::TIP_TILT, true);
+    scribbleDoc->app->setPen(linePen);
+    auto penSample = [&](inputevent_t type, Dim x, Dim y) {
+      InputEvent event(INPUTSOURCE_PEN, MODEMOD_NONE, 0);
+      event.points.push_back(InputPoint(type, x, y, 1, 30, 30));
+      scribbleArea->scribbleInput->doInputEvent(event);
+    };
+    penSample(INPUTEVENT_PRESS, 100, 600);
+    penSample(INPUTEVENT_MOVE, 200, 600);
+    penSample(INPUTEVENT_MOVE, 300, 600);
+    penSample(INPUTEVENT_RELEASE, 300, 600);
+    Element* tiltedLine = lastElement();
+    check(tiltedLine && tiltedLine != line && tiltedLine->isShape() && tiltedLine->shapeParams().chisel
+        && std::abs(tiltedLine->shapeParams().nibAngle - 45) < 1E-6, "a tilted Draw Lines line takes the stylus' nib");
+  }
+
+  scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 // Pen-up stroke simplification (strokesimplify.h, docs/agent/stroke-input.md).  The geometry itself is
 //  pinned by runSimplifyTests(); this drives the real builders and the real pen-up path:
 //  - every pen kind (flat pressure/direction/speed, round, round pressure, chisel highlighter, dashed),
@@ -9050,6 +9239,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += curveFitTest();
   nUnitFailed += strokeSimplifyTest();
   nUnitFailed += tiltChiselTest();
+  nUnitFailed += nibAngleTest();
   nUnitFailed += shapeSnapTest();
   nUnitFailed += eraserHitTest();
   nUnitFailed += eraseLikeSelectTest();

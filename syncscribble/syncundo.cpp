@@ -677,10 +677,14 @@ void StrokeChangedItem::serialize(IOStream& strm)
 void ShapeChangedItem::serialize(IOStream& strm)
 {
   const ShapeParams& curr = s->shapeParams();
-  const ShapeDef* def = shapeDef(curr.id);
+  // a chisel shape goes as "chisel:<id>" with its nib: a peer that predates it does not know the id and
+  //  ignores the item, rather than turning the outline into an unstroked (invisible) centre line
   strm << fstring("<shapechanged strokeuuid='%llu' shape='%s' shapepts='%s' rx='%f' ry='%f'"
-      " tight='%f' flags='%d'/>", s->uuid, def ? def->id : "",
+      " tight='%f' flags='%d'", s->uuid, shapeStringId(curr).c_str(),
       serializeShapePoints(curr.points).c_str(), curr.rx, curr.ry, curr.tightness, curr.flags);
+  if(curr.chisel)
+    strm << fstring(" nib='%.17g'", double(curr.nibAngle));
+  strm << "/>";
 }
 
 void RegionChangedItem::serialize(IOStream& strm)

@@ -237,7 +237,9 @@ void ShapeChangedItem::persist(UndoPersistWriter& out)
   if(!def)
     return out.fail("unknown shape");
   pugi::xml_node node = out.strokeItem("shapechanged", s, page);
-  node.append_attribute("shape") = def->id;
+  node.append_attribute("shape") = shapeStringId(params).c_str();
+  if(params.chisel)
+    node.append_attribute("nib") = realStr(params.nibAngle).c_str();
   node.append_attribute("shapepts") = serializeShapePoints(params.points).c_str();
   node.append_attribute("rx") = realStr(params.rx).c_str();
   node.append_attribute("ry") = realStr(params.ry).c_str();
@@ -498,7 +500,10 @@ UndoHistoryItem* UndoPersist::readItem(const pugi::xml_node& node, ScribbleDoc* 
     int aliasFlags = 0;
     Dim aliasTight = -1;
     ShapeParams params;
-    params.id = shapeIdByStringId(node.attribute("shape").as_string(), &aliasFlags, &aliasTight);
+    params.id = shapeIdByStringId(stripChiselShapePrefix(node.attribute("shape").as_string(), &params.chisel),
+        &aliasFlags, &aliasTight);
+    if(params.chisel)
+      params.nibAngle = ScribblePen::normalizedNibAngle(node.attribute("nib").as_double(ScribblePen::UPRIGHT_NIB_ANGLE));
     if(!shapeDef(params.id)) { rd.fail("unknown shape"); return NULL; }
     parseShapePoints(node.attribute("shapepts").as_string(), params.points);
     params.rx = node.attribute("rx").as_double();

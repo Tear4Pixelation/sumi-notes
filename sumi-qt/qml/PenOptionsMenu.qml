@@ -3,7 +3,8 @@ import Sumi
 
 // The pen's less common options behind the quick settings' More button: what the ugui pen toolbar keeps in
 //  its Pen Settings popup and its More Options menu (pentoolbar.cpp) - the Pen Tip (Flat / Round / Chisel,
-//  a connected button group, and under a chisel Tilt the chisel where the stylus reports tilt), Pressure (percent, steps of 10 as the ugui box), the marker's and tape's line
+//  a connected button group, and under a chisel Tilt the chisel where the stylus reports tilt), a chisel's
+//  Custom angle (its fixed nib, greyed out while Tilt the chisel is on), Pressure (percent, steps of 10 as the ugui box), the marker's and tape's line
 //  offset for Center on Line (steps of 5), Snap to Grid, and "Pen settings…", the rest of Pen Settings
 //  (smoothing, curve fitting, shape snapping), which are preferences: the Settings dialog's Pen & Touch page.
 // Per draw tool (pen.drawTool): the tape is a straight strip, so it has no tip, pressure, snap or Draw Lines -
@@ -76,6 +77,25 @@ MenuPanel {
             checked: !!menu.pen.tiltNib
             menuBottom: true
             onClicked: menu.canvas.setPenTiltNib(!menu.pen.tiltNib)
+        }
+    }
+
+    // Custom angle: the chisel's fixed nib, in degrees from the horizontal (90 upright, the default).  Every
+    //  chisel has it, tilt hardware or not; while Tilt the chisel is on the stylus sets the nib, so it is
+    //  greyed out (the core keeps it as the nib a sample without tilt falls back to)
+    MenuFieldSegment {
+        visible: !menu.tape && !!menu.pen.nibAngleOffered
+        StepperField {
+            label: qsTr("Custom angle")
+            tooltip: qsTr("The chisel nib's angle from the horizontal: 90° stands it upright")
+            enabled: !menu.pen.tiltNib
+            valueText: Math.round(menu.pen.nibAngle === undefined ? 90 : menu.pen.nibAngle) + "°"
+            onStepped: steps => menu.canvas.setPenNibAngle(Math.round(menu.pen.nibAngle) + 5 * steps)
+            onEdited: text => {
+                const degrees = parseFloat(text)
+                if (!isNaN(degrees))
+                    menu.canvas.setPenNibAngle(degrees)
+            }
         }
     }
 

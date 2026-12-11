@@ -116,6 +116,8 @@ struct PenState {
   int drawTool;            // ScribbleMode::DRAWTOOL_*: 0 pen, 1 highlighter, 2 laser (ephemeral), 3 tape
   bool tiltOffered;        // a chisel pen, and a stylus that reports tilt has been seen (config penReportsTilt)
   bool tiltNib;            // Tilt the chisel: the nib follows the stylus' tilt (ScribblePen::TIP_TILT)
+  bool nibAngleOffered;    // a chisel pen: Custom angle applies (needs no tilt hardware)
+  double nibAngle;         // the chisel's fixed nib angle, degrees in [0, 180), 90 upright (ScribblePen::nibAngle)
 };
 bool penState(PenState* out);
 void pickPenSwatch(int idx);                  // a tap on a swatch
@@ -140,6 +142,7 @@ void setPenSnapToGrid(bool on);
 void setPenDrawLines(bool on);
 void setPenDashStyle(int style);
 void setPenTiltNib(bool on);
+void setPenNibAngle(double degrees);
 
 // --- commands: every MainWindow Action by its name (createAction in mainwindow.cpp, e.g. "actionUndo",
 //  "actionShape_box"), and the options rows' toggles, which are plain buttons there, as "toggle:<name>"

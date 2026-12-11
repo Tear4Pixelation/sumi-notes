@@ -96,6 +96,8 @@ public:
   void hostSetDrawLines(bool on);
   // Tilt the chisel (ScribblePen::TIP_TILT), offered by the Qt pen options only (no ugui control)
   void hostSetTiltNib(bool on);
+  // the chisel's fixed nib angle (ScribblePen::nibAngle, degrees), the Qt pen options' Custom angle
+  void hostSetNibAngle(Dim degrees);
 #endif
   // Repopulates the swatches from the active document's theme (COLORS_SPEC.md §6). Called when the
   //  theme changes and when the document changes; harmless when theming is off.

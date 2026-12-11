@@ -341,6 +341,56 @@ the flag, turned nib read back and kept through `scaleWidth()`, no tilt data = f
 filter keeps tilt, and `penReportsTilt` set by a tilted sample only. `touchtest` takes the tilt as
 `tablet press|move|release|hover X Y [xTilt yTilt]`.
 
+## Custom nib angle (and the nib on lines that are not freehand)
+
+User request (2026-12-11): a set tilt for the chisel that also applies to snapped lines and Centre on Line;
+under the chisel, Tilt and a Custom angle that is greyed out while Tilt is on.
+
+- **The pen field.** `ScribblePen::nibAngle`, degrees counterclockwise from the page's horizontal as seen
+  (y grows down, so the axis is `(cos a, -sin a)`), kept in `[0, 180)` by `normalizedNibAngle()` (u and -u
+  are one nib; NaN reads upright). Default `UPRIGHT_NIB_ANGLE` = 90, the nib every chisel had:
+  `FilledStrokeBuilder::nibAxisForAngle(90)` returns `(0, 1)` literally, not cos/sin of it, so the default
+  outline is bit for bit the old one. Not a constructor argument (every pen starts upright); compared in
+  `operator==`.
+- **The nib per sample** (`nibAxis()`): without `TIP_TILT` the pen's angle; with it the stylus' lean
+  (`tiltNibAxis()`), and a sample without usable tilt keeps the previous nib or, at the start, **the
+  custom angle** (it was upright - the same at the default). That is what "greyed out while Tilt is on"
+  means in the core: Tilt wins wherever there is tilt; the custom angle is the fallback.
+- **Storage (toolModes).** One writer: `PenToolbar::hostSetNibAngle()` (`SumiHost::setPenNibAngle`,
+  `onChanged(PEN_CHANGED)` like Tilt), kept whatever the tip so it comes back with the chisel. Saved after
+  `markerunit`, the last word older builds read: ` nib <draw> <marker> <laser> <tape>` with `exactNumber()`.
+  An older build stops before it; a config without it keeps 90 (`loadModes()`).
+- **Qt UI** (`PenOptionsMenu.qml`): a "Custom angle" `StepperField` segment after Pen tip, for every chisel
+  (`PenState::nibAngleOffered`, no tilt hardware needed), steps of 5, a typed value in degrees;
+  `enabled: !pen.tiltNib`, and `StepperField` now draws its content at `Tokens.disabledContentOpacity` when
+  disabled (the field and buttons stop taking input with it). No ugui control.
+- **Centre on Line** is a `FilledStrokeBuilder` stroke, so it gets the nib with no extra code (its two
+  points carry the tilt, as before).
+- **Snapped lines and Draw Lines are shapes**, which were always a round-capped *stroked* centre line, even
+  with a chisel pen. Now a chisel pen's hold-to-snap result and its Draw Lines line are **chisel shapes**
+  (`ShapeParams::chisel` + `nibAngle`, `ScribbleArea::applyPenNib()`): `rebuildShapePath()` turns the
+  centre line into `FilledStrokeBuilder::chiselOutline()` - the flattened centre line, one
+  `addChiselNibSubpath()` per segment with one nib, a point not drawn out yet a dot - filled in the ink
+  colour, never stroked (`createShapeElement()`); `stroke-width` holds the nib's width, as on a chisel
+  stroke. The nib is the pen's angle, or with Tilt the chisel the stylus' at the press (Draw Lines) or the
+  stroke's last nib (`StrokeBuilder::lastNibAxis()`, hold-to-snap); it stays fixed while the line is drawn
+  out and edited. A dashed chisel pen keeps the stroked shape (dashes act on a stroke). The Shapes tool's
+  own shapes are untouched, as are shapes from any other tip. No pen class on the path (the pen classes
+  drive `toPenPoints()`), so erase is whole-shape and width/colour changes regenerate from the descriptor.
+- **Shape format.** `__shape="chisel:<id>"` plus `__shapenib="<degrees>"` (`shapeStringId()`,
+  `stripChiselShapePrefix()`); the sync item and the saved undo step the same (`<shapechanged
+  shape='chisel:line' nib='30'>`). The prefix is the compatibility: an older build does not know the id,
+  so it keeps the outline path as saved (draws right, just not editable as a shape) and ignores the sync
+  item - with a plain `line` id it would regenerate an unstroked, filled centre line, which is invisible.
+  Unprefixed shapes are written exactly as before. A rotation turns the nib with the shape
+  (`applyTransform()`), as a chisel stroke's corners turn.
+
+Test: `ScribbleTest::nibAngleTest()` - upright is exactly `(0, 1)`, a 45 degree pen's nibs read back at 45
+and the outline differs, Tilt without data draws the custom angle and with data ignores it, wrap, toolModes
+round trip (exact) and an old config upright; a Centre on Line stroke, a hold-to-snap line and a Draw Lines
+line at 30 degrees (the shapes filled not stroked, the nib read off the outline's corners, kept through an
+edit, a save and a reload), and a tilted Draw Lines press taking the stylus' 45.
+
 # Selection color, width and line style
 
 The selection popup carries a color swatch and a width item, and the shape tool's options row has the

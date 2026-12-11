@@ -334,6 +334,9 @@ were all refused. 240 Hz sampling by itself cost nothing.
   of the gesture is `MODE_NONE`.
 - **The shape is not left selected** after the pen lifts, unlike the shape tool's `shapeEditAfterDraw`:
   `clearSelOnly` is on by default, so a selection would swallow the next handwriting stroke.
+- A chisel pen's snapped shape is a **chisel shape** (`__shape="chisel:<id>"`, `__shapenib`): the filled
+  chisel outline of the centre line at the pen's nib angle - see
+  [pen-and-tools.md](pen-and-tools.md#custom-nib-angle-and-the-nib-on-lines-that-are-not-freehand).
 - Disabled for ephemeral, snap-to-grid and centre-on-line pens. A Draw Lines pen never reaches it: its
   press is the Line tool's gesture (see [pen-and-tools.md](pen-and-tools.md#draw-lines-the-pen-draws-line-shapes)).
 

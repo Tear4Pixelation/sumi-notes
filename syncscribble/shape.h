@@ -45,6 +45,13 @@ struct ShapeParams
   // not part of the descriptor: arrowhead size scales with the pen width, so buildPath needs it; it is
   //  read back from the node's stroke-width, not serialized separately
   Dim strokeWidth = 1;
+  // A chisel shape (a snapped or Draw Lines line drawn with a chisel pen, docs/agent/pen-and-tools.md
+  //  "Custom nib angle"): the path is the centre line's chisel outline with one nib at nibAngle (degrees,
+  //  ScribblePen::nibAngle's convention), filled in the ink color, never stroked.  Saved as
+  //  __shape="chisel:<id>" plus __shapenib, so an older build, which does not know the id, keeps the outline
+  //  as drawn instead of regenerating an unstroked centre line (which would be invisible).
+  bool chisel = false;
+  Dim nibAngle = 90;
 
   bool isValid() const { return id > SHAPE_NONE && id < SHAPE_COUNT; }
   bool rounded() const { return (flags & SHAPEFLAG_ROUNDED) && rx > 0; }
@@ -87,6 +94,11 @@ const ShapeDef* shapeDef(int id);
 // SHAPE_NONE if the string id is unknown.  Also accepts the ids of the shapes that became flags
 //  ("arrow", "rbox", "rpolyline"), returning the base shape and the flags they imply in extraFlags.
 int shapeIdByStringId(const char* id, int* extraFlags = NULL, Dim* tightness = NULL);
+// the id a shape is saved and sent by: the definition's, prefixed "chisel:" for a chisel shape
+std::string shapeStringId(const ShapeParams& params);
+// the id without a "chisel:" prefix, for shapeIdByStringId(); *chisel says whether it had one
+const char* stripChiselShapePrefix(const char* id, bool* chisel);
+static constexpr const char* CHISEL_SHAPE_PREFIX = "chisel:";
 // the three multi-point shapes, which share their points, handles and arrowheads
 bool shapeIsPolylineFamily(int id);
 

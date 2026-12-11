@@ -50,6 +50,8 @@ public:
   //  own centre line and widths, never the live path.  Returns true if the path changed (bounds already
   //  invalidated); with params disabled it does nothing, so Off is bit-identical to no call at all.
   virtual bool simplifyFinished(Element* elem, const StrokeSimplifyParams& params) { return false; }
+  // a chisel builder's nib axis at the last point so far; false for every other pen
+  virtual bool lastNibAxis(Point* axisOut) const { return false; }
 
   static StrokeBuilder* create(const ScribblePen& pen);
   static Point calcCom(SvgNode* node, Path2D* path);
@@ -100,6 +102,19 @@ public:
   //  down the page, as the fixed nib's (0, w)), so nibs along a stroke interpolate without passing zero
   static Point orientNib(Point nib, const Point* previous);
   static constexpr Dim CHISEL_ASPECT_RATIO = 4;
+  // the unit nib axis for a nib angle (ScribblePen::nibAngle, degrees counterclockwise from the page's
+  //  horizontal as seen); the upright angle gives exactly (0, 1), the fixed nib's axis
+  static Point nibAxisForAngle(Dim degrees);
+  // ... and back: the angle of a nib axis, in [0, 180)
+  static Dim nibAngleOf(Point axis);
+  // the nib axis a stylus tilt (degrees, as QTabletEvent's xTilt/yTilt) asks for: across the lean.  False
+  //  when the pen is held too upright to have a lean (or the device reports none)
+  static bool tiltNibAxis(Dim tiltX, Dim tiltY, Point* axisOut);
+  // a chisel outline along every segment of `centreline` (flattened), with one nib throughout: what a
+  //  chisel shape (ShapeParams::chisel) draws, one addChiselNibSubpath() per segment, a lone point a dot
+  static Path2D chiselOutline(const Path2D& centreline, Point nib);
+  // the nib the stroke drawn so far ends with (chisel only): a hold-to-snap shape keeps it
+  bool lastNibAxis(Point* axisOut) const override;
 
 protected:
   void addPoint(const StrokePoint& pt) override;
@@ -107,7 +122,7 @@ protected:
 
 private:
   void assembleFlatStroke();
-  // the unit nib axis for a sample: upright, or with TIP_TILT across the stylus' lean
+  // the unit nib axis for a sample: the pen's nib angle, or with TIP_TILT across the stylus' lean
   Point nibAxis(const StrokePoint& pt) const;
 
   ScribblePen pen;

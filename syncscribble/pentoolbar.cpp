@@ -1561,6 +1561,17 @@ void PenToolbar::hostSetTiltNib(bool on) {
   if (onChanged)
     onChanged(PEN_CHANGED);
 }
+
+// the one writer of a pen's nib angle; kept with the pen whatever its tip, like TIP_TILT, so it comes
+//  back with the chisel.  Offered whatever Tilt the chisel says (greyed out while it is on, in the UI only)
+void PenToolbar::hostSetNibAngle(Dim degrees) {
+  Dim angle = ScribblePen::normalizedNibAngle(degrees);
+  if (mode != PEN_MODE || pen.nibAngle == angle)
+    return;
+  pen.nibAngle = angle;
+  if (onChanged)
+    onChanged(PEN_CHANGED);
+}
 #endif
 
 void PenToolbar::updateColor() {

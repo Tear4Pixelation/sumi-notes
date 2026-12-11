@@ -12,7 +12,7 @@ place", "Only the quick settings write a pen") and [themes.md](themes.md).
 
 | What | Source of truth | Saved as (global config) | Copies |
 |---|---|---|---|
-| each draw tool's pen (width, unit flag, colour, tip...) | `ScribbleMode::drawPen` / `highlightPen` / `ephemeralPen` / `tapePen` | `toolModes` (`saveModes()`) | `ScribbleApp::currPen` (the active tool's), `PenToolbar::pen` (what the row shows) |
+| each draw tool's pen (width, unit flag, colour, tip, chisel nib angle...) | `ScribbleMode::drawPen` / `highlightPen` / `ephemeralPen` / `tapePen` | `toolModes` (`saveModes()`; the nib angles in the trailing `nib` section) | `ScribbleApp::currPen` (the active tool's), `PenToolbar::pen` (what the row shows) |
 | width presets, one list per draw tool, with its unit | `PenToolbar::savedWidths` / `savedMarkerWidths` / `savedEphemeralWidths` / `savedTapeWidths` (`WidthPresets`) | same names, `rel:`/`abs:` + numbers | none |
 | swatch row (shared by all draw tools) | `PenToolbar::swatches` (`ColorRef`) | `savedSwatches` | none |
 | each draw tool's colour as a theme slot | `ScribbleApp::penColorRefs[DRAWTOOL_*]` | `penColorRefs` | none |

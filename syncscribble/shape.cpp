@@ -501,6 +501,21 @@ int shapeIdByStringId(const char* id, int* extraFlags, Dim* tightness)
   return SHAPE_NONE;
 }
 
+std::string shapeStringId(const ShapeParams& params)
+{
+  const ShapeDef* def = shapeDef(params.id);
+  if(!def)
+    return "";
+  return params.chisel ? std::string(CHISEL_SHAPE_PREFIX) + def->id : std::string(def->id);
+}
+
+const char* stripChiselShapePrefix(const char* id, bool* chisel)
+{
+  size_t prefixLength = strlen(CHISEL_SHAPE_PREFIX);
+  *chisel = id && strncmp(id, CHISEL_SHAPE_PREFIX, prefixLength) == 0;
+  return *chisel ? id + prefixLength : id;
+}
+
 Path2D buildShapePath(const ShapeParams& params)
 {
   const ShapeDef* def = shapeDef(params.id);

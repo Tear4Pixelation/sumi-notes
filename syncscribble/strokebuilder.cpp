@@ -283,23 +283,77 @@ Point FilledStrokeBuilder::orientNib(Point nib, const Point* previous)
   return nib;
 }
 
+// The fixed nib at an angle: upright (90) is (0, 1) exactly, not cos/sin of it, so the default pen's outline
+//  stays bit for bit what it always was.  y grows down the page, so "counterclockwise as seen" is -y.
+Point FilledStrokeBuilder::nibAxisForAngle(Dim degrees)
+{
+  if(degrees == ScribblePen::UPRIGHT_NIB_ANGLE)
+    return Point(0, 1);
+  Dim radians = degToRad(degrees);
+  return orientNib(Point(std::cos(radians), -std::sin(radians)), NULL);
+}
+
+Dim FilledStrokeBuilder::nibAngleOf(Point axis)
+{
+  if(axis.x == 0)
+    return ScribblePen::UPRIGHT_NIB_ANGLE;
+  return ScribblePen::normalizedNibAngle(std::atan2(-axis.y, axis.x)*180/M_PI);
+}
+
 // Tilt the chisel (TIP_TILT): the nib's long axis lies across the direction the stylus leans - its azimuth,
 //  from Qt's xTilt/yTilt in degrees (the Apple Pencil's azimuth and altitude become the same through Qt).
-//  A pen held upright has no lean to read (the azimuth is noise), and a device without tilt reports 0, 0:
-//  such a sample keeps the stroke's previous nib, or the fixed upright one when there is none yet.
-Point FilledStrokeBuilder::nibAxis(const StrokePoint& pt) const
+//  A pen held upright has no lean to read (the azimuth is noise), and a device without tilt reports 0, 0.
+bool FilledStrokeBuilder::tiltNibAxis(Dim tiltX, Dim tiltY, Point* axisOut)
 {
   static constexpr Dim MIN_TILT_DEGREES = 2;
-  const Point upright(0, 1);
-  if(!pen.hasFlag(ScribblePen::TIP_TILT))
-    return upright;
-  const Point* previous = nibs.empty() ? NULL : &nibs.back();
-  if(std::hypot(pt.tiltX, pt.tiltY) < MIN_TILT_DEGREES)
-    return previous ? *previous : upright;
+  if(std::hypot(tiltX, tiltY) < MIN_TILT_DEGREES)
+    return false;
   auto leanOf = [](Dim degrees) { return std::tan(degToRad(std::min(std::max(degrees, Dim(-85)), Dim(85)))); };
-  Point lean(leanOf(pt.tiltX), leanOf(pt.tiltY));
-  Point axis = Point(-lean.y, lean.x)/lean.dist();
+  Point lean(leanOf(tiltX), leanOf(tiltY));
+  *axisOut = Point(-lean.y, lean.x)/lean.dist();
+  return true;
+}
+
+// Without TIP_TILT every sample has the pen's own nib (its angle, upright by default).  With it, a sample
+//  without a usable tilt keeps the stroke's previous nib, or the pen's own when there is none yet - so a
+//  device without tilt draws exactly the fixed chisel.
+Point FilledStrokeBuilder::nibAxis(const StrokePoint& pt) const
+{
+  if(!pen.hasFlag(ScribblePen::TIP_TILT))
+    return nibAxisForAngle(pen.nibAngle);
+  const Point* previous = nibs.empty() ? NULL : &nibs.back();
+  Point axis;
+  if(!tiltNibAxis(pt.tiltX, pt.tiltY, &axis))
+    return previous ? *previous : nibAxisForAngle(pen.nibAngle);
   return orientNib(axis, previous);
+}
+
+bool FilledStrokeBuilder::lastNibAxis(Point* axisOut) const
+{
+  if(style != Chisel || nibs.empty())
+    return false;
+  *axisOut = nibs.back();
+  return true;
+}
+
+Path2D FilledStrokeBuilder::chiselOutline(const Path2D& centreline, Point nib)
+{
+  Path2D outline;
+  for(const Path2D& subpath : centreline.toFlat().getSubPaths()) {
+    if(subpath.empty())
+      continue;
+    bool drawn = false;
+    for(int ii = 1; ii < subpath.size(); ++ii) {
+      if(subpath.point(ii) != subpath.point(ii-1)) {
+        addChiselNibSubpath(outline, subpath.point(ii-1), nib, subpath.point(ii), nib);
+        drawn = true;
+      }
+    }
+    // a line not drawn out yet (the press of Draw Lines) is the nib itself, as a chisel stroke's first point
+    if(!drawn)
+      addChiselNibSubpath(outline, subpath.point(0), nib, subpath.point(0), nib);
+  }
+  return outline;
 }
 
 // we could consider spliting FilledStrokeBuilder into separate classes for Flat, Round, and Chisel pens, but

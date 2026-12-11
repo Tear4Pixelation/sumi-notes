@@ -1878,12 +1878,19 @@ Element* ScribbleArea::createShapeElement(const ShapeParams& params)
   ScribblePen resolved = resolvedPen(params.points.empty() ? Point(NaN, NaN) : params.points.front());
   const ScribblePen* pen = &resolved;
   SvgPath* svgPath = new SvgPath();
-  svgPath->setAttr<color_t>("fill", Color::NONE);
-  setSvgStrokeColor(svgPath, pen->color);
-  svgPath->setAttr<float>("stroke-width", pen->width);
-  svgPath->setAttr<int>("stroke-linecap", Painter::RoundCap);
-  svgPath->setAttr<int>("stroke-linejoin", Painter::RoundJoin);
-  if(pen->dash > 0) {
+  // a chisel shape is a filled outline like a chisel stroke: stroke-width only holds the nib's width
+  if(params.chisel) {
+    setSvgFillColor(svgPath, pen->color);
+    svgPath->setAttr<float>("stroke-width", pen->width);
+  }
+  else {
+    svgPath->setAttr<color_t>("fill", Color::NONE);
+    setSvgStrokeColor(svgPath, pen->color);
+    svgPath->setAttr<float>("stroke-width", pen->width);
+    svgPath->setAttr<int>("stroke-linecap", Painter::RoundCap);
+    svgPath->setAttr<int>("stroke-linejoin", Painter::RoundJoin);
+  }
+  if(pen->dash > 0 && !params.chisel) {
     std::string dashes(pen->gap > 0 ? fstring("%f %f", pen->dash, pen->gap) : fstring("%f", pen->dash));
     svgPath->setAttribute("stroke-dasharray", dashes.c_str());
   }
@@ -1896,6 +1903,17 @@ Element* ScribbleArea::createShapeElement(const ShapeParams& params)
   Element* shape = new Element(svgPath);
   shape->setShapeParams(params);
   return shape;
+}
+
+// dashed pens keep the stroked shape: a dash pattern acts on a stroke, and a chisel outline is a fill
+void ScribbleArea::applyPenNib(ShapeParams& params, const Point* tiltAxis) const
+{
+  const ScribblePen* pen = currPen();
+  if(!pen->hasFlag(ScribblePen::TIP_CHISEL) || pen->dash > 0)
+    return;
+  params.chisel = true;
+  params.nibAngle = pen->hasFlag(ScribblePen::TIP_TILT) && tiltAxis ?
+      FilledStrokeBuilder::nibAngleOf(*tiltAxis) : pen->nibAngle;
 }
 
 Point ScribbleArea::snapShapePoint(Point pos) const
@@ -2338,6 +2356,10 @@ bool ScribbleArea::snapStroke()
     return false;
   }
 
+  // the nib the ink ended with: the pen's angle, or the stylus' with Tilt the chisel
+  Point tiltAxis;
+  bool hasTiltAxis = scribbleDoc->strokeBuilder && scribbleDoc->strokeBuilder->lastNibAxis(&tiltAxis);
+  applyPenNib(params, hasTiltAxis ? &tiltAxis : NULL);
   discardStrokeBuilder();
   currStroke = createShapeElement(params);
   snapParams = currStroke->shapeParams();
@@ -4238,8 +4260,13 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     }
     ShapeParams params = newShapeParams(shapeid, pos);
     // the arrowhead toggles live on the shape options row, which the pen does not show
-    if(drawLinesGesture)
+    if(drawLinesGesture) {
       params.flags &= ~(SHAPEFLAG_HEADSTART | SHAPEFLAG_HEADEND);
+      // a chisel pen's line is drawn with its nib, at the stylus' tilt on the press with Tilt the chisel
+      Point tiltAxis;
+      bool hasTiltAxis = FilledStrokeBuilder::tiltNibAxis(event.points[0].tiltX, event.points[0].tiltY, &tiltAxis);
+      applyPenNib(params, hasTiltAxis ? &tiltAxis : NULL);
+    }
     currStroke = createShapeElement(params);
     break;
   }

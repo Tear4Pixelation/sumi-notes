@@ -219,6 +219,7 @@ public:
   Q_INVOKABLE void setPenDrawLines(bool on);
   Q_INVOKABLE void setPenDashStyle(int style);
   Q_INVOKABLE void setPenTiltNib(bool on);
+  Q_INVOKABLE void setPenNibAngle(double degrees);
   QStringList tabs() const { return m_tabs; }
   int activeTab() const;
   // the sidebar's folded outline entries of the active document, as the QML's entry keys (config sidebarFolds)

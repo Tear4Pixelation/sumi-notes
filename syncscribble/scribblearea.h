@@ -612,6 +612,9 @@ protected:
   Point tapPastePos;  // dim coordinates
   void selectTapped(Element* target);
   Element* createShapeElement(const ShapeParams& params);
+  // a chisel pen's snapped or Draw Lines shape carries the pen's nib (ShapeParams::chisel): its set angle,
+  //  or with Tilt the chisel the stylus' nib (tiltAxis, when there is one).  Any other pen: unchanged
+  void applyPenNib(ShapeParams& params, const Point* tiltAxis) const;
   void cancelShape();
   Point snapShapePoint(Point pos) const;
   // soft 45 degree snap of point index of a line or polyline (shapeAngleSnap); see snapShapeAngle().

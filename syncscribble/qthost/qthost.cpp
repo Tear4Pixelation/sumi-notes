@@ -370,6 +370,8 @@ bool penState(PenState* out)
   out->tiltOffered = out->penMode && pen.hasFlag(ScribblePen::TIP_CHISEL)
       && ScribbleApp::cfg->Bool("penReportsTilt");
   out->tiltNib = pen.hasFlag(ScribblePen::TIP_TILT);
+  out->nibAngleOffered = out->penMode && pen.hasFlag(ScribblePen::TIP_CHISEL);
+  out->nibAngle = pen.nibAngle;
   return true;
 }
 
@@ -412,6 +414,7 @@ void setPenSnapToGrid(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar-
 void setPenDrawLines(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetDrawLines(on); }
 void setPenDashStyle(int style) { if(PenToolbar* toolbar = penToolbar()) toolbar->setDashStyle(style); }
 void setPenTiltNib(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetTiltNib(on); }
+void setPenNibAngle(double degrees) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetNibAngle(degrees); }
 
 // --- commands
 

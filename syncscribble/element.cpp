@@ -882,6 +882,11 @@ void Element::applyTransform(const ScribbleTransform& tf)
       // a non-uniform scale legitimately makes rx and ry diverge; that is representable, so keep it
       params.rx *= std::abs(tf.xscale());
       params.ry *= std::abs(tf.yscale());
+      // a chisel shape's nib turns with it, like a chisel stroke's (whose corners are transformed)
+      if(params.chisel && tf.isRotating()) {
+        Point axis = FilledStrokeBuilder::nibAxisForAngle(params.nibAngle);
+        params.nibAngle = FilledStrokeBuilder::nibAngleOf(pttf.map(axis) - pttf.map(Point(0, 0)));
+      }
       setShapeParams(params);
     }
     else
@@ -1066,11 +1071,16 @@ void Element::updateFromNode()
   // shape descriptor; when present the rendered path is regenerated from it rather than trusted
   int aliasFlags = 0;
   Dim aliasTight = -1;
-  int shapeid = shapeIdByStringId(node->getStringAttr("__shape"), &aliasFlags, &aliasTight);
+  bool chiselShape = false;
+  const char* shapeStr = stripChiselShapePrefix(node->getStringAttr("__shape"), &chiselShape);
+  int shapeid = shapeIdByStringId(shapeStr, &aliasFlags, &aliasTight);
   const ShapeDef* def = shapeDef(shapeid);
   if(def && isPathElement()) {
     ShapeParams shape;
     shape.id = shapeid;
+    shape.chisel = chiselShape;
+    if(chiselShape)
+      shape.nibAngle = ScribblePen::normalizedNibAngle(toReal(node->getStringAttr("__shapenib"), ScribblePen::UPRIGHT_NIB_ANGLE));
     parseShapePoints(node->getStringAttr("__shapepts"), shape.points);
     shape.rx = toReal(node->getStringAttr("__shaperx"), 0);
     shape.ry = toReal(node->getStringAttr("__shapery"), 0);
@@ -1099,6 +1109,10 @@ void Element::rebuildShapePath()
   shape.strokeWidth = node->getFloatAttr("stroke-width", 1);
   Path2D* path = static_cast<SvgPath*>(node)->path();
   *path = buildShapePath(shape);
+  // a chisel shape is the outline a chisel pen would draw along it, with its one nib (filled, not stroked)
+  if(shape.chisel)
+    *path = FilledStrokeBuilder::chiselOutline(*path,
+        FilledStrokeBuilder::nibAxisForAngle(shape.nibAngle)*shape.strokeWidth);
   // not releasePenPoints(): this runs inside applyTransform(), which holds on to the Extra
   std::vector<PenPoint>().swap(m_extra->penPoints);
   node->invalidate(false);
@@ -1456,6 +1470,7 @@ void Element::dropShape()
   node->removeAttr("__shapery");
   node->removeAttr("__shapetight");
   node->removeAttr("__shapeflags");
+  node->removeAttr("__shapenib");
 }
 
 void Element::serializeAttr(SvgWriter* writer)
@@ -1547,7 +1562,9 @@ void Element::serializeAttr(SvgWriter* writer)
         fstring("0x%x%08x", uint32_t(m_timestamp >> 32), uint32_t(m_timestamp)).c_str());
   if(isShape()) {
     const ShapeParams& shape = m_extra->shape;
-    node->setAttr("__shape", shapeDef(shape.id)->id);
+    node->setAttr("__shape", shapeStringId(shape).c_str());
+    if(shape.chisel)
+      node->setAttr<Dim>("__shapenib", shape.nibAngle);
     node->setAttr("__shapepts", serializeShapePoints(shape.points).c_str());
     if(shape.rx != 0 || shape.ry != 0) {
       node->setAttr<Dim>("__shaperx", shape.rx);

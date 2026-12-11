@@ -116,6 +116,11 @@ public:
   //  nib across the lean, read back by toPenPoints() and kept through a width change, tilt kept by the
   //  smoothing filter, and the first tilted pen sample sets penReportsTilt
   int tiltChiselTest();
+  // Custom nib angle (ScribblePen::nibAngle): the upright default is the old nib exactly, a set angle turns
+  //  the outline, Tilt the chisel overrides it (falling back to it without tilt data), it is saved in
+  //  toolModes, and Centre on Line, a hold-to-snap line and a Draw Lines line all carry it - the shapes as
+  //  chisel shapes that keep the angle through an edit, a save and a reload
+  int nibAngleTest();
   // hold-to-snap: a held stroke becomes a shape, the rest of the gesture scales it, and the shape as
   // recognized is its own undo step; a held scratch-out erases what it covers
   int shapeSnapTest();

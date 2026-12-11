@@ -16,6 +16,8 @@ Item {
     signal edited(string text)
 
     anchors.fill: parent
+    // disabled (enabled: false, which also stops its buttons and field): its content at the disabled opacity
+    opacity: enabled ? 1 : Tokens.disabledContentOpacity
 
     TooltipHover {
         target: stepper
