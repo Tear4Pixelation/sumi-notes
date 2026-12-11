@@ -729,9 +729,15 @@ unsigned long long uiStateHash()
   //  "Pan and zoom performance")
   // the navigation bar's time range setting; its text is the current page's (pageStateHash)
   mix(hash, ScribbleApp::cfg->Int("displayTimeRange"));
-  mix(hash, app->hostSelPopupOpen);
-  mix(hash, app->hostSelPopupPasteOnly);
-  mix(hash, std::hash<double>()(app->hostSelPopupPos.x) ^ std::hash<double>()(app->hostSelPopupPos.y));
+  // whether the selection bar shows, not where: it follows a pan or pinch, which must not re-read the whole UI
+  //  each step - SumiCanvas reads its place every poll while it is up (selectionPopupPosChanged)
+  {
+    float popupX, popupY;
+    bool pasteOnly = false;
+    bool popupOpen = selectionPopup(&popupX, &popupY, &pasteOnly);
+    mix(hash, popupOpen);
+    mix(hash, popupOpen && pasteOnly);
+  }
   ScribbleArea* area = activeArea();
   mix(hash, area && area->hasSelection());
   // the Paper Patch panel: the region's place (it follows panning, zooming and resizing) and its params
@@ -1082,18 +1088,33 @@ bool selectionPopup(float* x, float* y, bool* pasteOnly)
 {
   ScribbleApp* app = ScribbleApp::app;
   SvgGui* gui = Application::gui;
-  if(!app || !gui || !app->hostSelPopupOpen)
-    return false;
-  // a selection cleared by anything but a canvas press (Escape, a tool switch, undo) takes the popup with it
   ScribbleArea* area = activeArea();
-  if(!app->hostSelPopupPasteOnly && !(area && area->hasSelection())) {
-    app->hostSelPopupOpen = false;
+  if(!app || !gui || !area)
     return false;
+  // A selection's bar is derived, never opened or closed: up whenever the selection exists and nothing is
+  //  manipulating it (docs/agent/qt-spike.md, "Selection popup").  Clearing the selection, by any path, is
+  //  what hides it
+  Point pos;
+  bool selected = false;
+  bool shown = area->hostSelBarPlace(&pos, &selected);
+  if(selected) {
+    app->hostSelPopupOpen = false;  // a tap-paste popup does not come back after the selection
+    if(!shown || !ScribbleApp::cfg->Bool("popupToolbar"))
+      return false;
+    *pasteOnly = false;
+  }
+  else {
+    // the popups with no selection (tap-paste): opened by showSelToolbar, closed by a press on the canvas
+    if(!app->hostSelPopupOpen || !app->hostSelPopupPasteOnly) {
+      app->hostSelPopupOpen = false;
+      return false;
+    }
+    pos = app->hostSelPopupPos;
+    *pasteOnly = true;
   }
   // UI units to the canvas's logical pixels: the inverse of hostPointer's scaling
-  *x = float(app->hostSelPopupPos.x/gui->inputScale);
-  *y = float(app->hostSelPopupPos.y/gui->inputScale);
-  *pasteOnly = app->hostSelPopupPasteOnly;
+  *x = float(pos.x/gui->inputScale);
+  *y = float(pos.y/gui->inputScale);
   return true;
 }
 
