@@ -276,24 +276,51 @@ static std::vector<unsigned int> makeShadedPage(int width, int height, bool with
   return pixels;
 }
 
+static unsigned char* pixelBytes(std::vector<unsigned int>& pixels, int width, int x, int y)
+{
+  return (unsigned char*)&pixels[size_t(y)*width + x];
+}
+
+// multiply a rectangle by a color (0-255 per channel = 0-1), as ink, highlighter or a shadow would
+static void multiplyRect(std::vector<unsigned int>& pixels, int width, int left, int top, int right, int bottom,
+    float red, float green, float blue)
+{
+  for(int y = top; y < bottom; ++y) {
+    for(int x = left; x < right; ++x) {
+      unsigned char* pixel = pixelBytes(pixels, width, x, y);
+      pixel[0] = (unsigned char)(pixel[0]*red/255);
+      pixel[1] = (unsigned char)(pixel[1]*green/255);
+      pixel[2] = (unsigned char)(pixel[2]*blue/255);
+    }
+  }
+}
+
+static std::vector<unsigned int> makePlainPage(int width, int height, unsigned char red, unsigned char green,
+    unsigned char blue)
+{
+  std::vector<unsigned int> pixels(size_t(width)*height);
+  for(int y = 0; y < height; ++y) {
+    for(int x = 0; x < width; ++x) {
+      unsigned char* pixel = pixelBytes(pixels, width, x, y);
+      pixel[0] = red;  pixel[1] = green;  pixel[2] = blue;  pixel[3] = 255;
+    }
+  }
+  return pixels;
+}
+
 static void testFlattenIllumination()
 {
   const int width = 240, height = 180;
-  const int radius = defaultBlurRadius(width, height);
 
   // 1. a pure shading ramp is entirely illumination, so all of it should divide out to white.  Only the
-  //    interior is checked: near the edges the box is clipped and no longer centered on the pixel, so the
-  //    background estimate is legitimately biased there.
+  //    interior is checked: at the edges the closing's window is clipped, which biases it slightly
   {
     std::vector<unsigned int> page = makeShadedPage(width, height, false);
-    flattenIllumination(page.data(), width, height, radius, true);
-    const unsigned char* bytes = (const unsigned char*)page.data();
+    flattenIllumination(page.data(), width, height, true);
     int worstError = 0;
     for(int y = 0; y < height; ++y) {
-      for(int x = radius; x < width - radius; ++x) {
-        int value = bytes[(size_t(y)*width + x)*4];
-        worstError = std::max(worstError, std::abs(value - 255));
-      }
+      for(int x = 12; x < width - 12; ++x)
+        worstError = std::max(worstError, std::abs(pixelBytes(page, width, x, y)[0] - 255));
     }
     checkTrue(worstError <= 3, "flattening a pure shading ramp should give white");
     if(worstError > 3)
@@ -306,90 +333,209 @@ static void testFlattenIllumination()
     std::vector<unsigned int> page = makeShadedPage(width, height, true);
     // before: the darkest background on the right is brighter than the text on the left, so no single
     //  global threshold could separate them.  This is the condition the filter has to fix.
-    const unsigned char* before = (const unsigned char*)page.data();
-    int leftText = before[(size_t(height/2)*width + 22)*4];
-    int rightBackground = before[(size_t(10)*width + width - radius - 1)*4];
+    int leftText = pixelBytes(page, width, 22, height/2)[0];
+    int rightBackground = pixelBytes(page, width, width - 30, 10)[0];
     checkTrue(leftText < rightBackground, "test image should have overlapping text and background levels");
 
-    flattenIllumination(page.data(), width, height, radius, true);
-    const unsigned char* bytes = (const unsigned char*)page.data();
-    // background sampled well away from the blocks
+    flattenIllumination(page.data(), width, height, true);
     int worstBackground = 0;
-    for(int x = radius; x < width - radius; ++x) {
-      int value = bytes[(size_t(5)*width + x)*4];
-      worstBackground = std::max(worstBackground, std::abs(value - 255));
-    }
+    for(int x = 0; x < width; ++x)
+      worstBackground = std::max(worstBackground, std::abs(pixelBytes(page, width, x, 5)[0] - 255));
     checkTrue(worstBackground <= 20, "background should flatten to near white with text present");
-    // every block, on the dim side and the bright side alike, must still be clearly dark
     int brightestText = 0;
-    for(int blockX = 60; blockX + 8 < width - radius; blockX += 40) {
+    for(int blockX = 20; blockX + 8 < width; blockX += 40) {
       for(int x = blockX + 2; x < blockX + 6; ++x)
-        brightestText = std::max(brightestText, int(bytes[(size_t(height/2 + 4)*width + x)*4]));
+        brightestText = std::max(brightestText, int(pixelBytes(page, width, x, height/2 + 4)[0]));
     }
-    checkTrue(brightestText < 180, "text should stay dark after flattening");
-    if(brightestText >= 180)
+    checkTrue(brightestText < 100, "text should stay dark after flattening");
+    if(brightestText >= 100)
       printf("   brightest text pixel was %d\n", brightestText);
   }
 
-  // 3. alpha must be left alone
+  // 3. a hard shadow edge (a hand or the phone, close to the page): the paper must come out white right
+  //    up to the edge on both sides.  A blur wide enough to ignore text smears the edge into a grey and a
+  //    bright band each as wide as its radius - the old filter left a band ~1/12 of the page wide.
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 236, 234, 228);
+    multiplyRect(page, width, width/2, 0, width, height, 128, 128, 128);
+    for(int blockX = 20; blockX + 8 < width; blockX += 24)
+      multiplyRect(page, width, blockX, 40, blockX + 6, 48, 40, 40, 40);
+    flattenIllumination(page.data(), width, height, false);
+    int darkestPaper = 255;
+    for(int y = 60; y < height; ++y) {
+      for(int x = 0; x < width; ++x) {
+        if(std::abs(x - width/2) > 8)
+          darkestPaper = std::min(darkestPaper, int(pixelBytes(page, width, x, y)[1]));
+      }
+    }
+    checkTrue(darkestPaper >= 225, "paper beside a hard shadow edge should flatten to white");
+    if(darkestPaper < 225)
+      printf("   darkest paper pixel beside the shadow edge was %d\n", darkestPaper);
+    // and the text in the shadow is as dark as the text in the light
+    int litText = pixelBytes(page, width, 22, 44)[1], shadowText = pixelBytes(page, width, 20 + 24*6 + 2, 44)[1];
+    checkTrue(std::abs(litText - shadowText) <= 12, "text in a shadow should match text in the light");
+  }
+
+  // 4. a highlighter stroke is wider than any pen line: blurring counted it as background and bleached it,
+  //    the closing on the brightest channel does not see it at all
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 240, 238, 232);
+    multiplyRect(page, width, 20, 70, 220, 100, 255, 240, 80);  // yellow, 30 px tall
+    flattenIllumination(page.data(), width, height, false);
+    const unsigned char* highlight = pixelBytes(page, width, 120, 85);
+    checkTrue(highlight[2] < 120 && highlight[0] > 230, "a highlighter stroke should stay yellow");
+    if(!(highlight[2] < 120 && highlight[0] > 230))
+      printf("   highlighter came out %d,%d,%d\n", highlight[0], highlight[1], highlight[2]);
+  }
+
+  // 5. a warm lamp: the paper should come out neutral, and the cast must not be taken from the ink
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 250, 220, 170);
+    multiplyRect(page, width, 30, 30, 200, 60, 40, 60, 180);  // a block of blue ink
+    flattenIllumination(page.data(), width, height, false);
+    const unsigned char* paper = pixelBytes(page, width, 120, 120);
+    checkTrue(std::abs(paper[0] - paper[2]) <= 6 && paper[1] >= 245, "a lamp's color cast should be removed");
+    const unsigned char* ink = pixelBytes(page, width, 120, 45);
+    checkTrue(ink[2] > ink[0] + 60, "blue ink should stay blue after removing the cast");
+  }
+
+  // 6. a photo printed on the page is much darker than paper, and much larger than the closing: it must be
+  //    filled in from the paper around it, not taken as a deep shadow and brightened to paper white
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 240, 240, 240);
+    multiplyRect(page, width, 60, 50, 180, 130, 60, 70, 80);
+    flattenIllumination(page.data(), width, height, false);
+    checkTrue(pixelBytes(page, width, 120, 90)[0] < 100, "a dark printed area should stay dark");
+  }
+
+  // 7. alpha must be left alone
   {
     std::vector<unsigned int> page = makeShadedPage(width, height, true);
     unsigned char* bytes = (unsigned char*)page.data();
     bytes[3] = 0;  // make one pixel transparent
-    flattenIllumination(page.data(), width, height, radius, false);
+    flattenIllumination(page.data(), width, height, false);
     checkTrue(bytes[3] == 0, "flattening should not touch alpha");
     checkTrue(bytes[(size_t(5)*width + 100)*4 + 3] == 255, "opaque pixels should stay opaque");
   }
 }
 
-static void testLevelsAndGreyscale()
+static void testWhitenAndSharpen()
 {
-  const int width = 64, height = 48;
-  // an image whose levels all sit in a narrow band, which is what a flat, low contrast scan looks like
-  std::vector<unsigned int> pixels(size_t(width)*height);
-  unsigned char* bytes = (unsigned char*)pixels.data();
-  for(int ii = 0; ii < width*height; ++ii) {
-    unsigned char value = (unsigned char)(100 + (ii % 51));  // 100 .. 150
-    bytes[ii*4 + 0] = value;  bytes[ii*4 + 1] = value;  bytes[ii*4 + 2] = value;  bytes[ii*4 + 3] = 255;
+  const int width = 200, height = 160;
+  // paper noise goes to white, pencil is kept, ink keeps its hue
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 255, 255, 255);
+    for(int y = 0; y < height; ++y) {
+      for(int x = 0; x < width; ++x) {
+        unsigned char* pixel = pixelBytes(page, width, x, y);
+        int noise = int((x*7 + y*13) % 9);  // 0..8 levels below white
+        pixel[0] = pixel[1] = pixel[2] = (unsigned char)(255 - noise);
+      }
+    }
+    multiplyRect(page, width, 20, 20, 180, 24, 185, 185, 185);  // pencil: darkness ~70
+    multiplyRect(page, width, 20, 60, 180, 66, 40, 60, 180);    // blue ink
+    multiplyRect(page, width, 20, 100, 180, 106, 20, 20, 20);   // black ink
+    whitenPaper(page.data(), width, height);
+    int darkestPaper = 255;
+    for(int x = 0; x < width; ++x)
+      darkestPaper = std::min(darkestPaper, int(pixelBytes(page, width, x, 140)[0]));
+    checkTrue(darkestPaper == 255, "whitenPaper should turn paper noise pure white");
+    int pencil = pixelBytes(page, width, 100, 22)[0];
+    checkTrue(pencil <= 195, "whitenPaper should keep a light pencil line");
+    if(pencil > 195)
+      printf("   pencil came out %d\n", pencil);
+    const unsigned char* blue = pixelBytes(page, width, 100, 62);
+    checkTrue(blue[2] > blue[0] + 80, "whitenPaper should keep the hue of colored ink");
   }
-  stretchLevels(pixels.data(), width, height, 0.5, 99.5);
-  int lowest = 255, highest = 0;
-  for(int ii = 0; ii < width*height; ++ii) {
-    lowest = std::min(lowest, int(bytes[ii*4]));
-    highest = std::max(highest, int(bytes[ii*4]));
+  // faded ink is darkened; a blank page with only noise is not stretched into ink
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 255, 255, 255);
+    for(int row = 0; row < 8; ++row)
+      multiplyRect(page, width, 20, 20 + row*16, 180, 26 + row*16, 150, 150, 150);  // darkness ~100
+    whitenPaper(page.data(), width, height);
+    checkTrue(pixelBytes(page, width, 100, 22)[0] < 110, "whitenPaper should darken faded ink");
+    std::vector<unsigned int> blank = makePlainPage(width, height, 250, 250, 250);
+    whitenPaper(blank.data(), width, height);
+    checkTrue(pixelBytes(blank, width, 100, 80)[0] == 255, "a blank page should come out white");
   }
-  checkTrue(lowest <= 8, "stretchLevels should push the darkest pixels to black");
-  checkTrue(highest >= 247, "stretchLevels should push the brightest pixels to white");
-
+  // unsharp mask steepens an edge and leaves flat areas alone
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 220, 220, 220);
+    multiplyRect(page, width, 100, 0, width, height, 100, 100, 100);
+    sharpenLuma(page.data(), width, height, 0.6f);
+    checkTrue(pixelBytes(page, width, 50, 80)[0] == 220, "sharpening should not change a flat area");
+    checkTrue(pixelBytes(page, width, 99, 80)[0] > 220 && pixelBytes(page, width, 100, 80)[0] < 86,
+        "sharpening should steepen an edge");
+  }
   // greyscale must set all three channels to the luma, and leave alpha alone
-  std::vector<unsigned int> colored(4);
-  unsigned char* colorBytes = (unsigned char*)colored.data();
-  for(int ii = 0; ii < 4; ++ii) {
-    colorBytes[ii*4 + 0] = 255;  colorBytes[ii*4 + 1] = 0;
-    colorBytes[ii*4 + 2] = 0;    colorBytes[ii*4 + 3] = 128;
+  {
+    std::vector<unsigned int> colored(4);
+    unsigned char* colorBytes = (unsigned char*)colored.data();
+    for(int ii = 0; ii < 4; ++ii) {
+      colorBytes[ii*4 + 0] = 255;  colorBytes[ii*4 + 1] = 0;
+      colorBytes[ii*4 + 2] = 0;    colorBytes[ii*4 + 3] = 128;
+    }
+    toGreyscale(colored.data(), 4, 1);
+    checkTrue(colorBytes[0] == colorBytes[1] && colorBytes[1] == colorBytes[2],
+        "greyscale should equalize the channels");
+    checkTrue(colorBytes[0] > 60 && colorBytes[0] < 90, "pure red should give roughly 0.3 luma");
+    checkTrue(colorBytes[3] == 128, "greyscale should not touch alpha");
   }
-  toGreyscale(colored.data(), 4, 1);
-  checkTrue(colorBytes[0] == colorBytes[1] && colorBytes[1] == colorBytes[2],
-      "greyscale should equalize the channels");
-  checkTrue(colorBytes[0] > 60 && colorBytes[0] < 90, "pure red should give roughly 0.3 luma");
-  checkTrue(colorBytes[3] == 128, "greyscale should not touch alpha");
 }
 
-static void testAdaptiveThreshold()
+static void testBinarize()
 {
   const int width = 240, height = 180;
-  std::vector<unsigned int> page = makeShadedPage(width, height, true);
-  adaptiveThreshold(page.data(), width, height, std::max(4, width/40), 10);
-  const unsigned char* bytes = (const unsigned char*)page.data();
-  int nNotBinary = 0;
-  for(int ii = 0; ii < width*height; ++ii)
-    nNotBinary += (bytes[ii*4] != 0 && bytes[ii*4] != 255) ? 1 : 0;
-  checkTrue(nNotBinary == 0, "adaptive threshold should output only black or white");
-  // the blocks must come out black and the paper white, on the dim side as well as the bright side
-  checkTrue(bytes[(size_t(height/2 + 4)*width + 24)*4] == 0, "text on the dim side should be black");
-  checkTrue(bytes[(size_t(height/2 + 4)*width + 184)*4] == 0, "text on the bright side should be black");
-  checkTrue(bytes[(size_t(5)*width + 10)*4] == 255, "blank paper on the dim side should be white");
-  checkTrue(bytes[(size_t(5)*width + 200)*4] == 255, "blank paper on the bright side should be white");
+  // a shaded page through the whole mono filter: only black and white, blocks black and paper white on
+  //  both the dim and the bright side
+  {
+    std::vector<unsigned int> page = makeShadedPage(width, height, true);
+    enhanceDocument(page.data(), width, height, SCAN_MONO);
+    int nNotBinary = 0;
+    for(int ii = 0; ii < width*height; ++ii) {
+      int value = ((unsigned char*)page.data())[ii*4];
+      nNotBinary += (value != 0 && value != 255) ? 1 : 0;
+    }
+    checkTrue(nNotBinary == 0, "mono should output only black or white");
+    checkTrue(pixelBytes(page, width, 24, height/2 + 4)[0] == 0, "text on the dim side should be black");
+    checkTrue(pixelBytes(page, width, 184, height/2 + 4)[0] == 0, "text on the bright side should be black");
+    checkTrue(pixelBytes(page, width, 10, 5)[0] == 255, "blank paper on the dim side should be white");
+    checkTrue(pixelBytes(page, width, 200, 5)[0] == 255, "blank paper on the bright side should be white");
+  }
+  // pencil and colored pens are ink, highlighter is not (the old luma threshold blackened pink highlighter)
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 255, 255, 255);
+    multiplyRect(page, width, 20, 20, 220, 23, 175, 175, 180);  // pencil
+    multiplyRect(page, width, 20, 50, 220, 54, 195, 35, 45);    // red pen
+    multiplyRect(page, width, 20, 80, 220, 110, 255, 160, 205); // pink highlighter
+    multiplyRect(page, width, 20, 130, 220, 160, 255, 238, 80); // yellow highlighter
+    binarizeDocument(page.data(), width, height);
+    checkTrue(pixelBytes(page, width, 120, 21)[0] == 0, "pencil should be ink in mono");
+    checkTrue(pixelBytes(page, width, 120, 52)[0] == 0, "red pen should be ink in mono");
+    checkTrue(pixelBytes(page, width, 120, 95)[0] == 255, "pink highlighter should not be ink in mono");
+    checkTrue(pixelBytes(page, width, 120, 145)[0] == 255, "yellow highlighter should not be ink in mono");
+  }
+  // a soft-edged dark stroke is cut at its half-contrast edge, not fattened: 6 px wide in, 6 +-1 out
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 255, 255, 255);
+    for(int x = 0; x < width; ++x) {
+      // a 6 px bar centred at 100.5 with a linear 4 px ramp each side, the way a lens blurs pen
+      float distance = std::abs(x + 0.5f - 100.5f);
+      float coverage = std::max(0.0f, std::min(1.0f, (5.0f - distance)/4));
+      unsigned char value = (unsigned char)(255 - coverage*230);
+      for(int y = 0; y < height; ++y) {
+        unsigned char* pixel = pixelBytes(page, width, x, y);
+        pixel[0] = pixel[1] = pixel[2] = value;
+      }
+    }
+    binarizeDocument(page.data(), width, height);
+    int strokeWidth = 0;
+    for(int x = 0; x < width; ++x)
+      strokeWidth += pixelBytes(page, width, x, 90)[0] == 0 ? 1 : 0;
+    checkTrue(std::abs(strokeWidth - 6) <= 1, "mono should keep a stroke's width");
+    if(std::abs(strokeWidth - 6) > 1)
+      printf("   stroke came out %d px wide\n", strokeWidth);
+  }
 }
 
 static void testRotate()
@@ -609,7 +755,7 @@ struct SceneRandom {
   }
 };
 
-enum SceneBackground { WOOD_TABLE, CHECKED_CLOTH, LIGHT_DESK, WHITE_DESK, DARK_FABRIC };
+enum SceneBackground { WOOD_TABLE, CHECKED_CLOTH, LIGHT_DESK, WHITE_DESK, DARK_FABRIC, CREAM_DESK };
 
 struct PhotoScene {
   Point page[4];
@@ -620,6 +766,9 @@ struct PhotoScene {
   bool pen = false;
   bool tableEdge = false;    // the far edge of the table across the top of the photo, wall behind it
   bool secondSheet = false;  // another sheet of paper, half out of frame at the left
+  bool finger = false;       // a fingertip holding the page down, covering part of one edge
+  Point fingerTip;           // where the fingertip ends, in photo pixels
+  Point fingerDir;           // unit vector from the tip back toward the hand (out of the frame)
   float lightFalloff = 0.25f;  // brightness lost from one corner of the photo to the opposite one
   float noiseSigma = 4;
   int jpegQuality = 0;       // 0 skips the JPEG round trip
@@ -654,6 +803,8 @@ static SceneColor sceneBackground(const PhotoScene& scene, float x, float y)
     float red = 0.35f*(stripeU + stripeV);
     return mixColor(SceneColor{235, 230, 225}, SceneColor{170, 30, 40}, red);
   }
+  case CREAM_DESK:
+    return { 230, 226, 214 };  // a desk the colour of the paper: almost no step at the page edge
   case LIGHT_DESK:
     return { 196, 198, 200 };  // clearly darker than the paper, but only just
   case WHITE_DESK:
@@ -746,6 +897,17 @@ static std::vector<unsigned int> makeScenePhoto(int width, int height, const Pho
         Point pageCoord = photoToPage.map(center);
         SceneColor paper = scenePaper(scene, float(clamp01(float(pageCoord.x))), float(clamp01(float(pageCoord.y))));
         color = mixColor(background, paper, covered/4.0f);
+      }
+      if(scene.finger) {
+        // a capsule from the tip back out of the frame, skin coloured, with a soft shadow beside it
+        Point fromTip = center - scene.fingerTip;
+        real along = std::max(real(0), dot(fromTip, scene.fingerDir));
+        real across = (fromTip - scene.fingerDir*along).dist();
+        const real fingerRadius = 42;
+        if(across < fingerRadius)
+          color = mixColor(SceneColor{214, 160, 130}, SceneColor{150, 100, 80}, float(across/fingerRadius)*0.6f);
+        else if(across < fingerRadius + 30)
+          color = mixColor(color, SceneColor{0, 0, 0}, 0.25f*float(1 - (across - fingerRadius)/30));
       }
       // uneven light: falloff across the frame, a vignette, and optionally a soft shadow over the page
       float light = 1 - scene.lightFalloff*(0.6f*x/width + 0.4f*y/height);
@@ -900,6 +1062,27 @@ static void testQuadDetectRealistic()
     scene.seed = 6;
     scenes.push_back({"cluttered", scene});
   }
+  {  // a fingertip holding the page down, covering a stretch of the bottom edge
+    PhotoScene scene;
+    const Point page[4] = { Point(220, 200), Point(1000, 230), Point(1030, 1400), Point(170, 1380) };
+    std::copy(page, page + 4, scene.page);
+    scene.background = LIGHT_DESK;
+    scene.finger = true;
+    scene.fingerTip = Point(640, 1340);
+    scene.fingerDir = Point(0.0, 1.0);
+    scene.jpegQuality = 75;
+    scene.seed = 9;
+    scenes.push_back({"finger", scene});
+  }
+  {  // a desk the color of the paper: the outline is little more than the page's drop shadow
+    PhotoScene scene;
+    const Point page[4] = { Point(200, 220), Point(990, 180), Point(1050, 1390), Point(150, 1420) };
+    std::copy(page, page + 4, scene.page);
+    scene.background = CREAM_DESK;
+    scene.jpegQuality = 80;
+    scene.seed = 10;
+    scenes.push_back({"cream", scene});
+  }
 
   for(const NamedScene& named : scenes) {
 #ifdef SCANTEST_MAIN
@@ -946,6 +1129,32 @@ static void testQuadDetectRealistic()
   }
 }
 
+// Corner precision on a full size photo.  Detection runs on a ~480 px copy, so without the full resolution
+//  refit a corner can only be as good as one working pixel - about 7 px here, which shows as a sliver of
+//  desk along the edge of the scan.
+static void testQuadDetectPrecision()
+{
+  const int width = 2400, height = 3200;
+  PhotoScene scene;
+  const Point page[4] = { Point(431.3, 402.7), Point(2003.9, 455.2), Point(2071.4, 2786.6), Point(337.8, 2741.1) };
+  std::copy(page, page + 4, scene.page);
+  scene.background = DARK_FABRIC;
+  scene.noiseSigma = 5;
+  scene.jpegQuality = 85;
+  scene.seed = 11;
+  std::vector<unsigned int> photo = makeScenePhoto(width, height, scene);
+  Point found[4];
+  bool detected = detectDocumentQuad(photo.data(), width, height, found);
+  checkTrue(detected, "should detect the page in a full size photo");
+  real worstError = 0;
+  for(int ii = 0; ii < 4 && detected; ++ii)
+    worstError = std::max(worstError, (found[ii] - page[ii]).dist());
+#ifdef SCANTEST_MAIN
+  printf("   full size  worst corner off by %.2f px\n", double(worstError));
+#endif
+  checkTrue(detected && worstError <= 2, "full size corners should be within 2 px");
+}
+
 int runScanTests()
 {
   nChecksFailed = 0;
@@ -953,12 +1162,13 @@ int runScanTests()
   testWarp();
   testOutputSize();
   testFlattenIllumination();
-  testLevelsAndGreyscale();
-  testAdaptiveThreshold();
+  testWhitenAndSharpen();
+  testBinarize();
   testRotate();
   testEnhanceDocument();
   testQuadDetect();
   testQuadDetectRealistic();
+  testQuadDetectPrecision();
   return nChecksFailed;
 }
 
