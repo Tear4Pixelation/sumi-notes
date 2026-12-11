@@ -13,6 +13,7 @@ The most recent undo (and redo) steps of a document survive saving, closing and 
   step that deletes content - a deleted page full of images is written in full. Undo steps win over
   redo steps under the cap, recent over old. **The newest undo step is always kept**, even alone over the
   cap (as the in-memory cap does): before 2026-12-10 a page delete over 4 MB left no history at all.
+  A page delete is also kept over the cap until 20 newer steps follow it ("Page delete grace" below).
 - **Redo is kept.** The mechanism handles undone content exactly like deleted content, so it cost
   nothing extra, and editor tabs save on switch: dropping redo would lose it every time the user
   looked at another document.
@@ -161,7 +162,7 @@ the byte cap active it levels off at ~10 MB of estimate / ~9 MB of real heap).
   step could bring it back, and it is gone. Same contiguity argument as the persisted history.
 - **The newest undo step is always kept**, even when it alone is over the byte cap (deleting a page full
   of images): an action that cannot be undone at all is worse than the memory. Redo steps are never
-  trimmed.
+  trimmed. A page delete stays over the byte cap for 20 more steps ("Page delete grace" below).
 - **Indices into `hist` held elsewhere shift.** `trimFront()` returns the number of items removed;
   `trimHistory()` moves `ScribbleSync::rcvdPos/sentPos` and every view's
   `ScribbleArea::recentStrokeSelPos` down by it. `UndoHistory::histPos()` now returns pos *plus* the
@@ -188,6 +189,40 @@ the byte cap active it levels off at ~10 MB of estimate / ~9 MB of real heap).
 a recount matches the running totals, the newest delete undoes and redoes), an oversized newest step kept
 alone, and the sync floor above. Against an uncapped history 12 of its checks fail; ignoring the sync floor
 fails 3.
+
+## Page delete grace
+
+Keeping only the newest step was not enough: a delete of a PDF or scan page is over both byte caps, so
+the very next stroke dropped it from memory, and a save after any later step dropped it from disk - an
+accidental page delete became un-undoable (it happened to the user). The rule since 2026-12-11:
+
+- **A step that deletes pages is not dropped for size until 20 newer steps follow it**
+  (`UndoHistory::PAGE_DELETE_GRACE_STEPS`). "Deletes pages" is `UndoHistory::deletesPages()`: the group
+  holds a `PageDeletedItem` - one page, several at once (`deletePages()` is one group), or every page
+  (which also adds a blank page, so comparing deletes with adds would miss it). A page move and Convert to
+  Subpage hold one too and are graced as well: their delete item owns the original page object, so they
+  are just as big, and the ceiling bounds them. "Newer steps" counts every step after it in `hist`, redo
+  steps included, the same in memory and on disk.
+- **Only the byte caps yield.** The step caps (`undoMaxSteps`, `undoPersistSteps`) still apply; both
+  default far above 20. Other steps keep the old rules.
+- **Ceiling: 64 MB** (`UndoHistory::PAGE_DELETE_MAX_BYTES`), an absolute cap on what the grace keeps -
+  the delete *and every step newer than it*, which must stay because the kept steps are contiguous with
+  `pos`. Past 64 MB the normal byte caps apply again (the newest step is still always kept). Chosen
+  over "at most N exempt deletes" because it bounds what actually costs memory: several deletes in the
+  window share it, and 20 small deletes are cheap while one 80 MB delete is not graced at all. Memory is
+  therefore at most max(64 MB, `undoMaxKB`, the newest step), not unbounded.
+- **In memory**: `trimFront()` stops at the oldest kept group when it is a graced delete (fewer than 20
+  steps after it, held bytes within the ceiling) and the trim is for bytes only (`steps <= maxSteps`).
+  Steps older than the delete are still trimmed normally.
+- **On disk**: `UndoPersist::save()` finds the oldest graced delete among the written undo steps
+  (`graceEnd`) and admits the steps up to it newest first while the total stays within 64 MB, then
+  carries on under `undoPersistMaxKB` as before. Restored on reopen like any step, so the delete still
+  undoes after the app is killed; once 20 newer steps follow, the next trim or save drops it.
+- **Test** (end of `undoPersistTest()`): a page of ink deleted with both caps at 1 KB, then 19 strokes:
+  in memory the delete is still there and undo brings the page back, and the same after save + reopen;
+  with 21 strokes neither brings it back. Against the old code 3 checks fail (in memory, and after
+  reopen); with only the in-memory half of the fix, the after-reopen check still fails, so it pins the
+  `UndoPersist` half on its own.
 
 ## Building the crash journal on this
 

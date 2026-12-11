@@ -4819,6 +4819,47 @@ int ScribbleTest::undoPersistTest()
     check(docState() == inkState, "undo after reopening brings the deleted page back with its ink");
   }
 
+  // page delete grace (UndoHistory::PAGE_DELETE_GRACE_STEPS): a page delete over both byte caps survives
+  //  19 newer steps, in memory and through a save and reopen, and is dropped once 20 or more follow it.
+  //  Before the grace, the first newer step dropped it in memory and the save kept only the newest step.
+  auto inkPage = [&]() {
+    scribbleDoc->newDocument();
+    // after newDocument(), which resets the document's config
+    scribbleDoc->cfg->set("undoMaxKB", 1);
+    scribbleDoc->cfg->set("undoPersistMaxKB", 1);
+    scribbleDoc->newPage();
+    for(int ii = 0; ii < 8; ++ii) {
+      scribbleMode->setMode(MODE_STROKE);
+      ie(120, 150 + 30*ii, 0, pen, press);
+      for(int jj = 1; jj < 40; ++jj)
+        ie(120 + 8*jj, 150 + 30*ii + (jj % 3), 0, pen);
+      ie(0, 0, 0, pen, release);
+    }
+    scribbleDoc->deletePage(1);
+  };
+  auto undoAll = [&]() { while(scribbleDoc->history->canUndo()) scribbleDoc->doUndoRedo(false); };
+  int prevMemKB = scribbleDoc->cfg->Int("undoMaxKB", 10240);
+  for(int newer : {19, 21}) {
+    inkPage();
+    check(scribbleDoc->history->heldBytes() > 1024, "the page delete is over both caps");
+    for(int ii = 0; ii < newer; ++ii)
+      drawStroke(100 + 4*ii);
+    bool kept = newer < int(UndoHistory::PAGE_DELETE_GRACE_STEPS);
+    check((scribbleDoc->history->undoSteps() >= size_t(newer + 1)) == kept,
+        kept ? "a page delete with 19 newer steps is still in memory" : "with 21 newer steps it was dropped");
+    check(scribbleDoc->saveDocument(file.c_str()), "saving after the newer steps succeeds");
+    undoAll();
+    check((scribbleDoc->document->numPages() == 2) == kept,
+        kept ? "undo in memory brings the deleted page back" : "undo in memory no longer brings it back");
+    scribbleDoc->newDocument();
+    check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening after the newer steps succeeds");
+    undoAll();
+    check((scribbleDoc->document->numPages() == 2) == kept,
+        kept ? "after reopening, undo brings the deleted page back" : "after reopening, undo no longer brings it back");
+  }
+  scribbleDoc->cfg->set("undoMaxKB", prevMemKB);
+  scribbleDoc->cfg->set("undoPersistMaxKB", prevMaxKB);
+
   cleanup();
   return nbad;
 }
