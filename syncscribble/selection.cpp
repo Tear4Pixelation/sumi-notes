@@ -535,7 +535,7 @@ void Selection::insertSpace(Dim dx, int dline)
       down = delta;
     s->applyTransform(ScribbleTransform().translate(delta.x, delta.y));
   }
-  transform = ScribbleTransform().translate(down.x, down.y) * transform;
+  transform = ScribbleTransform(Transform2D().translate(down.x, down.y)) * transform;
   invalidateBBox();
   if(selector)
     selector->transform(ScribbleTransform().translate(down.x, down.y));
