@@ -20,19 +20,28 @@ Item {
     property bool menuBottom: false
     property bool danger: false        // a destructive item, in the error colour (MenuItemDelegate's danger)
     property string trailingText: ""   // after the label, at the end (a value, a shortcut)
+    // the one picked of a choice (a tool's submode in the phone's quick settings): MenuItemDelegate's selected
+    //  item, filled in the selected colors
+    property bool selected: false
     signal clicked()
 
-    readonly property color contentColor: danger ? Tokens.menuDanger : Tokens.menuText
-    readonly property color iconColor: danger ? Tokens.menuDanger : Tokens.menuIcon
+    readonly property color contentColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuText
+    readonly property color iconColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuIcon
 
     implicitHeight: Tokens.menuItemHeight
     implicitWidth: Tokens.menuItemPaddingH * 2 + indent + Tokens.menuIconSize + Tokens.menuIconLabelGap
         + label.implicitWidth + (trailingText !== "" ? Tokens.menuTrailingGap + trailing.implicitWidth : 0)
 
-    readonly property bool lit: mouse.containsMouse || mouse.pressed || highlighted
+    readonly property bool lit: mouse.containsMouse || mouse.pressed || highlighted || selected
     readonly property real topCorner: lit ? Tokens.menuItemActiveCorner : menuTop ? Tokens.menuItemEndCorner : Tokens.menuItemInnerCorner
     readonly property real bottomCorner: lit ? Tokens.menuItemActiveCorner : menuBottom ? Tokens.menuItemEndCorner : Tokens.menuItemInnerCorner
 
+    Rectangle {
+        visible: row.selected
+        anchors.fill: parent
+        radius: Tokens.menuItemActiveCorner
+        color: Tokens.selectedContainer
+    }
     // state layer
     Rectangle {
         anchors.fill: parent

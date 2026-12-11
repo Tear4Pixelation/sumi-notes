@@ -8,6 +8,11 @@ import Sumi
 // The tools are the core's actions (checked = the tool in hand).  Tapping the tool in hand again opens or
 //  closes its quick settings, as it opens its options row in the ugui app; while they are open they follow
 //  the tool, whoever changes it (ugui's updateMode: "an options row left open follows a mode change").
+// The tools collapse to the room there is (availableWidth, any width): they stay on the bar in priority order
+//  while they fit, the rest go into one overflow button ("… ^") whose icon is the tool in hand when that is a
+//  collapsed one (user decision 2026-12-11, docs/agent/qt-spike.md "Phone layout").  On a phone (`compact`)
+//  Undo / Redo move to the navigation bar, the quick settings become a swatch and a menu, and the bar is as
+//  wide as fillWidth, joined to the toolbars either side of it.
 Item {
     id: toolbar
     required property SumiCanvas canvas
@@ -15,20 +20,56 @@ Item {
     property bool quickSettingsOpen: true   // shown by default, hidden by choice (user 2026-12-08)
     signal settingsRequested(string pageId)  // the pen's "Pen settings…": a page of the Settings dialog
 
+    // the phone layout (Main.qml's compact)
+    property bool compact: false
+    // the most the tool row may take; tools that do not fit collapse into the overflow
+    property real availableWidth: Number.POSITIVE_INFINITY
+    // compact: the width the tool row is stretched to (0: its natural width)
+    property real fillWidth: 0
+    readonly property bool historyShown: !compact
+    // where the History tip points on a phone: the navigation bar's Undo (Main.qml); else this bar's
+    property Item compactUndoAnchor: null
+    // the History panel Undo / Redo open; on a phone the navigation bar's, stacked above it
+    readonly property alias historyPanel: historyPanel
+
+    // priority: the most kept first; Pan and Pen are equal (user decision 2026-12-11).  The bar keeps its
+    //  order, a collapsed tool leaves its place
     readonly property var tools: [
-        { action: "actionPan", icon: "ic_menu_pan", mode: "" },
-        { action: "actionDraw", icon: "ic_menu_draw", mode: "stroke" },
-        { action: "actionErase", icon: "ic_menu_erase", mode: "erase" },
-        { action: "actionHighlight", icon: "ic_menu_highlight", mode: "stroke" },
-        { action: "actionSelect", icon: "ic_menu_select_tool", mode: "select" },
-        { action: "actionShapes", icon: "ic_menu_shapes", mode: "shapes" },
-        { action: "actionEphemeral", icon: "ic_menu_ephemeral", mode: "stroke" },
-        { action: "actionTape", icon: "ic_menu_tape", mode: "stroke" },
-        { action: "actionInsert_Space", icon: "ic_menu_insert_space", mode: "insertSpace" }
+        { action: "actionPan", icon: "ic_menu_pan", mode: "", priority: 0 },
+        { action: "actionDraw", icon: "ic_menu_draw", mode: "stroke", priority: 0 },
+        { action: "actionErase", icon: "ic_menu_erase", mode: "erase", priority: 2 },
+        { action: "actionHighlight", icon: "ic_menu_highlight", mode: "stroke", priority: 5 },
+        { action: "actionSelect", icon: "ic_menu_select_tool", mode: "select", priority: 3 },
+        { action: "actionShapes", icon: "ic_menu_shapes", mode: "shapes", priority: 6 },
+        { action: "actionEphemeral", icon: "ic_menu_ephemeral", mode: "stroke", priority: 8 },
+        { action: "actionTape", icon: "ic_menu_tape", mode: "stroke", priority: 7 },
+        { action: "actionInsert_Space", icon: "ic_menu_insert_space", mode: "insertSpace", priority: 4 }
     ]
+    // never fewer than Pan and Pen on the bar
+    readonly property int minimumShownTools: 2
+    readonly property real historyRoom: historyShown ? Tokens.toolbarWidthFor(2) + Tokens.segmentGap : 0
+    // how many tools stay on the bar: all when they fit, else as many as fit beside the overflow button.
+    //  Counted from the tokens, not the live widths: a pressed button's spring must not collapse a tool
+    readonly property int shownToolCount: {
+        const room = availableWidth - historyRoom
+        if (Tokens.toolbarWidthFor(tools.length) <= room)
+            return tools.length
+        for (let count = tools.length - 1; count > minimumShownTools; --count) {
+            if (Tokens.toolbarWidthFor(count, Tokens.overflowButtonWidth) <= room)
+                return count
+        }
+        return minimumShownTools
+    }
+    readonly property var shownActions: {
+        const ranked = tools.slice().sort((first, second) => first.priority - second.priority)
+        return ranked.slice(0, shownToolCount).map(tool => tool.action)
+    }
+    readonly property var collapsedTools: tools.filter(tool => !shownActions.includes(tool.action))
+
     // the options of the tool in hand, "" when it has none (or no tool is shown checked); read again
     //  whenever the core's state changes
     property string mode: ""
+    property string toolInHand: ""   // its action, "" when none is checked
     function readMode() {
         for (const tool of tools) {
             if (canvas.isChecked(tool.action))
@@ -40,9 +81,20 @@ Item {
             return "select"
         return ""
     }
+    function readToolInHand() {
+        for (const tool of tools) {
+            if (canvas.isChecked(tool.action))
+                return tool.action
+        }
+        return ""
+    }
+    readonly property var collapsedToolInHand: collapsedTools.find(tool => tool.action === toolInHand) || null
     Connections {
         target: toolbar.canvas
-        function onUiChanged() { toolbar.mode = toolbar.readMode() }
+        function onUiChanged() {
+            toolbar.mode = toolbar.readMode()
+            toolbar.toolInHand = toolbar.readToolInHand()
+        }
         // the choice to hide them is kept (Qt-only config key quickSettingsShown)
         function onReadyChanged() {
             if (toolbar.canvas.ready)
@@ -50,14 +102,15 @@ Item {
         }
     }
     onQuickSettingsOpenChanged: if (canvas.ready) canvas.setConfigInt("quickSettingsShown", quickSettingsOpen ? 1 : 0)
-    readonly property bool quickSettingsShown: quickSettingsOpen && mode !== "" && !historyPanel.open
+    readonly property bool quickSettingsShown: quickSettingsOpen && mode !== "" && !(historyShown && historyPanel.open)
 
     // the toolbar stack is one width: the wider of the tool row and the row below it (the quick settings;
     //  the History panel is the tool row's own width).  The narrower row grows to it, its items kept
     //  centred (extra room on both outer sides), and the width follows the row below with the spatial
-    //  spring, so a tool change never jumps.
-    readonly property real barNaturalWidth: toolsSegment.naturalWidth + Tokens.segmentGap + historySegment.naturalWidth
-    readonly property real stackTargetWidth: Math.max(barNaturalWidth,
+    //  spring, so a tool change never jumps.  Compact: the row is fillWidth, joined to its neighbours.
+    readonly property real barNaturalWidth: toolsSegment.naturalWidth
+        + (historyShown ? Tokens.segmentGap + historySegment.naturalWidth : 0)
+    readonly property real stackTargetWidth: Math.max(barNaturalWidth, compact ? fillWidth : 0,
         quickSettingsShown ? quickSettings.naturalWidth : 0)
     property real stackWidth: barNaturalWidth
     onStackTargetWidthChanged: stackWidth = stackTargetWidth
@@ -73,24 +126,6 @@ Item {
             canvas.trigger(tool.action)
     }
 
-    component HistoryButton: BarButton {
-        tracksPress: true
-        property point lastScenePos
-        onPressStarted: (secondary, scenePos) => {
-            lastScenePos = scenePos
-            if (secondary)
-                historyPanel.begin(scenePos, true)
-        }
-        onPressMoved: scenePos => {
-            lastScenePos = scenePos
-            if (pressDragging)
-                historyPanel.begin(scenePos, false)
-            historyPanel.move(scenePos)
-        }
-        onPressHeld: historyPanel.begin(lastScenePos, false)
-        onPressEnded: historyPanel.end()
-    }
-
     Column {
         id: column
         spacing: Tokens.segmentGap
@@ -101,14 +136,18 @@ Item {
 
             ToolbarSegment {
                 id: toolsSegment
-                extraLeft: toolbar.stackExtra / 2
+                extraLeft: toolbar.historyShown ? toolbar.stackExtra / 2 : toolbar.stackExtra / 2
+                extraRight: toolbar.historyShown ? 0 : toolbar.stackExtra / 2
+                // joined to History; compact, to the page toolbars either side
+                joinLeft: toolbar.compact
                 joinRight: true
-                joinBottom: toolbar.quickSettingsShown || historyPanel.open
+                joinBottom: toolbar.quickSettingsShown || (toolbar.historyShown && historyPanel.open)
 
                 Repeater {
                     model: toolbar.tools
                     BarButton {
                         required property var modelData
+                        visible: toolbar.shownActions.includes(modelData.action)
                         icon: modelData.icon
                         selected: toolAction.checked
                         tooltip: toolAction.tooltip
@@ -117,10 +156,27 @@ Item {
                         CoreAction { id: toolAction; canvas: toolbar.canvas; name: modelData.action }
                     }
                 }
+                // the collapsed tools: "… ^", or the tool in hand when it is one of them (selected)
+                BarButton {
+                    id: overflowButton
+                    visible: toolbar.collapsedTools.length > 0
+                    icon: toolbar.collapsedToolInHand ? toolbar.collapsedToolInHand.icon : "more_horiz"
+                    trailingIcon: overflowMenu.visible ? "expand_more" : "expand_less"
+                    selected: toolbar.collapsedToolInHand !== null
+                    tooltip: qsTr("More tools")
+                    onClicked: {
+                        if (overflowMenu.visible)
+                            overflowMenu.close()
+                        else
+                            overflowMenu.openBelow(toolbar.compact ? toolsSegment : overflowButton,
+                                false, toolbar.compact ? Tokens.toolbarMenuGap : Tokens.menuOffset)
+                    }
+                }
             }
 
             ToolbarSegment {
                 id: historySegment
+                visible: toolbar.historyShown
                 extraRight: toolbar.stackExtra / 2
                 joinLeft: true
                 joinBottom: toolbar.quickSettingsShown || historyPanel.open
@@ -129,6 +185,7 @@ Item {
                 //  of the press, a right press opens it on Select recent (ugui's History button)
                 HistoryButton {
                     id: undoButton
+                    panel: historyPanel
                     icon: "ic_menu_undo"
                     tooltip: undoAction.tooltip
                     shortcut: undoAction.shortcut
@@ -136,6 +193,7 @@ Item {
                     onClicked: undoAction.trigger()
                 }
                 HistoryButton {
+                    panel: historyPanel
                     icon: "ic_menu_redo"
                     tooltip: redoAction.tooltip
                     shortcut: redoAction.shortcut
@@ -151,6 +209,7 @@ Item {
             id: quickSettings
             canvas: toolbar.canvas
             mode: toolbar.mode
+            compact: toolbar.compact
             onSettingsRequested: pageId => toolbar.settingsRequested(pageId)
             joinTop: true
             // as wide as the bar, which is as wide as this row when that is the wider
@@ -160,6 +219,19 @@ Item {
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
         }
+    }
+
+    // the collapsed tools, in the bar's order, the one in hand selected; picking the one in hand again opens or
+    //  closes its quick settings, as on the bar
+    MenuPopup {
+        id: overflowMenu
+        canvas: toolbar.canvas
+        groups: [toolbar.collapsedTools.map(tool => ({
+            action: tool.action,
+            icon: tool.icon,
+            checked: tool.action === toolbar.toolInHand,
+            onTriggered: () => toolbar.pickTool(tool)
+        }))]
     }
 
     // stacked under the bar where the quick settings were, for as long as the press on Undo / Redo lasts
@@ -179,7 +251,14 @@ Item {
     //  Here an M3 rich tooltip under Undo, below the quick settings when they show; a tap on it, or the next
     //  press on the page, dismisses it.  ugui's text, translated by the core: tap undoes, a press held then
     //  dragged sideways scrubs, up and down switches lanes - all true of the Qt Undo / Redo buttons too.
+    //  On a phone it points at the navigation bar's Undo, above it (RichTooltip flips in the bottom half).
     property bool historyTipUsed: false   // shown this session (ugui: historyTipShown)
+    // the History panel a phone's navigation bar opens (Main.qml); its opening takes the tip down too
+    property HistoryPanel externalHistoryPanel: null
+    Connections {
+        target: toolbar.externalHistoryPanel
+        function onOpenChanged() { if (toolbar.externalHistoryPanel.open) historyTip.shown = false }
+    }
     Connections {
         target: undoAction
         function onStateChanged() {
@@ -205,12 +284,13 @@ Item {
     }
     RichTooltip {
         id: historyTip
-        anchorItem: undoButton
+        anchorItem: toolbar.compact && toolbar.compactUndoAnchor ? toolbar.compactUndoAnchor : undoButton
         // the row's Help popup opens over the same place
         suppressed: quickSettings.helpOpen
-        // under the quick settings when they show, so the tip never covers them
-        anchorExtraHeight: toolbar.quickSettingsShown ? quickSettings.height + Tokens.segmentGap : 0
-        placementKey: [toolbar.x, toolbar.y, toolbar.stackWidth, toolbar.parent ? toolbar.parent.width : 0]
+        // under the quick settings when they show, so the tip never covers them (not on a phone: Undo is at the bottom)
+        anchorExtraHeight: toolbar.quickSettingsShown && toolbar.historyShown ? quickSettings.height + Tokens.segmentGap : 0
+        placementKey: [toolbar.x, toolbar.y, toolbar.stackWidth, toolbar.parent ? toolbar.parent.width : 0,
+            toolbar.compact]
         subhead: toolbar.canvas.translate("History")
         text: toolbar.canvas.translate("Tap to undo. Press and hold, then drag sideways to move "
             + "through history, or up and down to switch between Undo / Redo and Select recent.")

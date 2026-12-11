@@ -117,9 +117,12 @@ qt_add_qml_module(SumiQt
     qml/MenuSurface.qml
     qml/MenuItemDelegate.qml
     qml/OptionsRow.qml
+    qml/QuickSettingsMenu.qml
     qml/SelectionBar.qml
     qml/RegionPanel.qml
     qml/HistoryPanel.qml
+    qml/HistoryButton.qml
+    qml/ModalDrawer.qml
     qml/Snackbar.qml
     qml/Tooltips.qml
     qml/TooltipHover.qml

@@ -28,7 +28,16 @@ Window {
     property bool sidebarPinned: true
     property bool sidebarOnLeft: true
     property string sidebarView: "outline"
-    readonly property bool framed: sidebarOpen && sidebarPinned
+    // the phone layout (docs/agent/qt-spike.md, "Phone layout"): below Tokens.compactWidthMax the sidebar is a
+    //  modal drawer, never pinned; the toolbar row is three joined toolbars; Undo / Redo are on the
+    //  navigation bar; the quick settings are a swatch and a menu
+    readonly property bool compact: width < Tokens.compactWidthMax
+    readonly property real toolbarEdge: compact ? Tokens.compactToolbarMargin : Tokens.toolbarMargin
+    readonly property bool framed: sidebarOpen && sidebarPinned && !compact
+    // the drawer follows sidebarOpen while compact; closed by a tap on the scrim, a swipe or a pick, it
+    //  closes the sidebar
+    readonly property bool sidebarDrawerWanted: compact && sidebarOpen && !homeShown && canvas.ready
+    onSidebarDrawerWantedChanged: sidebarDrawerWanted ? sidebarDrawer.open() : sidebarDrawer.close()
     // the home screen (the library) over the editor; a start shows it unless the last document reopens
     property bool homeShown: false
     // going to the library is a save point, as in the ugui app: otherwise the document stayed modified there,
@@ -39,7 +48,8 @@ Window {
     //  SIGTERM quits without this (main.cpp) and the core's shutdown saves everything instead
     onClosing: close => { close.accepted = canvas.requestQuit() }
     function loadSidebarState() {
-        sidebarOpen = canvas.configInt("sidebarVisible", 0) !== 0
+        // a phone never starts with the drawer over the page
+        sidebarOpen = !compact && canvas.configInt("sidebarVisible", 0) !== 0
         sidebarPinned = canvas.configInt("sidebarPinned", 1) !== 0
         sidebarOnLeft = canvas.configInt("sidebarLeft", 1) !== 0
         // the ugui view enum: OUTLINE 0, LAYERS 1, PAGES 2, TABS 3; the Tabs view shows only with the top bar off (ugui: the bar replaces it)
@@ -203,11 +213,22 @@ Window {
         anchors.fill: canvas
         visible: canvas.ready
 
-        // page tools: the sidebar, paste
+        // the room the centred tool bar has between the page toolbars, from their button counts (static: a
+        //  pressed button's spring must not collapse a tool).  Wide: toolbarRowGap clear of both; on a phone
+        //  the three toolbars are joined and the tool bar fills the room exactly
+        readonly property real sideToolbarWidth: window.compact ? Tokens.toolbarWidthFor(1)
+            : Math.max(Tokens.toolbarWidthFor(2), Tokens.toolbarWidthFor(4))
+        readonly property real toolRowRoom: width - 2 * (window.toolbarEdge + sideToolbarWidth
+            + (window.compact ? Tokens.segmentGap : Tokens.toolbarRowGap))
+
+        // page tools: the sidebar, paste (on a phone paste is in the page actions menu)
         ToolbarSegment {
+            id: pageToolbar
             anchors.left: parent.left
-            anchors.leftMargin: Tokens.toolbarMargin
+            anchors.leftMargin: window.toolbarEdge
             y: Tokens.toolbarTopMargin
+            joinRight: window.compact
+            joinBottom: false
             BarButton {
                 id: sidebarButton
                 // names the side the sidebar opens on (docs/agent/sidebar.md)
@@ -219,6 +240,7 @@ Window {
                 CoreAction { id: sidebarAction; canvas: canvas; name: "actionShow_Sidebar" }
             }
             BarButton {
+                visible: !window.compact
                 icon: "ic_menu_paste"
                 tooltip: pasteAction.tooltip
                 shortcut: pasteAction.shortcut
@@ -233,16 +255,37 @@ Window {
             canvas: canvas
             anchors.horizontalCenter: parent.horizontalCenter
             y: Tokens.toolbarTopMargin
+            compact: window.compact
+            availableWidth: overCanvas.toolRowRoom
+            fillWidth: window.compact ? overCanvas.toolRowRoom : 0
+            compactUndoAnchor: navigationBar.undoButton
+            externalHistoryPanel: navigationHistoryPanel
             onSettingsRequested: pageId => window.openSettings(pageId)
         }
 
-        // adding and keeping: tags, Add Page, the "+" menu, Save
+        // adding and keeping: tags, Add Page, the "+" menu, Save; on a phone one button opening them as a menu
+        //  (with Paste), joined to the tool bar
         ToolbarSegment {
             id: addingToolbar
             anchors.right: parent.right
-            anchors.rightMargin: Tokens.toolbarMargin
+            anchors.rightMargin: window.toolbarEdge
             y: Tokens.toolbarTopMargin
+            joinLeft: window.compact
             BarButton {
+                id: pageActionsButton
+                visible: window.compact
+                icon: "ic_menu_overflow"
+                tooltip: qsTr("Page actions")
+                selected: pageActionsMenu.visible || menus.addPage.visible || menus.insert.visible || pageTagMenu.visible
+                onClicked: {
+                    if (pageActionsMenu.visible)
+                        pageActionsMenu.close()
+                    else
+                        pageActionsMenu.openBelow(addingToolbar, true, Tokens.toolbarMenuGap)
+                }
+            }
+            BarButton {
+                visible: !window.compact
                 icon: "ic_tag"
                 selected: pageTagMenu.visible
                 tooltip: canvas.translate("Tag this page or notebook")
@@ -258,6 +301,7 @@ Window {
             }
             BarButton {
                 id: addPageButton
+                visible: !window.compact
                 icon: "ic_menu_file_plus"
                 selected: menus.addPage.visible
                 tooltip: canvas.translate("Add Page")
@@ -265,12 +309,14 @@ Window {
             }
             BarButton {
                 id: insertButton
+                visible: !window.compact
                 icon: "ic_menu_plus"
                 selected: menus.insert.visible
                 tooltip: canvas.translate("Add paper, a patch, a document or a photo to this page")
                 onClicked: menus.toggleBelowToolbar(menus.insert, addingToolbar)
             }
             BarButton {
+                visible: !window.compact
                 icon: "ic_menu_save"
                 tooltip: saveAction.tooltip
                 shortcut: saveAction.shortcut
@@ -278,6 +324,24 @@ Window {
                 onClicked: saveAction.trigger()
                 CoreAction { id: saveAction; canvas: canvas; name: "actionSave" }
             }
+        }
+        // the phone's page actions: the wide row's Paste and adding toolbar as one menu; each opens what its
+        //  button opens, under the toolbar row
+        MenuPopup {
+            id: pageActionsMenu
+            canvas: canvas
+            groups: [
+                [ { text: canvas.translate("Tag this page or notebook"), icon: "ic_tag", onTriggered: () => {
+                      canvas.cancelTagPlacement()
+                      pageTagMenu.openBelow(addingToolbar, true, Tokens.toolbarMenuGap)
+                  } },
+                  { text: canvas.translate("Add Page"), icon: "ic_menu_file_plus",
+                    onTriggered: () => menus.addPage.openBelow(addingToolbar, true, Tokens.toolbarMenuGap) },
+                  { text: canvas.translate("Insert"), icon: "ic_menu_plus",
+                    onTriggered: () => menus.insert.openBelow(addingToolbar, true, Tokens.toolbarMenuGap) } ],
+                [ { action: "actionPaste", icon: "ic_menu_paste" },
+                  { action: "actionSave", icon: "ic_menu_save" } ]
+            ]
         }
 
         // "Place your tag" while tags ride on the pointer (MainWindow::syncTagPlaceHint), centred under the
@@ -291,6 +355,10 @@ Window {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 leftPadding: Tokens.tagHintPaddingH - Tokens.toolbarPaddingH
+                // a phone: two lines rather than past the screen's edges
+                width: Math.min(implicitWidth, overCanvas.width - 2 * window.toolbarEdge
+                    - Tokens.toolbarWidthFor(1) - Tokens.buttonSpacing)
+                wrapMode: Text.WordWrap
                 text: canvas.pendingTagCount > 1 ? qsTr("Place your tags: tap where they go, or drag them there")
                     : qsTr("Place your tag: tap where it goes, or drag it there")
                 color: Tokens.iconOnToolbar
@@ -321,7 +389,7 @@ Window {
         MouseArea {
             readonly property bool pressThrough: true
             anchors.fill: parent
-            enabled: window.sidebarOpen && !window.sidebarPinned
+            enabled: window.sidebarOpen && !window.sidebarPinned && !window.compact
             onPressed: mouse => {
                 const onButton = sidebarButton.contains(sidebarButton.mapFromItem(this, mouse.x, mouse.y))
                 if (!onButton)
@@ -335,7 +403,7 @@ Window {
         }
         Sidebar {
             id: floatingSidebar
-            visible: window.sidebarOpen && !window.sidebarPinned
+            visible: window.sidebarOpen && !window.sidebarPinned && !window.compact
             readonly property real topInset: Tokens.toolbarTopMargin + Tokens.toolbarHeight + Tokens.sidebarFloatingGap
             y: topInset
             height: parent.height - topInset - Tokens.toolbarMargin
@@ -357,11 +425,22 @@ Window {
 
         // back/forward, the page stepper and the zoom (the ugui status bar), bottom left; below the floating
         //  sidebar, which covers it while open on the left
+        //  On a phone it is centred, with Undo / Redo first and their History panel stacked above it
         NavigationBar {
             id: navigationBar
             canvas: canvas
-            x: Tokens.toolbarMargin
-            y: parent.height - height - Tokens.toolbarMargin
+            compact: window.compact
+            historyPanel: window.compact ? navigationHistoryPanel : null
+            availableWidth: parent.width - 2 * window.toolbarEdge
+            x: window.compact ? Math.round((parent.width - width) / 2) : Tokens.toolbarMargin
+            y: parent.height - height - window.toolbarEdge
+        }
+        HistoryPanel {
+            id: navigationHistoryPanel
+            canvas: canvas
+            minimumWidth: navigationBar.width
+            x: navigationBar.x + (navigationBar.width - width) / 2
+            y: navigationBar.y - height - Tokens.segmentGap
         }
 
         // the Pages view's select bar: over the canvas beside the sidebar's panel (it is wider than the
@@ -388,6 +467,35 @@ Window {
             // above the Pages view's select bar while it shows, which it would cover
             anchors.bottomMargin: Tokens.snackbarMargin
                 + (pageSelectBar.visible ? pageSelectBar.height + Tokens.sidebarFloatingGap : 0)
+                // a phone: the centred navigation bar is under it
+                + (window.compact && navigationBar.visible ? navigationBar.height + Tokens.snackbarAboveBar : 0)
+        }
+    }
+
+    // a phone's sidebar: a modal drawer over the editor, from the side the sidebar is on, never pinned.  It
+    //  follows sidebarOpen (sidebarDrawerWanted); a tap on the scrim, a swipe, Close, or going to a place in it
+    //  (an outline entry, a page, a tab, the library) closes it
+    ModalDrawer {
+        id: sidebarDrawer
+        edge: window.sidebarOnLeft ? Qt.LeftEdge : Qt.RightEdge
+        insetTop: safeArea.marginTop
+        insetBottom: safeArea.marginBottom
+        insetSide: window.sidebarOnLeft ? safeArea.marginLeft : safeArea.marginRight
+        onClosed: if (window.compact) window.sidebarOpen = false
+        Sidebar {
+            anchors.fill: parent
+            canvas: canvas
+            textDialog: textDialog
+            pagesController: pagesController
+            pinned: true          // no panel of its own: the drawer is its surface
+            pinnable: false
+            onLeft: window.sidebarOnLeft
+            view: window.sidebarView
+            onViewPicked: picked => window.sidebarView = picked
+            onLibraryRequested: { window.homeShown = true; window.sidebarOpen = false }
+            onSideToggled: window.sidebarOnLeft = !window.sidebarOnLeft
+            onCloseClicked: window.sidebarOpen = false
+            onNavigated: window.sidebarOpen = false
         }
     }
 
@@ -402,6 +510,10 @@ Window {
         canvas: canvas
         textDialog: textDialog
         confirmDialog: confirmDialog
+        compact: window.compact
+        safeInsetTop: safeArea.marginTop
+        safeInsetBottom: safeArea.marginBottom
+        safeInsetLeft: safeArea.marginLeft
         onDocumentOpened: window.homeShown = false
         onSettingsClicked: window.openSettings()
         onNotice: text => snackbar.show(text)
