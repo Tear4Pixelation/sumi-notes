@@ -5,6 +5,7 @@
 var codepoints = {
     "arrow_down": 0xE5DB,
     "arrow_up": 0xE5D8,
+    "auto_fix": 0xE662,
     "background_dot_small": 0xF514,
     "border_outer": 0xE22F,
     "check": 0xE5CA,
@@ -17,6 +18,7 @@ var codepoints = {
     "expand_more": 0xE5CF,
     "folder_zip": 0xEB2C,
     "format_color_fill": 0xE23A,
+    "format_line_spacing": 0xE240,
     "grid_4x4": 0xF016,
     "group_add": 0xE7F0,
     "ic_crop_polygon": 0xEB50,

@@ -288,6 +288,19 @@ void toggleRegionOpaque();
 void toggleRegionOutline();
 void levelRegion();
 void deleteRegion();
+// Uneven lines (ruling-regions.md, "Uneven Paper Patch"; MainWindow::selRegionMarks): the selected patch's
+//  left edge in canvas logical pixels (edgeOut 4: top x, y, bottom x, y - tilted with the patch) and its line
+//  marks and lines (marks plus filled gaps) as fractions 0..1 down that edge.  Returns the number of marks,
+//  or -1 when no patch is selected; at most maxMarks / maxLines are written, *lineCountOut gets the total.
+int regionLineMarks(float* edgeOut, float* marksOut, int maxMarks, float* linesOut, int maxLines, int* lineCountOut);
+// a mark drag: each step previews from the drag's start, the end records it as one undo step
+void previewRegionLineMarks(const float* fractions, int count);
+void endRegionLineMarks();
+// a mark added or removed (the whole new list): one undo step
+void setRegionLineMarks(const float* fractions, int count);
+// Detect lines: marks from the scan behind the patch, one undo step; returns how many lines were found
+//  (0: none, the patch unchanged) and posts a status saying so
+int detectRegionLines();
 
 // --- the History panel (docs/agent/history-panel.md, ugui's ButtonDragTimeline): the active document's undo
 //  steps either side of now, and a step in either lane through the same MainWindow functions as ugui's

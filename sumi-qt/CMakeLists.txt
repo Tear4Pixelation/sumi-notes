@@ -120,6 +120,7 @@ qt_add_qml_module(SumiQt
     qml/QuickSettingsMenu.qml
     qml/SelectionBar.qml
     qml/RegionPanel.qml
+    qml/RegionLineMarks.qml
     qml/HistoryPanel.qml
     qml/HistoryButton.qml
     qml/ModalDrawer.qml

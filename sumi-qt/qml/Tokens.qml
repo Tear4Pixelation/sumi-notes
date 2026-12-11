@@ -574,6 +574,18 @@ QtObject {
     readonly property color toolbarSliderActive: selectedContainer
     readonly property color toolbarSliderInactive: MaterialColors.secondaryContainer
     readonly property int toolbarSliderHandleGap: 4    // the track stops this far from each side of the handle
+    // uneven lines (RegionLineMarks.qml): the strip along the patch's left edge where line marks are placed,
+    //  as wide as a button so a finger hits it; a mark is a dot, a filled-in line a short tick
+    readonly property int regionMarkStripWidth: buttonSize
+    readonly property int regionMarkSize: 14
+    readonly property int regionMarkHitRadius: 16      // a press this close to a mark takes it
+    readonly property int regionMarkDragThreshold: 4   // movement before a press on a mark is a drag, not a tap
+    readonly property int regionLineTickLength: 12
+    readonly property int regionLineTickWidth: 2
+    readonly property color regionMarkStrip: Qt.alpha(toolbarContainer, 0.85)
+    readonly property color regionMark: selectedContainer
+    readonly property color regionMarkOutline: iconOnSelected
+    readonly property color regionLineTick: iconOnToolbar
 
     // --- History panel (HistoryPanel.qml; ugui's ButtonDragTimeline, docs/agent/history-panel.md): lanes
     //  stacked under the toolbar, each a ruler of ticks under a fixed mark ---

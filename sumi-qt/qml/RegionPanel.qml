@@ -15,6 +15,11 @@ Item {
 
     visible: canvas.regionSelected
 
+    // Mark Lines (uneven lines): RegionLineMarks.qml shows its strip on the patch's edge while this is on.
+    //  Off again whenever the patch is let go.
+    property bool marking: false
+    onVisibleChanged: if (!visible) marking = false
+
     // The side is picked as RegionPanel::calcOffset does: below the patch, else above, else right, else left,
     //  else over the patch at its bottom left (the "..." button and the size handle are at the bottom right).
     //  Always clamped inside the canvas.
@@ -160,6 +165,14 @@ Item {
                     selected: regionPanel.canvas.regionOutline
                     onClicked: regionPanel.canvas.toggleRegionOutline()
                 }
+                // Mark Lines: one dot per printed line along the patch's edge, for a scan whose lines are
+                //  not evenly spaced
+                BarButton {
+                    icon: "format_line_spacing"
+                    tooltip: regionPanel.canvas.translate("Mark the lines of the page behind, one dot per line")
+                    selected: regionPanel.marking
+                    onClicked: regionPanel.marking = !regionPanel.marking
+                }
                 // Level: the lines horizontal again, the outline kept
                 BarButton {
                     icon: "straighten"
@@ -179,6 +192,7 @@ Item {
         ToolbarSegment {
             id: spacing
             joinTop: true
+            joinBottom: regionPanel.marking
             minimumWidth: topRow.width
 
             Item {
@@ -217,6 +231,36 @@ Item {
                     when: !slider.pressed
                     restoreMode: Binding.RestoreNone
                 }
+            }
+        }
+
+        // while marking: Detect Lines, Clear, and how the strip works
+        ToolbarSegment {
+            id: markRow
+            visible: regionPanel.marking
+            joinTop: true
+            minimumWidth: topRow.width
+
+            BarButton {
+                icon: "auto_fix"
+                tooltip: regionPanel.canvas.translate("Detect the lines of the page behind the patch")
+                onClicked: regionPanel.canvas.detectRegionLines()
+            }
+            BarButton {
+                icon: "ink_eraser"
+                tooltip: regionPanel.canvas.translate("Remove every mark: evenly spaced lines again")
+                enabled: regionPanel.canvas.regionMarks.length > 0
+                onClicked: regionPanel.canvas.setRegionMarks([])
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: topRow.width - 2 * Tokens.buttonSize - 2 * Tokens.toolbarPaddingH - Tokens.toolbarSliderPaddingH
+                leftPadding: Tokens.toolbarSliderPaddingH
+                text: regionPanel.canvas.translate("Tap the edge strip to add a line, drag a dot to move it, tap it to remove it")
+                wrapMode: Text.WordWrap
+                color: Tokens.iconOnToolbar
+                font.family: Tokens.fontFamily
+                font.pixelSize: Tokens.labelMediumSize
             }
         }
     }

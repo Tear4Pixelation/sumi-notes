@@ -608,6 +608,20 @@ void SumiCanvas::syncFromCore()
       m_regionOpaque = region.opaque;
       m_regionOutline = region.outline;
       m_regionAngled = region.angled;
+      float edge[4];
+      std::vector<float> marks(1024), lines(4096);
+      int lineCount = 0;
+      int markCount = SumiHost::regionLineMarks(edge, marks.data(), int(marks.size()), lines.data(), int(lines.size()), &lineCount);
+      m_regionMarks.clear();
+      m_regionLines.clear();
+      if(markCount >= 0) {
+        m_regionEdgeTop = QPointF(edge[0], edge[1]) + paneOffset;
+        m_regionEdgeBottom = QPointF(edge[2], edge[3]) + paneOffset;
+        for(int ii = 0; ii < std::min(markCount, int(marks.size())); ++ii)
+          m_regionMarks.append(qreal(marks[ii]));
+        for(int ii = 0; ii < std::min(lineCount, int(lines.size())); ++ii)
+          m_regionLines.append(qreal(lines[ii]));
+      }
     }
     SumiHost::CropState crop;
     const bool cropWanted = SumiHost::cropState(&crop);
@@ -1353,6 +1367,50 @@ void SumiCanvas::levelRegion()
   SumiHost::levelRegion();
   syncFromCore();
   requestFrame();
+}
+
+static std::vector<float> toFractions(const QVariantList& list)
+{
+  std::vector<float> fractions;
+  for(const QVariant& value : list)
+    fractions.push_back(value.toFloat());
+  return fractions;
+}
+
+void SumiCanvas::previewRegionMarks(const QVariantList& fractions)
+{
+  if(!coreAvailable())
+    return;
+  std::vector<float> values = toFractions(fractions);
+  SumiHost::previewRegionLineMarks(values.data(), int(values.size()));
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::endRegionMarks()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::endRegionLineMarks();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::setRegionMarks(const QVariantList& fractions)
+{
+  if(!coreAvailable())
+    return;
+  std::vector<float> values = toFractions(fractions);
+  SumiHost::setRegionLineMarks(values.data(), int(values.size()));
+  syncFromCore();
+  requestFrame();
+}
+
+int SumiCanvas::detectRegionLines()
+{
+  if(!coreAvailable())
+    return 0;
+  return afterCore(SumiHost::detectRegionLines());
 }
 
 void SumiCanvas::deleteRegion()

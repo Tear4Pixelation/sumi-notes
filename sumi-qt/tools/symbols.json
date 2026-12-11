@@ -121,6 +121,8 @@
     "menu",
     "more_horiz",
     "expand_less",
-    "expand_more"
+    "expand_more",
+    "format_line_spacing",
+    "auto_fix"
   ]
 }
