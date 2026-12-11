@@ -1680,9 +1680,10 @@ void ScribbleApp::updatePenToolbar(bool forSelPopup)
   penToolbar->syncPalette();
   bool selPopupOpen = forSelPopup || (win && win->selPopup && win->selPopup->isVisible());
 #if SUMI_QT_HOST
-  // the host draws the popup and ugui's stays hidden: its open flag is what says the popup is up, or the
-  //  first refresh after it opens puts the toolbar back on the pen and the popup loses colour and width
-  selPopupOpen = selPopupOpen || hostSelPopupOpen;
+  // the host draws the popup and ugui's stays hidden: with the preference on it is up whenever there is a
+  //  selection (penToolbarEditsSelection checks that), or the first refresh after it opens puts the toolbar
+  //  back on the pen and the popup loses colour and width
+  selPopupOpen = selPopupOpen || cfg->Bool("popupToolbar");
 #endif
   if(penToolbarEditsSelection(activeArea(), scribbleMode->getMode(), selPopupOpen)) {
     int dashStyle;
@@ -1887,7 +1888,15 @@ void ScribbleApp::showSelToolbar(Point pos, bool pasteOnly)
   //  call to ScribbleArea::doReleaseEvent)
   win->refreshSelPopup(pasteOnly);
 #if SUMI_QT_HOST
-  // the ugui window is never shown: the host draws its own popup at this place (qthost.cpp selectionPopup)
+  // the ugui window is never shown: the host draws its own popup (qthost.cpp selectionPopup).  For a
+  //  selection it shows whenever the selection exists and is not being manipulated, so this only says where,
+  //  relative to the selection; the popups without one (tap-paste) are opened here and closed by a press
+  ScribbleArea* area = activeArea();
+  if(!pasteOnly && area && (area->hasSelection() || activeDoc()->numSelPages > 0)) {
+    area->hostSelBarAnchor(pos);
+    hostSelPopupOpen = false;
+    return;
+  }
   hostSelPopupOpen = true;
   hostSelPopupPasteOnly = pasteOnly;
   hostSelPopupPos = pos;

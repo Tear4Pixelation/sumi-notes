@@ -1079,6 +1079,49 @@ void ScribbleArea::recentStrokeSelDone()
   }
 }
 
+void ScribbleArea::hostSelBarAnchor(Point globalPos)
+{
+  Point screenPos = globalToScreen(globalPos);
+  if(currSelection && currSelection->count() > 0) {
+    Rect b = currSelection->getBGBBox();
+    hostSelBarSel = currSelection;
+    hostSelBarOffset = screenPos - dimToScreen(Point(b.right, b.bottom) + getPageOrigin(currSelPageNum));
+  }
+  else if(scribbleDoc->numSelPages > 0)
+    hostPageSelAnchor = screenToDim(screenPos);
+}
+
+bool ScribbleArea::hostSelBarPlace(Point* globalPos, bool* exists)
+{
+  bool strokes = currSelection && currSelection->count() > 0;
+  bool pages = scribbleDoc->numSelPages > 0;
+  // a selection made without showSelToolbar (Select All, undo, a new one at a reused address) starts at its corner
+  if(currSelection != hostSelBarSel) {
+    hostSelBarSel = NULL;
+    hostSelBarOffset = Point(0, 0);
+  }
+  if(!pages)
+    hostPageSelAnchor = Point(NAN, NAN);
+  // a Paper Patch has its own panel (RegionPanel.qml) and never had the bar
+  *exists = (strokes && !selectedRegion()) || pages;
+  // being drawn, dragged, scaled or rotated: whatever a pen, mouse or drawing finger does to it.  A pan or pinch
+  //  (SCRIBBLING_PAN, also a palm when touch pans) leaves the bar up, following the selection
+  if(!*exists || scribbleInput->scribbling == ScribbleInput::SCRIBBLING_DRAW)
+    return false;
+  Point pos;
+  if(strokes) {
+    Rect b = currSelection->getBGBBox();
+    pos = b.isValid() ? dimToScreen(Point(b.right, b.bottom) + getPageOrigin(currSelPageNum)) + hostSelBarOffset
+        : screenRect.center();
+  }
+  else
+    pos = hostPageSelAnchor.isNaN() ? screenRect.center() : dimToScreen(hostPageSelAnchor);
+  // a selection scrolled out of view keeps its bar at the edge nearest to it
+  *globalPos = screenToGlobal(Point(std::min(std::max(pos.x, screenRect.left), screenRect.right),
+      std::min(std::max(pos.y, screenRect.top), screenRect.bottom)));
+  return true;
+}
+
 // we take Selection instead of Clipboard so we can access source page
 bool ScribbleArea::selectionDropped(Selection* selection, Point globalPos, Point offset, bool replaceids)
 {

@@ -373,9 +373,39 @@ centre.
   submenu opened beside its item inside the same popup (flipped when it does not fit), danger items in
   `error`. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
   `dim: false` so the closing press does not reach the canvas; Escape is a window `Shortcut` while open.
-- **Selection popup**: `ScribbleApp::showSelToolbar` sets `hostSelPopupOpen/PasteOnly/Pos` instead of
-  opening ugui's; QML draws `SelectionBar` there, flipped and clamped into the canvas. A canvas press
-  closes it. Segments: clipboard; Resize Handwriting (+ Skip Lines while on), Create Link, Screenshot, Edit
+- **Selection popup**: QML draws `SelectionBar` where `SumiHost::selectionPopup` says, flipped and clamped
+  into the canvas. **Visibility is derived, not opened and closed (2026-12-11, the user's rule): the bar shows
+  whenever a selection exists (strokes, or pages under Select Pages) and nothing is manipulating it, with
+  `popupToolbar` on.** `ScribbleArea::hostSelBarPlace` decides: hidden while `scribbleInput->scribbling ==
+  SCRIBBLING_DRAW` (drawn, dragged, scaled, rotated, Resize Handwriting's handle, a new selection gesture - by
+  pen, mouse or a drawing finger), shown again when it ends; a pan, pinch, palm or wheel scroll
+  (`SCRIBBLING_PAN` or no gesture) leaves it up and it follows the selection. A Paper Patch selection never
+  had it (`RegionPanel.qml`). Every path that clears the selection (a tap, Escape, undo - `doUndoRedo` always
+  clears it, so after an undo the bar is gone - a tool switch out of Select Pages, Delete) hides it, because
+  nothing else keeps it up. Select All, Select Similar, Invert and Select Pages from the keyboard now show it
+  too (ugui opened no popup for them).
+  - **Place**: `showSelToolbar` no longer opens anything for a selection; `hostSelBarAnchor` keeps its point as
+    an offset from the selection's bottom right corner (screen px, for that `Selection*`), so the bar keeps the
+    release-point placement but rides along with a pan, zoom or move. A selection made without it (Select All,
+    a new `Selection` object) starts at the corner. A page selection keeps the tap point in document
+    coordinates (else the view's centre). Off-screen selections keep the bar at the nearest edge.
+  - **No per-frame UI re-read**: `uiStateHash` mixes only whether it shows and paste-only, not the place.
+    `SumiCanvas` reads the place every poll while it is up and emits `selectionPopupPosChanged` (the
+    `selectionPopupPos` NOTIFY) only when it moved, so a pan moves the bar without `uiChanged`.
+  - The **tap-paste** popup (paste only, no selection) keeps the old bookkeeping: `hostSelPopupOpen` set by
+    `showSelToolbar`, closed by the first canvas press (hostTouch / hostPointer) or `closeSelectionPopup`.
+    `closeSelectionPopup` (the bar's buttons after a command) no longer hides a selection's bar: after Copy
+    it stays while the selection does. The empty-gesture popup (Screenshot of an area, nothing selected) is
+    still closed at once in the host, as before.
+  - `updatePenToolbar` keeps the pen toolbar on the selection whenever `popupToolbar` is on and there is one
+    (was: while `hostSelPopupOpen`).
+  - Verified (agent display, `touchtest`): tablet rectangle selection -> bar; a two-finger palm (held, second
+    contact, tiny move) -> bar stays (the old code closed it on the first finger); two-finger scroll 150 px ->
+    the bar followed the selection; pen drag of the selection -> no bar mid-drag (screenshot during a 3 s
+    hold), back at the new place after release; Select All button -> bar at the corner; recolour from the
+    bar's row, then undo -> selection and bar gone (undo clears); finger tap on empty paper -> selection and
+    bar gone; Ruled select + Select touching -> bar; Select Pages tap -> page tinted, bar with Screenshot.
+  Segments: clipboard; Resize Handwriting (+ Skip Lines while on), Create Link, Screenshot, Edit
   Image (one image selected); colour, width, Move to Layer and More. Colour and width open a row joined under
   the bar (swatches; thickness presets + solid/dashed/dotted). What it offers comes from
   `SumiHost::selectionState`, re-read every poll while the popup is open (a recolor changes no ui hash).

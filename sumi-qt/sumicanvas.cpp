@@ -585,7 +585,7 @@ void SumiCanvas::syncFromCore()
     m_selectionPopupOpen = SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly);
     // the core's positions are the active pane's; QML places things in this item
     const QPointF paneOffset = activePaneOffset();
-    m_selectionPopupPos = QPointF(popupX, popupY) + paneOffset;
+    setSelectionPopupPos(QPointF(popupX, popupY) + paneOffset);
     m_selectionPopupPasteOnly = pasteOnly;
     // input diagnostics: when the selection bar opens and closes (a close caused by a pointer event is
     //  listed just before that event's own line)
@@ -630,8 +630,15 @@ void SumiCanvas::syncFromCore()
     qtFrameStats.uiChanged();
     emit uiChanged();
   }
-  if(m_selectionPopupOpen)
+  if(m_selectionPopupOpen) {
+    // the bar follows the selection through a pan, a pinch or a move without the whole UI being re-read:
+    //  whether it shows is in uiStateHash, where it is only here
+    float popupX = 0, popupY = 0;
+    bool pasteOnly = false;
+    if(SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly))
+      setSelectionPopupPos(QPointF(popupX, popupY) + activePaneOffset());
     refreshSelection();
+  }
   int tool = SumiHost::currentTool();
   if(tool != m_tool) {
     m_tool = tool;
@@ -1580,6 +1587,14 @@ SumiPane* SumiCanvas::paneItem(int pane) const
       return item;
   }
   return nullptr;
+}
+
+void SumiCanvas::setSelectionPopupPos(QPointF pos)
+{
+  if(pos == m_selectionPopupPos)
+    return;
+  m_selectionPopupPos = pos;
+  emit selectionPopupPosChanged();
 }
 
 QPointF SumiCanvas::activePaneOffset() const

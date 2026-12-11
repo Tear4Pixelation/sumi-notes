@@ -158,6 +158,13 @@ public:
   void updateUIState(UIState* state);
   bool hasSelection() const { return currSelection != NULL; }
   const Selection* selection() const { return currSelection; }
+  // The Qt host's selection bar (docs/agent/qt-spike.md, "Selection popup") is derived, not opened and closed:
+  //  shown whenever this area has a selection (strokes, or pages) and no gesture is manipulating it.
+  //  hostSelBarPlace says whether one exists (*exists) and returns whether the bar shows, at *globalPos (kept
+  //  inside the view; showSelToolbar's coordinates); hostSelBarAnchor keeps where showSelToolbar put it, relative to the
+  //  selection, so it follows a pan, a zoom or a move
+  bool hostSelBarPlace(Point* globalPos, bool* exists);
+  void hostSelBarAnchor(Point globalPos);
   // smart scale ("Resize Handwriting", smart-scale.md): the selection's handle resizes its handwriting on
   //  the ruled lines, reflowing it; a toggle on the selection, offered by the selection popup
   bool canSmartScale() const;
@@ -468,6 +475,11 @@ private:
   // selection for stroke fragments produced by free eraser
   Selection* freeErasePieces = NULL;
   int currSelPageNum = 0;
+  // hostSelBarAnchor: the bar's offset from the selection's bottom right corner (screen px), for the
+  //  selection it was set for; a page selection's point in the document (Dim), NaN when none was given
+  const Selection* hostSelBarSel = NULL;
+  Point hostSelBarOffset;
+  Point hostPageSelAnchor = Point(NAN, NAN);
   // lasso or rectangle of the last selection gesture, in page coordinates of shotRegionPage
   Path2D shotRegion;
   int shotRegionPage = -1;

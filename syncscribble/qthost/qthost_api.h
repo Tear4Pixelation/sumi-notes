@@ -259,9 +259,12 @@ int timeRangeText(char* out, int maxLen);
 // the clock button: displayTimeRange on/off, or 2 (detailed; ugui's Shift+click) - MainWindow::toggleTimeRange
 void toggleTimeRange(bool detailed);
 
-// --- the selection popup: the core asks for it where ugui would open its own (ScribbleApp::showSelToolbar);
-//  x, y is the corner it is anchored at, in canvas logical pixels.  pasteOnly: a tap on empty space offering
-//  only Paste.  It closes on the next press on the canvas, or when the host closes it.
+// --- the selection popup: x, y is the corner it is anchored at, in canvas logical pixels.  For a selection
+//  (strokes or pages) it is up whenever the selection exists, is not being manipulated (drawn, dragged,
+//  scaled, rotated) and popupToolbar is on; x, y follow the selection through pans, zooms and moves, placed
+//  where ScribbleApp::showSelToolbar last put it.  pasteOnly: a tap on empty space offering only Paste,
+//  which closes on the next press on the canvas, or when the host closes it (closeSelectionPopup touches
+//  nothing else).
 bool selectionPopup(float* x, float* y, bool* pasteOnly);
 void closeSelectionPopup();
 // what the popup offers for the selection it is open on (ugui's MainWindow::refreshSelPopup).  The pen

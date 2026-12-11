@@ -69,7 +69,7 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(QString timeRange READ timeRange NOTIFY pageChanged)
   Q_PROPERTY(int timeRangeMode READ timeRangeMode NOTIFY uiChanged)  // displayTimeRange: 0 off, 1 on, 2 + size and strokes
   Q_PROPERTY(bool selectionPopupOpen READ selectionPopupOpen NOTIFY uiChanged)
-  Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY uiChanged)  // in this item's coordinates
+  Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY selectionPopupPosChanged)  // in this item's coordinates
   Q_PROPERTY(bool selectionPopupPasteOnly READ selectionPopupPasteOnly NOTIFY uiChanged)
   // while the popup is open, what it offers for the selection (SumiHost::SelectionState): hasInk, inkStyle,
   //  image, smartScaleOn, layerId, layerCount, color (QColor), dashStyle.  Re-read every poll while open: a recolor
@@ -530,6 +530,7 @@ signals:
   void windowInsetsChanged();
   void uiChanged();
   void zoomChanged();  // not uiChanged: a pinch changes it on every step
+  void selectionPopupPosChanged();  // not uiChanged: the bar follows the selection through a pan or pinch
   void pageChanged();  // the current page or its time range; not uiChanged: dragging the scroller changes it every frame
   void selectionChanged();
   void toolChanged();
@@ -626,6 +627,7 @@ private:
   void updateWindowInsets();
   SumiPane* paneItem(int pane) const;
   QPointF activePaneOffset() const;  // the active pane's top left in this item
+  void setSelectionPopupPos(QPointF pos);  // emits selectionPopupPosChanged
   void requestFrame();
   void rebuildLists();
   // after a call that may have changed the document or the UI state
