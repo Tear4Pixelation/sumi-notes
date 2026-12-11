@@ -29,6 +29,7 @@
 #   agent-display.sh type <text>
 #   agent-display.sh key <keyname>        # e.g. ctrl+z, Escape, Return
 #   agent-display.sh record start|stop [out.mp4]
+#   agent-display.sh size <width> <height>   # the output's mode, e.g. 390 844 for a phone (agent-output)
 #   agent-display.sh status
 #   agent-display.sh stop
 #
@@ -39,6 +40,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$REPO_ROOT/syncscribble"
 POINTER="$REPO_ROOT/tools/agent-pointer/agent-pointer"
+OUTPUT_TOOL="$REPO_ROOT/tools/agent-output/agent-output"
 # AGENT_DISPLAY_NAME gives each concurrent agent (one per worktree) its own
 # session; cage and Xwayland pick free socket numbers on their own.
 RUNDIR="${XDG_RUNTIME_DIR:-/tmp}/write-agent-display${AGENT_DISPLAY_NAME:+-$AGENT_DISPLAY_NAME}"
@@ -50,8 +52,8 @@ APP_PID_FILE="$RUNDIR/app.pid"
 LOG_FILE="$RUNDIR/session.log"
 SHOT_DIR="${AGENT_DISPLAY_SHOT_DIR:-$RUNDIR/shots}"
 
-# The headless output is wlroots' default 1280x720; cage exposes no way to set a
-# mode. Use headless sway (swaymsg output ... mode) if a different size matters.
+# The headless output is wlroots' default 1280x720; cage has no option for a mode,
+# but `size W H` sets one through its output management protocol (tools/agent-output).
 
 mkdir -p "$RUNDIR" "$SHOT_DIR"
 
@@ -192,6 +194,12 @@ cmd_shot() {
   echo "$out"
 }
 
+cmd_size() {
+  [[ $# -eq 2 ]] || die "usage: $0 size <width> <height>"
+  [[ -x "$OUTPUT_TOOL" ]] || die "agent-output not built; run: make -C tools/agent-output"
+  in_session "$OUTPUT_TOOL" "$1" "$2"
+}
+
 cmd_move()   { [[ $# -ge 2 ]] || die "usage: $0 move <x> <y>"; require_pointer; in_session "$POINTER" move "$@"; }
 cmd_scroll() { [[ $# -ge 1 ]] || die "usage: $0 scroll [<x> <y>] <dy> [<dx>]"; require_pointer; in_session "$POINTER" scroll "$@"; }
 
@@ -319,6 +327,7 @@ case "${1:-}" in
   run)    shift; cmd_run "$@" ;;
   test)   shift; cmd_test "$@" ;;
   shot)   shift; cmd_shot "$@" ;;
+  size)   shift; cmd_size "$@" ;;
   move)   shift; cmd_move "$@" ;;
   click)  shift; cmd_click "$@" ;;
   drag)   shift; cmd_drag "$@" ;;
