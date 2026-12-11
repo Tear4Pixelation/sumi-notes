@@ -6,6 +6,8 @@
 #include <QJsonObject>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
+#include <QQuickGraphicsDevice>
+#include <QSurfaceFormat>
 #include <cstdio>
 #include <QQuickWindow>
 #include <QScreen>
@@ -328,6 +330,8 @@ void SumiCanvas::itemChange(ItemChange change, const ItemChangeData& value)
     }
     m_window = value.window;
     if(m_window) {
+      // before the window's first frame: the GL context every window draws with
+      adoptSharedContext(m_window);
       // after the frame's clear, before Qt Quick draws its items: the canvas goes underneath the QML
       connect(m_window, &QQuickWindow::beforeRenderPassRecording, this, &SumiCanvas::renderCanvas,
           Qt::DirectConnection);
@@ -394,14 +398,23 @@ void SumiCanvas::renderCanvas()
       qWarning("Sumi core failed to start");
     }
   }
-  if(m_ready) {
-    // each pane's place in the window, in device pixels; a hidden pane (the second one, unsplit) stays empty
-    const qreal ratio = m_window->effectiveDevicePixelRatio();
-    int rects[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    for(int pane = 0; pane < 2; ++pane) {
-      SumiPane* item = paneItem(pane);
-      if(!item || !item->isVisible())
+  if(m_ready)
+    renderPanes(m_window);
+  m_rendering = false;
+  m_window->endExternalCommands();
+}
+
+void SumiCanvas::renderPanes(QQuickWindow* window)
+{
+  {
+    // each pane's place in its window, in device pixels; a hidden pane (the second one, unsplit) and every
+    //  pane of another window stay empty, so the core draws only this window's
+    const qreal ratio = window->effectiveDevicePixelRatio();
+    int rects[4*SumiHost::MAX_PANES] = {};
+    for(const QPointer<SumiPane>& item : std::as_const(m_panes)) {
+      if(!item || !item->isVisible() || item->window() != window || item->pane() < 0 || item->pane() >= SumiHost::MAX_PANES)
         continue;
+      const int pane = item->pane();
       const QRectF rect = item->mapRectToScene(item->boundingRect());
       const int left = int(rect.left()*ratio + 0.5), top = int(rect.top()*ratio + 0.5);
       rects[4*pane] = left;
@@ -410,7 +423,7 @@ void SumiCanvas::renderCanvas()
       rects[4*pane + 3] = int(rect.bottom()*ratio + 0.5) - top;
     }
     qtFrameStats.beginCore();
-    SumiHost::render(rects, 2, int(m_window->height()*ratio + 0.5));
+    SumiHost::render(rects, SumiHost::MAX_PANES, int(window->height()*ratio + 0.5));
     qtFrameStats.endCore();
     // a page image uploaded in bands wants the next frame; a pinch preview a sharp frame once it settles
     if(const int delay = SumiHost::canvasFrameDelay(); delay >= 0) {
@@ -421,8 +434,8 @@ void SumiCanvas::renderCanvas()
           m_settleFrameTimer.start(delay);
       }, Qt::QueuedConnection);
     }
-    for(int pane = 0; pane < 2; ++pane) {
-      if(SumiPane* item = paneItem(pane); item && item->isVisible())
+    for(const QPointer<SumiPane>& item : std::as_const(m_panes)) {
+      if(item && item->isVisible() && item->window() == window)
         item->pollCore();
     }
     // a pane that moved or changed size was resized in the core just now: what QML places by the core's
@@ -432,8 +445,168 @@ void SumiCanvas::renderCanvas()
       QMetaObject::invokeMethod(this, [this](){ m_stateHash = 0; syncFromCore(); }, Qt::QueuedConnection);
     }
   }
-  m_rendering = false;
-  m_window->endExternalCommands();
+}
+
+// --- document windows (docs/agent/qt-spike.md "Multiple windows")
+
+void SumiCanvas::adoptSharedContext(QQuickWindow* window)
+{
+  static QOpenGLContext* sharedContext = nullptr;
+  if(!sharedContext) {
+    sharedContext = new QOpenGLContext(qApp);
+    // the format Qt Quick asks of its windows (depth and stencil included): a context made from the plain
+    //  default format could not be made current on Qt's offscreen fallback surface when a window's
+    //  renderer is torn down ("QRhiGles2: Failed to make context current" at quit)
+    sharedContext->setFormat(window ? window->requestedFormat() : QSurfaceFormat::defaultFormat());
+    if(window && window->screen())
+      sharedContext->setScreen(window->screen());
+    if(!sharedContext->create())
+      qWarning("Sumi: the shared GL context could not be created");
+  }
+  if(window && !window->isSceneGraphInitialized())
+    window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(sharedContext));
+}
+
+void SumiCanvas::attachWindow(QQuickWindow* window, int slot)
+{
+  if(!window || m_documentWindows.contains(window))
+    return;
+  adoptSharedContext(window);
+  m_documentWindows.insert(window, slot);
+  connect(window, &QQuickWindow::beforeRenderPassRecording, this, [this, window](){
+    // the core starts in the main window's first frame; until then, and suspended, nothing to draw
+    if(!m_ready || m_appSuspended || !m_documentWindows.contains(window))
+      return;
+    window->beginExternalCommands();
+    m_rendering = true;
+    renderPanes(window);
+    m_rendering = false;
+    window->endExternalCommands();
+  }, Qt::DirectConnection);
+  // the keyboard came to this window (a click, Alt+Tab, the iPad scene made key): its pane is the one the
+  //  toolbar and the shortcuts act on
+  connect(window, &QWindow::activeChanged, this, [this, window](){
+    if(window->isActive())
+      activateWindowPane(window);
+  }, Qt::QueuedConnection);
+  connect(window, &QObject::destroyed, this, [this, window](){ m_documentWindows.remove(window); });
+  requestFrame();
+}
+
+void SumiCanvas::closeDocumentWindow(QQuickWindow* window, int slot)
+{
+  m_documentWindows.remove(window);
+#ifdef Q_OS_IOS
+  if(window) {
+    iosForgetWindow(window);
+    // closed from inside (its tab closed, Exit): its scene would stay, empty; a scene that went is not here any more
+    const QString scene = m_sceneWindows.key(window);
+    if(!scene.isEmpty()) {
+      m_sceneWindows.remove(scene);
+      if(!m_quitting)
+        iosDismissScene(scene.toUtf8().constData());
+    }
+  }
+#endif
+  // quitting: the main window's close already saved everything (saveForQuit), and the core shuts down next
+  if(m_quitting || !m_ready || slot < 0 || SumiHost::windowTab(slot) == -2)
+    return;
+  // the core may be inside a question (a save prompt in the main window): the slot is closed once it is free
+  if(!coreAvailable()) {
+    QTimer::singleShot(100, this, [this, slot](){ closeDocumentWindow(nullptr, slot); });
+    return;
+  }
+  SumiHost::closeWindow(slot);
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::activateWindowPane(QQuickWindow* window)
+{
+  if(!coreAvailable() || !window)
+    return;
+  const int current = SumiHost::activePane();
+  int wanted = current;
+  if(window == m_window)
+    wanted = current < 2 ? current : (m_mainActivePane == 1 && SumiHost::splitLayout() > 0 ? 1 : 0);
+  else if(m_documentWindows.contains(window))
+    wanted = 2 + m_documentWindows.value(window);
+  if(wanted == current)
+    return;
+  if(current < 2)
+    m_mainActivePane = current;
+  SumiHost::activatePane(wanted);
+  syncFromCore();
+  requestFrame();
+}
+
+bool SumiCanvas::openDocumentWindow(int tab)
+{
+  if(!coreAvailable() || tab < 0 || tab >= m_tabs.size())
+    return false;
+#ifdef Q_OS_IOS
+  // the system makes the scene; the window is made when it connects (iosSceneConnected), showing this tab
+  char path[4096];
+  if(SumiHost::tabPath(tab, path, sizeof(path)) <= 0)
+    return false;
+  return iosRequestDocumentScene(path);
+#else
+  if(SumiHost::activePane() < 2)
+    m_mainActivePane = SumiHost::activePane();
+  const int slot = SumiHost::openWindow(tab);
+  syncFromCore();
+  requestFrame();
+  if(slot < 0)
+    return false;
+  emit documentWindowRequested(slot, QString());
+  return true;
+#endif
+}
+
+void SumiCanvas::placeWindowInScene(QQuickWindow* window, const QString& scene)
+{
+#ifdef Q_OS_IOS
+  m_sceneWindows.insert(scene, window);
+  iosPlaceWindowInScene(window, scene.toUtf8().constData());
+#else
+  Q_UNUSED(window);
+  Q_UNUSED(scene);
+#endif
+}
+
+qreal SumiCanvas::windowControlsLeadingFor(QQuickWindow* window) const
+{
+#ifdef Q_OS_IOS
+  double leading = 0, top = 0;
+  iosWindowControlsInsets(window, &leading, &top);
+  return leading;
+#else
+  Q_UNUSED(window);
+  return 0;
+#endif
+}
+
+QVariantList SumiCanvas::windowTabs() const
+{
+  QVariantList tabs;
+  for(int slot = 0; slot < SumiHost::MAX_WINDOWS; ++slot)
+    tabs.append(m_ready ? SumiHost::windowTab(slot) : -2);
+  return tabs;
+}
+
+bool SumiCanvas::documentWindowsAvailable() const
+{
+  if(!m_ready || m_tabs.isEmpty())
+    return false;
+#ifdef Q_OS_IOS
+  return iosSupportsMultipleScenes();
+#else
+  for(int slot = 0; slot < SumiHost::MAX_WINDOWS; ++slot) {
+    if(SumiHost::windowTab(slot) == -2)
+      return true;
+  }
+  return false;
+#endif
 }
 
 void SumiCanvas::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry)
@@ -519,8 +692,13 @@ void SumiCanvas::requestCanvasFrame()
 void SumiCanvas::requestFrame()
 {
   // suspended: iOS refuses GL in the background; the frame is asked for again on becoming active
-  if(m_window && !m_appSuspended)
+  if(m_window && !m_appSuspended) {
     m_window->update();
+    // a document window's pane can change from anywhere (the same document edited in the main window, a
+    //  tool change); a window whose panes have nothing new copies its retained framebuffers, nothing more
+    for(auto it = m_documentWindows.cbegin(); it != m_documentWindows.cend(); ++it)
+      it.key()->update();
+  }
 }
 
 // the core can change its tool or pen itself (switch back after an erase, a pen button), so the
@@ -995,13 +1173,70 @@ void SumiCanvas::runStartup()
   onActiveChanged();
   syncFromCore();
   requestFrame();
+#ifdef Q_OS_IOS
+  // from now on every other scene shows a document window (restored ones included)
+  IosSceneHandlers handlers;
+  handlers.context = this;
+  handlers.connected = [](void* context, const char* sceneId, const char* documentPath) {
+    SumiCanvas* canvas = static_cast<SumiCanvas*>(context);
+    const QString scene = QString::fromUtf8(sceneId), path = QString::fromUtf8(documentPath);
+    QMetaObject::invokeMethod(canvas, [canvas, scene, path](){ canvas->openSceneWindow(scene, path); },
+        Qt::QueuedConnection);
+  };
+  handlers.disconnected = [](void* context, const char* sceneId) {
+    SumiCanvas* canvas = static_cast<SumiCanvas*>(context);
+    const QString scene = QString::fromUtf8(sceneId);
+    QMetaObject::invokeMethod(canvas, [canvas, scene](){
+      // the scene is gone already: closing the window must not ask the system to dismiss it
+      QPointer<QQuickWindow> window = canvas->m_sceneWindows.take(scene);
+      if(window)
+        window->close();
+    }, Qt::QueuedConnection);
+  };
+  iosWatchScenes(m_window, handlers);
+#endif
 }
+
+#ifdef Q_OS_IOS
+// a scene with no window of ours: a document window for `path` (what Open in New Window asked for, or what the
+//  scene showed before), else the active tab; with no tab at all the scene is closed again
+void SumiCanvas::openSceneWindow(const QString& scene, const QString& path)
+{
+  if(!m_ready)
+    return;
+  if(!coreAvailable()) {
+    QTimer::singleShot(100, this, [this, scene, path](){ openSceneWindow(scene, path); });
+    return;
+  }
+  int tab = -1;
+  char tabPath[4096];
+  for(int i = 0; i < m_tabs.size() && tab < 0 && !path.isEmpty(); ++i) {
+    if(SumiHost::tabPath(i, tabPath, sizeof(tabPath)) > 0 && QString::fromUtf8(tabPath) == path)
+      tab = i;
+  }
+  if(tab < 0)
+    tab = SumiHost::activeTab();
+  const int slot = tab >= 0 ? SumiHost::openWindow(tab) : -1;
+  syncFromCore();
+  requestFrame();
+  if(slot < 0) {
+    iosDismissScene(scene.toUtf8().constData());
+    return;
+  }
+  if(SumiHost::tabPath(tab, tabPath, sizeof(tabPath)) > 0)
+    iosSetSceneDocument(scene.toUtf8().constData(), tabPath);
+  emit documentWindowRequested(slot, scene);
+}
+#endif
 
 void SumiCanvas::onActiveChanged()
 {
   // inside a waiting box the check would be a second core call; the 5 s timer catches up afterwards
   if(!coreAvailable() || !m_window)
     return;
+  // the main window has the keyboard again (or the iPad made its scene key): its pane is the active one
+  if(m_window->isActive())
+    activateWindowPane(m_window);
   SumiHost::windowActivated(m_window->isActive());
   syncFromCore();
   requestFrame();
@@ -1479,18 +1714,20 @@ static QQuickItem* topmostInputItem(QQuickItem* item, const QPointF& scenePos)
 
 SumiPane* SumiCanvas::paneAt(const QPointF& scenePos) const
 {
-  if(!m_window)
+  QQuickWindow* window = inputWindow();
+  if(!window)
     return nullptr;
-  SumiPane* pane = qobject_cast<SumiPane*>(topmostInputItem(m_window->contentItem(), scenePos));
+  SumiPane* pane = qobject_cast<SumiPane*>(topmostInputItem(window->contentItem(), scenePos));
   return pane && pane->canvas() == this ? pane : nullptr;
 }
 
 // The overlay is a child of the window's content item (QQuickOverlay::overlay creates it there)
 bool SumiCanvas::popupOpen() const
 {
-  if(!m_window)
+  QQuickWindow* window = inputWindow();
+  if(!window)
     return false;
-  const QList<QQuickItem*> children = m_window->contentItem()->childItems();
+  const QList<QQuickItem*> children = window->contentItem()->childItems();
   return std::any_of(children.cbegin(), children.cend(), [](QQuickItem* child) {
     return child->inherits("QQuickOverlay") && child->isVisible() && overlayHasOpenPopup(child);
   });
@@ -1508,7 +1745,12 @@ SumiPane* SumiCanvas::paneItem(int pane) const
 QPointF SumiCanvas::activePaneOffset() const
 {
   SumiPane* pane = paneItem(activePane());
-  return pane ? pane->mapToItem(this, QPointF(0, 0)) : QPointF(0, 0);
+  if(!pane)
+    return QPointF(0, 0);
+  // a document window's pane: in its own window's coordinates (DocumentWindow.qml lays the popups out there)
+  if(pane->window() != m_window)
+    return pane->mapToScene(QPointF(0, 0));
+  return pane->mapToItem(this, QPointF(0, 0));
 }
 
 void SumiCanvas::registerPane(SumiPane* pane)
@@ -1534,8 +1776,24 @@ void SumiCanvas::paneGeometryChanged()
 bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
 {
   const QEvent::Type type = event->type();
-  if(watched != m_window)
+  QQuickWindow* window = qobject_cast<QQuickWindow*>(watched);
+  if(!window || (window != m_window && !m_documentWindows.contains(window)))
     return QQuickItem::eventFilter(watched, event);
+  // a press in a window makes its pane the active one first (as a press in the other half of a split does),
+  //  so the toolbar, the shortcuts and the stroke itself all go to the document under the pointer
+  if(type == QEvent::MouseButtonPress || type == QEvent::TabletPress || type == QEvent::TouchBegin)
+    activateWindowPane(window);
+  // the input functions below look panes and popups up in this window
+  QQuickWindow* previousEventWindow = m_eventWindow;
+  m_eventWindow = window;
+  const bool taken = filterWindowEvent(event);
+  m_eventWindow = previousEventWindow;
+  return taken || QQuickItem::eventFilter(watched, event);
+}
+
+bool SumiCanvas::filterWindowEvent(QEvent* event)
+{
+  const QEvent::Type type = event->type();
   const bool tablet = type == QEvent::TabletPress || type == QEvent::TabletMove || type == QEvent::TabletRelease;
   const bool touch = type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
       || type == QEvent::TouchCancel;
@@ -1568,7 +1826,7 @@ bool SumiCanvas::eventFilter(QObject* watched, QEvent* event)
   if(m_inputDiagnostics && (tablet || touch || type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease
       || type == QEvent::MouseMove))
     logPointerEvent(event, coreAvailable() ? QStringLiteral("Qt") : QStringLiteral("Qt (core busy)"));
-  return QQuickItem::eventFilter(watched, event);
+  return false;
 }
 
 // Qt's tablet pressure as the core wants it.  On iOS Qt gives the Pencil's force over its maximum (quiview.mm,
@@ -1909,9 +2167,10 @@ static QString describeDevice(const QPointingDevice* device)
 
 QString SumiCanvas::describeHit(const QPointF& scenePos) const
 {
-  if(!m_window)
+  QQuickWindow* window = inputWindow();
+  if(!window)
     return QStringLiteral("-");
-  QQuickItem* hit = topmostInputItem(m_window->contentItem(), scenePos);
+  QQuickItem* hit = topmostInputItem(window->contentItem(), scenePos);
   if(!hit)
     return QStringLiteral("nothing");
   QString name = QString::fromLatin1(hit->metaObject()->className());
@@ -2438,7 +2697,13 @@ bool SumiCanvas::requestQuit()
     return true;
   if(!coreAvailable())
     return false;
-  return afterCore(SumiHost::requestQuit());
+  const bool quit = afterCore(SumiHost::requestQuit());
+  // the main window is the app: the document windows go with it, their documents saved just now
+  if(quit && !m_quitting) {
+    m_quitting = true;
+    emit closeDocumentWindows();
+  }
+  return quit;
 }
 
 QVariant SumiCanvas::configValueText(const QString& name) const

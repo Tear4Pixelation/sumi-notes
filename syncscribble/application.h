@@ -52,6 +52,8 @@ public:
   static void hostWheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);
   static void hostTouch(int pane, int sdlType, long long fingerId, float x, float y, float pressure, float diameter);
   static ScribbleArea* hostPaneArea(int pane);  // NULL if the split does not show it
+  // panes 0 and 1 are the main window's split, 2.. the document windows' (ScribbleApp::MAX_WINDOW_AREAS)
+  static constexpr int HOST_MAX_PANES = 8;
   static void hostShutdown();
   static float hostPxRatio;
   static int hostScreenWidth, hostScreenHeight;  // device pixels

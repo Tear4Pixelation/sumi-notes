@@ -95,6 +95,7 @@ qt_add_qml_module(SumiQt
     qml/TextDialog.qml
     qml/PaneCorners.qml
     qml/SplitPanes.qml
+    qml/DocumentWindow.qml
     qml/ScrollerOverlay.qml
     qml/SettingsDialog.qml
     qml/SettingsCatalog.js

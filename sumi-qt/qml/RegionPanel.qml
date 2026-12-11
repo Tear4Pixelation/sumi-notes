@@ -12,8 +12,10 @@ Item {
     id: regionPanel
 
     required property SumiCanvas canvas
+    // false while the active pane is a document window's (whose region positions are its own)
+    property bool paneHere: true
 
-    visible: canvas.regionSelected
+    visible: canvas.regionSelected && paneHere
 
     // The side is picked as RegionPanel::calcOffset does: below the patch, else above, else right, else left,
     //  else over the patch at its bottom left (the "..." button and the size handle are at the bottom right).

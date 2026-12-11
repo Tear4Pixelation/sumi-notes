@@ -261,6 +261,23 @@ public:
   bool dropTabOnCanvas(int idx, Point pos);
   bool dropTabOnArea(int idx, ScribbleArea* target, int edge);  // edge: a DropEdge, -1 onto the pane
   bool closePane(int pane);  // 0 or 1: closes that half of the split
+  // Document windows (Qt host; docs/agent/qt-spike.md "Multiple windows"): a window of its own showing one
+  //  tab's document in an area beside scribbleAreas, which stay the main window's split panes.  The window's
+  //  document is shown like a pane's - it is in scribbleDocs, so autosave, the suspend save, mode changes and
+  //  library edits reach it - and a document in two windows is one ScribbleDoc, as in a split.  Slots stay
+  //  put while a window is open (the host's pane index is 2 + slot); an area is kept for reuse once its
+  //  window closes, as scribbleAreas[1] outlives an unsplit.
+  static constexpr int MAX_WINDOW_AREAS = 6;
+  ScribbleArea* windowAreas[MAX_WINDOW_AREAS] = {};
+  bool windowOpen[MAX_WINDOW_AREAS] = {};
+  // opens tab `idx` in a free slot, returns the slot or -1 (no free slot, no such tab, the load failed)
+  int openWindowArea(int idx);
+  // the window is gone: its document goes back to its tab, saved if no other pane shows it (a save point,
+  //  as leaving a tab)
+  void closeWindowArea(int slot);
+  int windowSlotOf(const ScribbleArea* area) const;
+  // every area that shows a document: the main window's panes, then the open windows'
+  std::vector<ScribbleArea*> shownAreas() const;
   // feedback while dragging: highlight what dropTabOnCanvas would do at `pos`; NaN hides it
   void previewTabDrop(Point pos);
   // bring the list in line with the documents in the panes (new file, Save As, a document reset to

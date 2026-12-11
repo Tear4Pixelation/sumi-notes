@@ -4,6 +4,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QStringList>
 #include <QTimer>
 #include <atomic>
@@ -12,6 +13,7 @@ class QEventLoop;
 #include <QVariantList>
 #include <QPointer>
 #include <QList>
+#include <QHash>
 class SumiPane;
 class QTabletEvent;
 class QTouchEvent;
@@ -107,6 +109,11 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int activePane READ activePane NOTIFY uiChanged)
   Q_PROPERTY(bool splitPlaceholder READ splitPlaceholder NOTIFY uiChanged)
   Q_PROPERTY(QVariantList paneTabs READ paneTabs NOTIFY uiChanged)  // the tab each pane shows, -1 untitled
+  // document windows (docs/agent/qt-spike.md "Multiple windows"): per slot the tab its window shows, -1 an
+  //  untitled document (its tab just closed), -2 not open (the core closed it: the window goes)
+  Q_PROPERTY(QVariantList windowTabs READ windowTabs NOTIFY uiChanged)
+  // a new window is possible: tabs exist and a slot is free (desktop), or the system allows scenes (iPad)
+  Q_PROPERTY(bool documentWindowsAvailable READ documentWindowsAvailable NOTIFY uiChanged)
   // Page Setup, Change Margin or Theme, asked for by the core (SumiHost::dialogRequest): 0 none, 1 Page
   //  Setup, 2 Change Margin, 3 Theme, 4-6 whiteboard, 7 the library (home screen); dialogRevision changes
   //  with every request, so a second ask reopens
@@ -226,6 +233,8 @@ public:
   int activePane() const;
   bool splitPlaceholder() const;
   QVariantList paneTabs() const;
+  QVariantList windowTabs() const;
+  bool documentWindowsAvailable() const;
   Q_INVOKABLE bool closePane(int pane);
   Q_INVOKABLE void activatePane(int pane);
   Q_INVOKABLE void dismissSplitPlaceholder();
@@ -345,6 +354,17 @@ public:
   // the window's close button and Exit: the ugui maybeQuit() (saves, asks about an untitled document); true
   //  to quit.  False while the core is inside another question, as ugui refuses to quit under a modal dialog
   Q_INVOKABLE bool requestQuit();
+  // --- document windows (DocumentWindow.qml).  Open in New Window: tab `tab` in a window of its own; on
+  //  desktop the core opens it at once and documentWindowRequested(slot) asks Main.qml for the window, on iOS a
+  //  new scene is requested and the window follows when the system connects it.  False if it cannot
+  Q_INVOKABLE bool openDocumentWindow(int tab);
+  // the window takes the shared GL context and its input and frames come here; call before it is shown
+  Q_INVOKABLE void attachWindow(QQuickWindow* window, int slot);
+  // the window is closing (its close button, the scene dismissed): the core lets go of its document
+  Q_INVOKABLE void closeDocumentWindow(QQuickWindow* window, int slot);
+  // iOS: the scene the window belongs to (iosplatform.mm moves its view there); `scene` from documentWindowRequested
+  Q_INVOKABLE void placeWindowInScene(QQuickWindow* window, const QString& scene);
+  Q_INVOKABLE qreal windowControlsLeadingFor(QQuickWindow* window) const;
   Q_INVOKABLE QVariant configValueText(const QString& name) const;  // undefined: no such key
   Q_INVOKABLE bool setConfigValue(const QString& name, const QString& value);
   // the home screen (HomeScreen.qml): {docs: [{path, title, tags, modified (ms), cover, coverBand}],
@@ -502,6 +522,10 @@ public:
   Q_INVOKABLE void dropFile(const QUrl& file, qreal x, qreal y);
 
 signals:
+  // Main.qml makes a DocumentWindow for the slot; `scene` names the iOS scene to place it in (empty on desktop)
+  void documentWindowRequested(int slot, const QString& scene);
+  // the app is quitting (the main window's close accepted): every document window closes without asking
+  void closeDocumentWindows();
   void readyChanged();
   void inputDiagnosticsChanged();
   void hapticsChanged();
@@ -548,9 +572,12 @@ protected:
   void itemChange(ItemChange change, const ItemChangeData& value) override;
   void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
+  bool filterWindowEvent(QEvent* event);  // an event of one of our windows (inputWindow() is that window)
 
 private:
   void renderCanvas();
+  // one window's frame: its panes, drawn by the core into that window's framebuffer
+  void renderPanes(QQuickWindow* window);
   void shutdownCore();
   void pumpCore();
   void requestCanvasFrame();
@@ -611,6 +638,22 @@ private:
   template<typename Result> Result afterCore(Result result) { syncFromCore(); requestFrame(); return result; }
 
   QQuickWindow* m_window = nullptr;
+  // --- document windows (docs/agent/qt-spike.md "Multiple windows")
+  // Every window renders with one GL context, made here and adopted by each QQuickWindow before its first
+  //  frame (QQuickGraphicsDevice::fromOpenGLContext): the core's framebuffers, textures and nanovg's vertex
+  //  array are objects of the context they were made in, and framebuffers and vertex arrays are never shared
+  //  between contexts, so a second context would leave the core unable to draw there
+  static void adoptSharedContext(QQuickWindow* window);
+  QHash<QQuickWindow*, int> m_documentWindows;  // window -> slot (pane 2 + slot)
+  QQuickWindow* m_eventWindow = nullptr;  // the window whose event the filter is handling
+  QQuickWindow* inputWindow() const { return m_eventWindow ? m_eventWindow : m_window; }
+  int m_mainActivePane = 0;  // the split pane last active, made active again when the main window is
+  void activateWindowPane(QQuickWindow* window);  // a press or focus in the window: its pane becomes the active one
+  bool m_quitting = false;
+#ifdef Q_OS_IOS
+  QHash<QString, QPointer<QQuickWindow>> m_sceneWindows;  // scene id -> its document window
+  void openSceneWindow(const QString& scene, const QString& path);
+#endif
   QTimer m_pumpTimer;
   std::atomic<bool> m_wakePosted{false};  // a pump is posted (wakeHandler) and has not run yet
   int m_pumpWakeups = 0;  // pumps run, for the idle statistics (SUMI_FRAME_STATS)

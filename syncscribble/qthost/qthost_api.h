@@ -179,7 +179,18 @@ bool renameTab(int idx, const char* name);  // the tab's file is saved under the
 //  triggerAction; these give the host the rest.
 // 0 unsplit, else where the second pane is: 1 below (H12), 2 above (H21), 3 right (V12), 4 left (V21)
 int splitLayout();
+// 0 or 1 in the main window's split, 2 + slot for a document window's pane
 int activePane();
+// --- document windows (docs/agent/qt-spike.md "Multiple windows"): a window of its own showing one tab, its
+//  pane 2 + slot in render(), pointer() and the rest.  The core's side is ScribbleApp::openWindowArea.
+static constexpr int MAX_WINDOWS = 6;
+static constexpr int MAX_PANES = 2 + MAX_WINDOWS;  // render()'s rects: the split's two, then the windows'
+// opens tab `tabIdx` in a new window's area, making it the active pane: the slot, or -1
+int openWindow(int tabIdx);
+// the window was closed: its document goes back to its tab (saved, unless another pane shows it)
+void closeWindow(int slot);
+// the tab a window shows, -1 an untitled document (about to close: its tab was closed), -2 not open
+int windowTab(int slot);
 void activatePane(int pane);  // as a press in it does, without the press
 // the tab a pane shows, -1 for an untitled document or a pane not shown
 int paneTab(int pane);

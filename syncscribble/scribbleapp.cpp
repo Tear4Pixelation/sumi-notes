@@ -532,6 +532,10 @@ ScribbleApp::~ScribbleApp()
   }
   for(ScribbleArea* area : scribbleAreas)
     delete area;
+  for(ScribbleArea*& area : windowAreas) {
+    delete area;
+    area = NULL;
+  }
   delete scribbleMode;
   // destroy other objects before writing out config, in case destructors set config values
   if(!disableConfigSave)
@@ -820,14 +824,16 @@ bool ScribbleApp::saveForQuit()
 {
   if(!maybeSave())
     return false;
-  // save other doc if two doc split
-  if(scribbleDocs.size() > 1) {
-    ScribbleArea* otherArea = (activeArea() == scribbleAreas[0]) ? scribbleAreas[1] : scribbleAreas[0];
-    if(otherArea->scribbleDoc && otherArea->scribbleDoc != activeDoc()) {
-      setActiveArea(otherArea);
-      if(!maybeSave())
-        return false;   // don't quit
-    }
+  // save the other shown documents: the other half of a two document split, and the document windows' (a
+  //  document in two places is one ScribbleDoc, so it is asked about and saved once)
+  std::vector<ScribbleDoc*> asked = {activeDoc()};
+  for(ScribbleArea* area : shownAreas()) {
+    if(std::find(asked.begin(), asked.end(), area->scribbleDoc) != asked.end())
+      continue;
+    asked.push_back(area->scribbleDoc);
+    setActiveArea(area);
+    if(!maybeSave())
+      return false;   // don't quit
   }
   // background tabs were saved when they were left; only a whiteboard peer can have changed one since
   for(EditorTab& tab : tabs.tabs) {

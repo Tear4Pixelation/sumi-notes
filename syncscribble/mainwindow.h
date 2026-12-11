@@ -83,6 +83,8 @@ public:
 
   //static ScribbleWidget* createScribbleWidget(Widget* container, ScribbleView* area);
   ScribbleWidget* createScribbleAreaWidget(Widget* container, ScribbleArea* area);
+  // a document window's area (ScribbleApp::openWindowArea): its widget in a container of its own, never laid out
+  ScribbleWidget* createWindowAreaWidget(ScribbleArea* area);
   Widget* createSplitPlaceholder(Widget* container);
 
   std::vector<Action*> actionList;

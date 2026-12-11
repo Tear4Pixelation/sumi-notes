@@ -101,12 +101,12 @@ void ScribbleApp::releaseDocIfOrphan(ScribbleDoc* doc)
   delete doc;
 }
 
-// scribbleDocs = the documents in the panes, in pane order; anything that drops out of it with no tab
-//  to keep it is deleted
+// scribbleDocs = the documents in the panes, in pane order (the document windows' last); anything that
+//  drops out of it with no tab to keep it is deleted
 void ScribbleApp::rebuildShownDocs()
 {
   std::vector<ScribbleDoc*> shown;
-  for(ScribbleArea* area : scribbleAreas) {
+  for(ScribbleArea* area : shownAreas()) {
     if(area->scribbleDoc && std::find(shown.begin(), shown.end(), area->scribbleDoc) == shown.end())
       shown.push_back(area->scribbleDoc);
   }
@@ -259,6 +259,12 @@ bool ScribbleApp::closeTab(int idx)
     // A shown document is deleted by showTabInArea()'s rebuildShownDocs() as its last pane lets go of it,
     //  so `doc` must not be touched after the loop unless no pane held it (a background tab).
     bool wasShown = doc->nViews > 0;
+    // a document window shows one tab: closing the tab closes its windows (the host notices the slot
+    //  gone).  Saved above, so nothing is lost; the document is released below once no pane holds it
+    for(int slot = 0; slot < MAX_WINDOW_AREAS; ++slot) {
+      if(windowOpen[slot] && windowAreas[slot]->scribbleDoc == doc)
+        closeWindowArea(slot);
+    }
     // every pane that shows it moves on; the second pane first, so the first pane's document is the
     //  last thing touched
     for(int ii = int(scribbleAreas.size()) - 1; ii >= 0; --ii) {
@@ -541,6 +547,108 @@ void ScribbleApp::syncTabs()
     tabs.insert(tab, area == activeArea() ? tabInsertAnchor : -1);
   }
   tabInsertAnchor = -1;
+  // A document window shows a tab; its document reset to untitled (Discard Changes, the library deleting or
+  //  renaming the file) closed that tab above, so the window goes too.  Later, from the event loop: this
+  //  runs inside onLoadFile(), whose callers still hold the document
+  bool orphanWindow = false;
+  for(int slot = 0; slot < MAX_WINDOW_AREAS; ++slot)
+    orphanWindow = orphanWindow || (windowOpen[slot] && tabs.findDoc(windowAreas[slot]->scribbleDoc) < 0);
+  if(orphanWindow) {
+    postDeferred([this](){
+      for(int slot = 0; slot < MAX_WINDOW_AREAS; ++slot) {
+        if(windowOpen[slot] && tabs.findDoc(windowAreas[slot]->scribbleDoc) < 0)
+          closeWindowArea(slot);
+      }
+    });
+  }
+}
+
+// --- Document windows (Qt host, docs/agent/qt-spike.md "Multiple windows")
+
+std::vector<ScribbleArea*> ScribbleApp::shownAreas() const
+{
+  std::vector<ScribbleArea*> areas;
+  for(ScribbleArea* area : scribbleAreas) {
+    if(area->scribbleDoc)
+      areas.push_back(area);
+  }
+  for(int slot = 0; slot < MAX_WINDOW_AREAS; ++slot) {
+    if(windowOpen[slot] && windowAreas[slot]->scribbleDoc)
+      areas.push_back(windowAreas[slot]);
+  }
+  return areas;
+}
+
+int ScribbleApp::windowSlotOf(const ScribbleArea* area) const
+{
+  for(int slot = 0; slot < MAX_WINDOW_AREAS; ++slot) {
+    if(area && windowOpen[slot] && windowAreas[slot] == area)
+      return slot;
+  }
+  return -1;
+}
+
+int ScribbleApp::openWindowArea(int idx)
+{
+  if(!tabsEnabled() || !win || idx < 0 || idx >= tabs.size())
+    return -1;
+  int slot = 0;
+  while(slot < MAX_WINDOW_AREAS && windowOpen[slot])
+    ++slot;
+  if(slot >= MAX_WINDOW_AREAS)
+    return -1;
+  if(!windowAreas[slot]) {
+    windowAreas[slot] = new ScribbleArea();
+    win->createWindowAreaWidget(windowAreas[slot]);
+    windowAreas[slot]->widget->focusIndicator->node->addClass("inactive");
+  }
+  ScribbleArea* area = windowAreas[slot];
+  windowOpen[slot] = true;
+  area->widget->setVisible(true);  // hidden while closed, so the canvas layer frees its memory
+  // as a tab shown in a pane: a document already loaded (shown elsewhere, or a background tab) is shared,
+  //  opening where another pane is looking at it; an unloaded tab is read from disk
+  if(!showTabInArea(idx, area) || !area->scribbleDoc) {
+    windowOpen[slot] = false;
+    area->widget->setVisible(false);
+    rebuildShownDocs();
+    return -1;
+  }
+  setActiveArea(area);
+  return slot;
+}
+
+void ScribbleApp::closeWindowArea(int slot)
+{
+  if(slot < 0 || slot >= MAX_WINDOW_AREAS || !windowOpen[slot])
+    return;
+  ScribbleArea* area = windowAreas[slot];
+  ScribbleDoc* doc = area->scribbleDoc;
+  // nothing may act on the area once it is gone: the main window's pane takes over as the active one
+  if(mActiveArea == area) {
+    ScribbleArea* next = scribbleAreas[0];
+    for(ScribbleArea* other : shownAreas()) {
+      if(other != area && other->scribbleDoc == doc) {
+        next = other;  // the same document elsewhere: it stays the active document
+        break;
+      }
+    }
+    setActiveArea(next);
+  }
+  if(doc) {
+    doc->doCancelAction();
+    // a save point, as leaving a tab: unless another pane still shows the document, whose own save
+    //  points cover it (one ScribbleDoc, saved once)
+    if(doc->nViews <= 1 && !saveTabDoc(doc))
+      messageBox(Warning, _("Save error"), _("An error occurred saving the document.  Please try saving"
+          " to a different location.  Contact support@styluslabs.com if this error persists."));
+    detachDoc(area);
+  }
+  windowOpen[slot] = false;
+  area->widget->setVisible(false);
+  // the document stays open as its tab (a failed save keeps it modified, so it is not unloaded); an
+  //  untitled one, which no tab holds, is released here
+  rebuildShownDocs();
+  refreshUI(activeDoc(), UIState::SetDoc);
 }
 
 void ScribbleApp::restoreTabs()

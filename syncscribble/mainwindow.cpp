@@ -328,7 +328,8 @@ void MainWindow::refreshCommonUI(ScribbleDoc* doc, const UIState* uiState)
 void MainWindow::refreshUI(ScribbleDoc* doc, int reason)
 {
   UIState areaState;
-  for(ScribbleArea* area : app->scribbleAreas) {
+  // the document windows' areas too: the active area may be one, and only it refreshes the common UI
+  for(ScribbleArea* area : app->shownAreas()) {
     ScribbleDoc* adoc = area->scribbleDoc;
     if(adoc) {
       area->updateUIState(&areaState);
@@ -1165,6 +1166,21 @@ void MainWindow::toggleSplitView(int newstate)
   }
   splitState = newstate;
   ScribbleApp::cfg->set("splitLayout", newstate);
+}
+
+// Only the Qt host has document windows, and it never lays out or draws the ugui tree: the container just
+//  gives the area's widget a place in it, so ScribbleView::isShown() holds and the widget's labels exist
+ScribbleWidget* MainWindow::createWindowAreaWidget(ScribbleArea* area)
+{
+  Widget* container = new Widget(new SvgG());
+  container->node->setAttribute("box-anchor", "fill");
+  container->setLayoutIsolate(true);
+  addWidget(container);
+  ScribbleWidget* areaWidget = createScribbleAreaWidget(container, area);
+  Widget* focusIndicator = new Widget(new SvgG());
+  container->addWidget(focusIndicator);
+  areaWidget->focusIndicator = focusIndicator;
+  return areaWidget;
 }
 
 void MainWindow::orientationChanged()
