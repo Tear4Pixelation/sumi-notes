@@ -238,6 +238,12 @@ void ScribbleInput::doInputEvent(InputEvent& event)
     upcfg->set("mouseMode", mouseMode);
     parent->loadConfig(parent->cfg);  // reload config (for selection handle size)
   }
+  // A stylus that reports tilt (Apple Pencil, Wacom and other tablets): its first tilted sample is
+  //  remembered, which is what offers the chisel's Tilt the chisel option (qthost penState) - decided by what
+  //  the device sends, not guessed from the platform.  Tilt reaches here as the finger's dx/dy (sdlEvent).
+  if(event.source == INPUTSOURCE_PEN && !event.points.empty()
+      && (event.points[0].tiltX != 0 || event.points[0].tiltY != 0) && !parent->cfg->Bool("penReportsTilt"))
+    parent->cfg->getUpConfig()->set("penReportsTilt", true);
   if(event.t == 0)
     event.t = mSecSinceEpoch();
   // allow for multiple press or release events

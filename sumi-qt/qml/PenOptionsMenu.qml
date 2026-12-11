@@ -3,7 +3,7 @@ import Sumi
 
 // The pen's less common options behind the quick settings' More button: what the ugui pen toolbar keeps in
 //  its Pen Settings popup and its More Options menu (pentoolbar.cpp) - the Pen Tip (Flat / Round / Chisel,
-//  a connected button group), Pressure (percent, steps of 10 as the ugui box), the marker's and tape's line
+//  a connected button group, and under a chisel Tilt the chisel where the stylus reports tilt), Pressure (percent, steps of 10 as the ugui box), the marker's and tape's line
 //  offset for Center on Line (steps of 5), Snap to Grid, and "Pen settings…", the rest of Pen Settings
 //  (smoothing, curve fitting, shape snapping), which are preferences: the Settings dialog's Pen & Touch page.
 // Per draw tool (pen.drawTool): the tape is a straight strip, so it has no tip, pressure, snap or Draw Lines -
@@ -45,6 +45,18 @@ MenuPanel {
                     onClicked: menu.canvas.setPenTip(index)
                 }
             }
+        }
+        // Tilt the chisel: the nib turns with the stylus.  Only on a chisel, and only once a stylus that
+        //  reports tilt has drawn here (the core remembers it: penReportsTilt) - without tilt it does nothing
+        MenuCheckRow {
+            visible: !!menu.pen.tiltOffered
+            width: parent.width
+            text: qsTr("Tilt the chisel")
+            tooltip: qsTr("The nib turns with the pen's tilt instead of standing upright")
+            checkable: true
+            checked: !!menu.pen.tiltNib
+            menuBottom: true
+            onClicked: menu.canvas.setPenTiltNib(!menu.pen.tiltNib)
         }
     }
 

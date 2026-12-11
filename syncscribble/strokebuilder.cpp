@@ -238,17 +238,68 @@ void FilledStrokeBuilder::addRoundSubpath(Path2D& path, Point pt1, Dim w1, Point
 
 void FilledStrokeBuilder::addChiselSubpath(Path2D& path, Point pt1, Dim w1, Point pt2, Dim w2)
 {
-  // w is actually vertical extent and h is horizontal extent
+  addChiselNibSubpath(path, pt1, Point(0, w1), pt2, Point(0, w2));
+}
+
+// The fixed nib was an upright rectangle (w tall, w/CHISEL_ASPECT_RATIO wide) and its segment the hull of
+//  the two rectangles: six corners picked by the signs of the motion.  A turned nib is the same in its own
+//  frame - along = its long axis u, across = v - so the corners are the old offsets put into that frame.
+//  The signs come from pt1's frame, and pt2's nib is first turned to the same side as pt1's (u and -u are
+//  the same nib, but the corners picked are not).  When the two nibs differ (tilt, from one sample to the
+//  next) the six corners are not quite the hull, by a sliver the joining segments cover.
+// For u = (0, 1), v = (1, -0) every product below is exact (x*1, x*0 + y == y), so the fixed nib's outline is
+//  bit for bit what it was before nibs could turn - the test references depend on that.
+void FilledStrokeBuilder::addChiselNibSubpath(Path2D& path, Point pt1, Point nib1, Point pt2, Point nib2)
+{
+  Dim w1 = nib1.dist(), w2 = nib2.dist();
+  // divided component by component: p/w multiplies by 1/w, and w*(1/w) is not always 1
+  // pt1's nib pointing down the page, so an upright nib read back either way round is exactly (0, 1)
+  Point u1 = w1 > 0 ? orientNib(Point(nib1.x/w1, nib1.y/w1), NULL) : Point(0, 1);
+  Point u2 = w2 > 0 ? Point(nib2.x/w2, nib2.y/w2) : u1;
+  if(dot(u1, u2) < 0)
+    u2 = -u2;
+  Point v1(u1.y, -u1.x), v2(u2.y, -u2.x);
+  auto corner = [](const Point& pt, const Point& u, const Point& v, Dim across, Dim along) {
+    return Point(pt.x + (across*v.x + along*u.x), pt.y + (across*v.y + along*u.y));
+  };
+  // w is the extent along the nib (vertical for the fixed nib) and h the extent across it
   Dim h1 = w1/CHISEL_ASPECT_RATIO, h2 = w2/CHISEL_ASPECT_RATIO;
-  Dim sgnx = pt2.x > pt1.x ? 1 : -1;
-  Dim sgny = pt2.y < pt1.y ? 1 : -1;
-  path.moveTo(pt1.x - sgny*h1/2, pt1.y - sgnx*w1/2);
-  path.lineTo(pt1.x - sgnx*h1/2, pt1.y + sgny*w1/2);
-  path.lineTo(pt1.x + sgny*h1/2, pt1.y + sgnx*w1/2);
-  path.lineTo(pt2.x + sgny*h2/2, pt2.y + sgnx*w2/2);
-  path.lineTo(pt2.x + sgnx*h2/2, pt2.y - sgny*w2/2);
-  path.lineTo(pt2.x - sgny*h2/2, pt2.y - sgnx*w2/2);
+  Point motion = pt2 - pt1;
+  Dim sgnx = dot(motion, v1) > 0 ? 1 : -1;
+  Dim sgny = dot(motion, u1) < 0 ? 1 : -1;
+  path.moveTo(corner(pt1, u1, v1, -sgny*h1/2, -sgnx*w1/2));
+  path.lineTo(corner(pt1, u1, v1, -sgnx*h1/2, sgny*w1/2));
+  path.lineTo(corner(pt1, u1, v1, sgny*h1/2, sgnx*w1/2));
+  path.lineTo(corner(pt2, u2, v2, sgny*h2/2, sgnx*w2/2));
+  path.lineTo(corner(pt2, u2, v2, sgnx*h2/2, -sgny*w2/2));
+  path.lineTo(corner(pt2, u2, v2, -sgny*h2/2, -sgnx*w2/2));
   path.closeSubpath();
+}
+
+Point FilledStrokeBuilder::orientNib(Point nib, const Point* previous)
+{
+  if(previous ? dot(nib, *previous) < 0 : (nib.y < 0 || (nib.y == 0 && nib.x < 0)))
+    return -nib;
+  return nib;
+}
+
+// Tilt the chisel (TIP_TILT): the nib's long axis lies across the direction the stylus leans - its azimuth,
+//  from Qt's xTilt/yTilt in degrees (the Apple Pencil's azimuth and altitude become the same through Qt).
+//  A pen held upright has no lean to read (the azimuth is noise), and a device without tilt reports 0, 0:
+//  such a sample keeps the stroke's previous nib, or the fixed upright one when there is none yet.
+Point FilledStrokeBuilder::nibAxis(const StrokePoint& pt) const
+{
+  static constexpr Dim MIN_TILT_DEGREES = 2;
+  const Point upright(0, 1);
+  if(!pen.hasFlag(ScribblePen::TIP_TILT))
+    return upright;
+  const Point* previous = nibs.empty() ? NULL : &nibs.back();
+  if(std::hypot(pt.tiltX, pt.tiltY) < MIN_TILT_DEGREES)
+    return previous ? *previous : upright;
+  auto leanOf = [](Dim degrees) { return std::tan(degToRad(std::min(std::max(degrees, Dim(-85)), Dim(85)))); };
+  Point lean(leanOf(pt.tiltX), leanOf(pt.tiltY));
+  Point axis = Point(-lean.y, lean.x)/lean.dist();
+  return orientNib(axis, previous);
 }
 
 // we could consider spliting FilledStrokeBuilder into separate classes for Flat, Round, and Chisel pens, but
@@ -314,6 +365,8 @@ void FilledStrokeBuilder::addPoint(const StrokePoint& pt)
     w2 = std::max(w2, w1 - 2*pt2.dist(pt1));  // std::min(w1, 2*w1 - 2*pt2.dist(pt1))
   points.push_back(pt2);
   widths.push_back(w2);
+  if(style == Chisel)
+    nibs.push_back(nibAxis(pt));
 
   // nothing to do if same as prev point(this can happen with, e.g., line drawing mode), but note that we
   //  still save point since caller may subsequently call removePoint (again, e.g., line drawing mode).
@@ -337,9 +390,13 @@ void FilledStrokeBuilder::addPoint(const StrokePoint& pt)
   if(style == Chisel) {
     if(points.size() == 2)
       stroke->clear();
-    addChiselSubpath(*stroke, pt1, w1, pt2, w2);
-    dirty.rectUnion(Rect::centerwh(pt1, w1, w1));
-    dirty.rectUnion(Rect::centerwh(pt2, w2, w2));
+    // the first point is a dot: pt1 is pt2, and its nib is pt2's
+    const Point& nib1 = nibs.size() > 1 ? nibs[nibs.size() - 2] : nibs.back();
+    const Point& nib2 = nibs.back();
+    addChiselNibSubpath(*stroke, pt1, nib1*w1, pt2, nib2*w2);
+    // the corners themselves: a turned nib reaches past the w by w square around its point
+    for(int ii = stroke->size() - 7; ii < stroke->size(); ++ii)
+      dirty.rectUnion(stroke->point(ii));
     return;
   }
 
@@ -468,6 +525,7 @@ void FilledStrokeBuilder::removePoints(int n)
     dirty.rectUnion(stroke->getBBox());
     points.clear();
     widths.clear();
+    nibs.clear();
     path1.clear();
     path2.clear();
     stroke->clear();
@@ -477,6 +535,8 @@ void FilledStrokeBuilder::removePoints(int n)
     for(; n > 0; --n) {
       points.pop_back();
       widths.pop_back();
+      if(!nibs.empty())
+        nibs.pop_back();
       int ii = stroke->size() - 1;
       for(; ii >= 0 && stroke->command(ii) != Path2D::MoveTo; --ii)
         dirty.rectUnion(stroke->point(ii));
@@ -533,7 +593,7 @@ bool FilledStrokeBuilder::simplifyFinished(Element* elem, const StrokeSimplifyPa
     return true;
   }
   size_t n = points.size();
-  if(n < 3 || widths.size() != n)
+  if(n < 3 || widths.size() != n || (style == Chisel && nibs.size() != n))
     return false;
   std::vector<std::pair<size_t, size_t>> segs;  // kept segments as (from, to) indices
   size_t nOrigSegs = 0;
@@ -553,11 +613,17 @@ bool FilledStrokeBuilder::simplifyFinished(Element* elem, const StrokeSimplifyPa
   if(segs.size() >= nOrigSegs)
     return false;
   stroke->clear();
-  auto addSub = (style == Round) ? &FilledStrokeBuilder::addRoundSubpath : &FilledStrokeBuilder::addChiselSubpath;
+  // a kept point keeps its own nib (tilt): the outline is rebuilt from the same per-point nibs addPoint() drew
+  auto addSub = [this](size_t from, size_t to) {
+    if(style == Round)
+      addRoundSubpath(*stroke, points[from], widths[from], points[to], widths[to]);
+    else
+      addChiselNibSubpath(*stroke, points[from], nibs[from]*widths[from], points[to], nibs[to]*widths[to]);
+  };
   if(points[1] == points[0])
-    addSub(*stroke, points[0], widths[0], points[0], widths[0]);
+    addSub(0, 0);
   for(const auto& seg : segs)
-    addSub(*stroke, points[seg.first], widths[seg.first], points[seg.second], widths[seg.second]);
+    addSub(seg.first, seg.second);
   elem->node->invalidate(false);
   return true;
 }
@@ -635,6 +701,9 @@ void LowPassIIR::addPoint(const StrokePoint& pt)
   Dim a = prevPt.isNaN() ? 1 : 1 - std::exp(-pt.dist(prevPt)*invTau);
   filtPt += a*(pt - filtPt);
   filtPt.pr += a*(pt.pr - filtPt.pr);
+  // tilt filtered like pressure: left out, every smoothed point had tilt 0 (a tilted chisel saw none)
+  filtPt.tiltX += a*(pt.tiltX - filtPt.tiltX);
+  filtPt.tiltY += a*(pt.tiltY - filtPt.tiltY);
   if(!prevPt.isNaN()) {
     last->removePoints(1);
     next->addPoint(filtPt);
@@ -677,6 +746,9 @@ void StreamStabilizer::addPoint(const StrokePoint& pt)
       filtPt += a*(pt - filtPt);
       filtPt.pr += a*(pt.pr - filtPt.pr);
     }
+    // the rope holds back the position, not the pen's lean: tilt is the raw sample's (it stayed the first's)
+    filtPt.tiltX = pt.tiltX;
+    filtPt.tiltY = pt.tiltY;
   }
 
   if(!prevPt.isNaN()) {

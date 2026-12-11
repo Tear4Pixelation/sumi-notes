@@ -4118,8 +4118,10 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     if(!cfg->Bool("dropFirstPenPoint") || event.source != INPUTSOURCE_PEN) {
       if(centerOnLine) {
         // two points at fixed pressure: the second is replaced by every move
-        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
-        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
+        // at fixed pressure, but with the pen's tilt, which a tilted chisel's nib follows
+        const InputPoint& sample = event.points[0];
+        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
+        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
       }
       else {
         StrokePoint sample(pos.x, pos.y,
@@ -4406,10 +4408,11 @@ void ScribbleArea::doMoveEvent(const InputEvent& event)
       pos = static_cast<const Element*>(gestureFrame.region)->regionParams().clampInside(pos);
     if(currPen()->hasFlag(ScribblePen::CENTER_ON_LINE)) {
       // one segment from the press to the pen: the end point is replaced on every move
+      const InputPoint& sample = event.points[0];
       scribbleDoc->strokeBuilder->removePoints(1);
       if(scribbleDoc->strokeBuilder->getPath()->empty())
-        scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
-      scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
+        scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
+      scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
     }
     else
       scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y,

@@ -109,6 +109,9 @@ void ScribbleConfig::init()
   cfg["panFromEdge"] = PLATFORM_MOBILE;
   // position of pen press event is bad on some platforms (e.g. my X1 Yoga)
   cfg["dropFirstPenPoint"] = 0;
+  // set by the first pen sample carrying tilt (ScribbleInput::doInputEvent): the stylus reports tilt, so the
+  //  chisel tip offers Tilt the chisel (ScribblePen::TIP_TILT)
+  cfg["penReportsTilt"] = 0;
 
   // autoscroll (scroll if pen nears edge of screen when making or moving selection)
   cfg["autoScrollSelect"] = 1;

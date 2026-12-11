@@ -1551,6 +1551,16 @@ void PenToolbar::hostSetDrawLines(bool on) {
   cbLineDrawing->setChecked(on);
   updatePen();
 }
+
+// a pen flag like Center on Line's: written here, saved with the tool's pen (toolModes) like every other
+//  flag.  Kept when the tip changes (setPenTip clears TIP_MASK only), so it comes back with the chisel.
+void PenToolbar::hostSetTiltNib(bool on) {
+  if (mode != PEN_MODE || pen.hasFlag(ScribblePen::TIP_TILT) == on)
+    return;
+  pen.setFlag(ScribblePen::TIP_TILT, on);
+  if (onChanged)
+    onChanged(PEN_CHANGED);
+}
 #endif
 
 void PenToolbar::updateColor() {
