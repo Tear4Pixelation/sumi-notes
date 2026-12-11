@@ -36,6 +36,9 @@ T.Popup {
     property bool asPage: false
     property var selected: []            // the grid's picked pages (indices), cleared whenever it is shown
     property int dragIndex: -1           // 0-3 a corner, 4-7 the middle handle of side dragIndex - 4
+    property int previewTarget: -1       // Done on the review: the pending page about to be made (shown briefly)
+    property int previewIndex: -1        // the page whose finished result is on screen now, -1 none
+    property int previewRevision: 0
 
     readonly property bool cornersStep: step === 1
     readonly property bool gridStep: step === 2
@@ -72,6 +75,16 @@ T.Popup {
         asPage = state.asPage
         if (enteringGrid || step !== 2)
             selected = []
+        // the page just committed from the review: its finished result shows for a moment over the grid
+        if (state.step === 2 && previewTarget >= 0 && previewTarget < pendingCount) {
+            previewRevision = canvas.scanRevision
+            previewIndex = previewTarget
+            previewTarget = -1
+            resultPreview.play()
+        } else if (state.step !== 2) {
+            previewIndex = -1
+            resultPreview.stop()
+        }
         if (!visible)
             open()
         // the grid always shows its end, so the "+" page is in view
@@ -99,6 +112,8 @@ T.Popup {
     }
     // Done: the reviewed page joins the set (to the grid); on the grid, the set goes into the document
     function forward() {
+        if (cornersStep)
+            previewTarget = editIndex >= 0 ? editIndex : pendingCount
         if (cornersStep || (gridStep && pendingCount > 0))
             canvas.scanDone()
     }
@@ -119,6 +134,8 @@ T.Popup {
             canvas.scanCancel()
         step = 0
         dragIndex = -1
+        previewTarget = -1
+        previewIndex = -1
     }
 
     T.Overlay.modal: Rectangle { color: Tokens.scrim }
@@ -511,6 +528,80 @@ T.Popup {
                         onClicked: dialog.canvas.scanDiscard(dialog.selected)
                     }
                 }
+            }
+
+            // the result preview: the page just made (rectified, flattened, filtered, turned) eases in over the
+            //  grid, stays a moment and fades away.  It takes no input and Done needs no wait: the grid under it
+            //  is live, and the preview ends early when its page is gone or the step changes
+            Item {
+                id: resultPreview
+                anchors.fill: parent
+                visible: opacity > 0
+                opacity: 0
+                enabled: false
+                function play() {
+                    previewAnimation.restart()
+                }
+                function stop() {
+                    previewAnimation.stop()
+                    opacity = 0
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    color: Tokens.scanBackdrop
+                }
+                Image {
+                    id: previewImage
+                    anchors.centerIn: parent
+                    readonly property real fit: implicitWidth > 0 ? Math.min(
+                        parent.width * Tokens.scanPreviewInset / implicitWidth,
+                        parent.height * Tokens.scanPreviewInset / implicitHeight) : 1
+                    width: implicitWidth * fit
+                    height: implicitHeight * fit
+                    asynchronous: false
+                    cache: false
+                    smooth: true
+                    mipmap: true
+                    // scaled by the provider to what it shows, so a 12 MP result is not held at full size
+                    sourceSize: Qt.size(parent.width * Tokens.scanPreviewInset * 2, parent.height * Tokens.scanPreviewInset * 2)
+                    source: dialog.previewIndex >= 0
+                        ? "image://scan/result/" + dialog.previewIndex + "/" + dialog.previewRevision : ""
+                    transform: Scale {
+                        id: previewScale
+                        origin.x: previewImage.width / 2
+                        origin.y: previewImage.height / 2
+                        xScale: 1
+                        yScale: xScale
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Tokens.pageOutline
+                    }
+                }
+                SequentialAnimation {
+                    id: previewAnimation
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: resultPreview; property: "opacity"; to: 1
+                            duration: Tokens.scanPreviewInDuration; easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: previewScale; property: "xScale"
+                            from: Tokens.scanPreviewStartScale; to: 1
+                            duration: Tokens.scanPreviewInDuration; easing.type: Easing.OutCubic
+                        }
+                    }
+                    PauseAnimation { duration: Tokens.scanPreviewHoldDuration }
+                    NumberAnimation {
+                        target: resultPreview; property: "opacity"; to: 0
+                        duration: Tokens.scanPreviewOutDuration; easing.type: Easing.InCubic
+                    }
+                    ScriptAction { script: dialog.previewIndex = -1 }
+                }
+                // a backdrop under the page so the grid does not show through it
+                z: 1
             }
         }
 

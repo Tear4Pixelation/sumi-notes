@@ -2982,6 +2982,13 @@ bool scanThumbnail(int index, ThumbnailSink sink, void* context)
   return sinkImage(scanSession->model.pending[index].thumbnail, sink, context);
 }
 
+bool scanResult(int index, ThumbnailSink sink, void* context)
+{
+  if(!scanSession || index < 0 || index >= int(scanSession->model.pending.size()))
+    return false;
+  return sinkImage(scanSession->model.pending[index].result, sink, context);
+}
+
 static void quadFromXY(const float* quadXY, Point* quad)
 {
   for(int i = 0; i < 4; ++i)

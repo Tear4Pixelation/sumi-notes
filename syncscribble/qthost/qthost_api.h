@@ -696,6 +696,8 @@ bool scanState(ScanState* out);
 // the photo being edited at full size, a pending page's thumbnail; RGBA to `sink`
 bool scanPhoto(ThumbnailSink sink, void* context);
 bool scanThumbnail(int index, ThumbnailSink sink, void* context);
+// a pending page's finished result (flattened, filtered, turned) at output size: the brief preview after Done
+bool scanResult(int index, ThumbnailSink sink, void* context);
 // a quad (photo pixels, 4 x, y pairs) that would not fold over itself: a drag to anything else is refused
 bool scanQuadValid(const float* quadXY);
 // the corners and the sides' bends (4, as ScanState; NULL keeps them straight)

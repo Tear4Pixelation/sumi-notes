@@ -265,6 +265,16 @@ different order of steps, as the user specified (Dec 2026); the ugui dialog abov
   `editPending()`, `discard()` and the grid's "+" clear it, so a cancelled Retake cannot make a later "+"
   overwrite a page.
 
+**Result preview (Qt host).** Done on the review renders the page (`commitCurrent()`, filter and rotation applied,
+curve-flattened) and the grid then shows it at once; `ScanDialog.qml` also lays that finished page over the grid for
+~1.3 s (eases in 220 ms, holds 800 ms, fades 250 ms; `scanPreview*` tokens), served full result scaled to fit by
+`image://scan/result/<index>/<revision>` (`SumiHost::scanResult`, `ScanProvider`). It is not a step: no input, the grid
+under it is live, Done stays one tap. `forward()` records `previewTarget` (the reopened page's index, else the new
+last); `refresh()` starts the play when the grid arrives with that page present. The render itself runs on the GUI
+thread (as before), so the preview starts when the render ends, not earlier. Never read `state.revision` from
+`scanState()`: that map has no such key (use `canvas.scanRevision`) - the assignment error aborted `refresh()`.
+Grid thumbnails were already the processed result (`PendingScan::thumbnail` is made from `result`).
+
 **Source of a page.** `ScanModel::setPhoto(photo, fromCamera)` and `PendingScan::fromCamera` record whether a page
 was taken or imported, so a reopened page (Edit Corners) shows the right button. Desktop: `cameraCapture()` (and the
 ugui CameraDialog result) is camera, the file picker is an import. iOS: the Take Photo / Photo Library sheet decides
