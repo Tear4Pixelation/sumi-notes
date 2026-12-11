@@ -286,6 +286,61 @@ changes it.
 
 Not covered by automated tests.
 
+# Tilt the chisel
+
+`ScribblePen::TIP_TILT` (0x8000, a pen flag, so saved with the tool's pen in `toolModes` like every other
+flag) makes a chisel pen's nib - the pen's or the marker's - turn with the stylus per point instead of
+standing upright. The Qt pen options (`PenOptionsMenu.qml`, under the Pen tip buttons) offer it only on a
+chisel and only once a stylus that reports tilt has drawn; the ugui toolbar has no control for it.
+
+- **The nib.** `FilledStrokeBuilder::nibAxis()`: the long axis lies across the direction the pen leans
+  (its azimuth), from `(tan xTilt, tan yTilt)` turned 90 degrees - a right hander's pen leaning down-right
+  gives the classic `/` broad edge. A sample under 2 degrees of tilt (a pen held upright: the azimuth is
+  noise) or with no tilt at all keeps the stroke's previous nib, or the fixed upright one when there is
+  none yet - so a device without tilt draws exactly the fixed chisel. Successive nibs are kept the same way
+  round (`orientNib()`), as u and -u are one nib but pick different corners.
+- **Tilt reaches the core** through `SumiHost::pointer(..., tiltX, tiltY)` (QTabletEvent `xTilt`/`yTilt`;
+  on iOS Qt derives them from the Pencil's azimuth and altitude), `Application::hostPointer()`, which puts
+  a pen's tilt in the SDL finger's `dx`/`dy` - where `ScribbleInput::sdlEvent` already read tilt into
+  `InputPoint` - and on to `StrokePoint`. Before this nothing filled it in: every sample had tilt 0.
+  `LowPassIIR` (smoothing) filters tilt like pressure and `StreamStabilizer` passes the raw sample's; both
+  used to drop it. Centre on Line's two points carry the pen's tilt too.
+- **Detection, not platform guessing.** The first pen sample with a non-zero tilt sets the global config
+  `penReportsTilt` (`ScribbleInput::doInputEvent`, beside the pen type detection); it is never cleared.
+  `qthost penState()` offers the option (`tiltOffered`) for a chisel pen in pen mode when it is set, and
+  `uiStateHash()` mixes it in so the menu updates as soon as the first tilted stroke lands.
+- **Writer.** `PenToolbar::hostSetTiltNib()` (`SumiHost::setPenTiltNib`), through `onChanged(PEN_CHANGED)`
+  as Center on Line's toggle. `setPenTip()` clears only `TIP_MASK` (0xF00), so the flag survives switching
+  tips and comes back with the chisel.
+
+**Storage: still an outline, same layout.** A chisel stroke has always been stored as its filled outline
+(`write-chisel-pen`), one subpath per segment: three corners of the nib's rectangle at the segment's start
+(points 0..2) and three at its end (3..5), the hull of the two rectangles. A turned nib is the same six
+corners computed in the nib's own frame (`addChiselNibSubpath()`, signs from the start nib's frame). So:
+
+- **Every viewer draws it the same** - it is just a filled path; nothing to interpret, no new attribute.
+- **The angle is read back from the corners**: of the two edges between a nib's three corners one is 4x
+  the other (`CHISEL_ASPECT_RATIO`), and the long one is the nib - axis and width. `toPenPoints()` gives it
+  as `PenPoint::dr` (the long axis, as long as the width), and `fromPenPoints()` draws from it, so erasing,
+  Resize Handwriting and width changes keep each point's angle. For the fixed nib `dr` is `(0, w)` exactly
+  as before, and `addChiselSubpath(w1, w2)` (now `addChiselNibSubpath((0, w1), (0, w2))`) produces the old
+  outline bit for bit: with u = (0, 1) every product is exact (tested). `orientNib()` on the start nib
+  makes an upright nib read back either way round exactly (0, 1).
+- **Old builds degrade gracefully**: they render a tilted stroke exactly (the outline). Their
+  `toPenPoints()` reads a nib as `(0, diagonal.y)`, so the first erase or scale of a tilted stroke in an old
+  build redraws it upright, at the nib's height on the page - still a valid chisel stroke, thinner where the
+  nib lay flat. A new build reads old strokes as upright, as they are.
+- `consistencyCheck()`'s pen point cache comparison for a chisel compares the nib vector either way round
+  (it was width only).
+- When the two nibs of a segment differ, the six corners are not quite the hull of two rectangles at
+  different angles; the slivers are covered by the neighbouring segments (consecutive samples turn by a
+  fraction of a degree).
+
+Test: `ScribbleTest::tiltChiselTest()` - fixed outline against the old formula inline, tilt ignored without
+the flag, turned nib read back and kept through `scaleWidth()`, no tilt data = fixed nib, the smoothing
+filter keeps tilt, and `penReportsTilt` set by a tilted sample only. `touchtest` takes the tilt as
+`tablet press|move|release|hover X Y [xTilt yTilt]`.
+
 # Selection color, width and line style
 
 The selection popup carries a color swatch and a width item, and the shape tool's options row has the

@@ -416,11 +416,16 @@ void Element::fromPenPoints(const std::vector<PenPoint>& pts)
     }
   }
   else if(node->hasClass(CHISEL_PEN_CLASS)) {
+    // dr is the nib: its long axis, as long as the width (toPenPoints()) - upright for the fixed nib
+    auto clampedNib = [](const Point& dr) {
+      Dim width = dr.dist();
+      return width > 200 ? dr*(200/width) : dr;
+    };
     path.reserve(7*pts.size());
     for(size_t ii = 1; ii < pts.size(); ++ii) {
       if(!pts[ii].moveTo())
-        FilledStrokeBuilder::addChiselSubpath(path, pts[ii-1].p, std::min(Dim(200), pts[ii-1].dr.dist()),
-            pts[ii].p, std::min(Dim(200), pts[ii].dr.dist()));
+        FilledStrokeBuilder::addChiselNibSubpath(path, pts[ii-1].p, clampedNib(pts[ii-1].dr),
+            pts[ii].p, clampedNib(pts[ii].dr));
     }
   }
   else if(node->hasClass(STROKE_PEN_CLASS)) { // if(hasStroke)
@@ -469,13 +474,21 @@ std::vector<PenPoint> Element::toPenPoints()
   else if(node->hasClass(CHISEL_PEN_CLASS)) {
     pts.reserve(path.size()/7 + 1);
     // for the round pen, we avoid assumptions about how exactly the arc is constructed, but for chisel pen
-    //  we just read points directly
+    //  we just read points directly: each subpath is three corners of the nib at its start (0..2) and three
+    //  at its end (3..5), FilledStrokeBuilder::addChiselNibSubpath().  Of the two edges between a nib's
+    //  three corners one is the long one: that is the nib, its axis and width, upright or turned by tilt.
+    //  Builds before nibs could turn read only the y of a diagonal - a tilted stroke scaled or erased there
+    //  comes back upright, its width the nib's height on the page, but it renders unchanged until then.
+    auto nibOf = [](const Point& a, const Point& b, const Point& c) {
+      Point first = b - a, second = c - b;
+      return first.dist() >= second.dist() ? first : second;
+    };
     Point p = (path.point(0) + path.point(2))/2;
-    Point dr(0, (path.point(2) - path.point(0)).y);
+    Point dr = FilledStrokeBuilder::orientNib(nibOf(path.point(0), path.point(1), path.point(2)), NULL);
     pts.emplace_back(p, dr, Path2D::MoveTo);
-    for(int ii = 0; ii < path.size(); ii += 7) {
+    for(int ii = 0; ii + 5 < path.size(); ii += 7) {
       p = (path.point(ii+3) + path.point(ii+5))/2;
-      dr.y = (path.point(ii+5) - path.point(ii+3)).y;
+      dr = FilledStrokeBuilder::orientNib(nibOf(path.point(ii+3), path.point(ii+4), path.point(ii+5)), &dr);
       pts.emplace_back(p, dr, Path2D::LineTo);
     }
   }
@@ -705,7 +718,9 @@ void Element::releasePenPoints()
   // round and chisel outlines are drawn from the width alone, flat ones from the full vector, and a
   //  stroked path not from the pen points' widths at all
   bool noWidth = node->hasClass(STROKE_PEN_CLASS);
-  bool widthOnly = node->hasClass(ROUND_PEN_CLASS) || node->hasClass(CHISEL_PEN_CLASS);
+  bool widthOnly = node->hasClass(ROUND_PEN_CLASS);
+  // a chisel's nib is its axis as well (tilt), either way round
+  bool nibAxis = node->hasClass(CHISEL_PEN_CLASS);
   const Dim tol = 1E-6;
   for(size_t ii = 0; ii < cache.size(); ++ii) {
     const PenPoint& c = cache[ii];
@@ -714,7 +729,11 @@ void Element::releasePenPoints()
       return;
     if(noWidth)
       continue;
-    if(widthOnly ? std::abs(c.dr.dist() - r.dr.dist()) > tol : (c.dr - r.dr).dist() > tol)
+    if(nibAxis) {
+      if(std::min((c.dr - r.dr).dist(), (c.dr + r.dr).dist()) > tol)
+        return;
+    }
+    else if(widthOnly ? std::abs(c.dr.dist() - r.dr.dist()) > tol : (c.dr - r.dr).dist() > tol)
       return;
   }
   std::vector<PenPoint>().swap(m_extra->penPoints);

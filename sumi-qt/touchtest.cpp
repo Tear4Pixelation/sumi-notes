@@ -47,7 +47,8 @@ private:
     if(!m_tabletDevice) {
       m_tabletDevice = new QPointingDevice(QStringLiteral("touchtest pencil"), 0x5e18,
           QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
-          QInputDevice::Capability::Position | QInputDevice::Capability::Pressure | QInputDevice::Capability::Hover,
+          QInputDevice::Capability::Position | QInputDevice::Capability::Pressure | QInputDevice::Capability::Hover
+              | QInputDevice::Capability::XTilt | QInputDevice::Capability::YTilt,
           1, 0, QString(), QPointingDeviceUniqueId::fromNumericId(0x5e18), this);
       QWindowSystemInterface::registerInputDevice(m_tabletDevice);
     }
@@ -127,8 +128,12 @@ private:
         buttons = Qt::LeftButton;
       // "hover" and "release" carry no button
       const qreal pressure = buttons ? 0.5 : 0;
+      // "tablet press|move|release|hover x y [xTilt yTilt]": the tilt in degrees as QTabletEvent's
+      //  (+x the pen leans right, +y toward the user); left out, 0, 0 as from a stylus without tilt
+      const qreal xTilt = words.size() >= 6 ? words[4].toDouble() : 0;
+      const qreal yTilt = words.size() >= 6 ? words[5].toDouble() : 0;
       QWindowSystemInterface::handleTabletEvent(window, tabletDevice(), windowPos, window->mapToGlobal(windowPos),
-          buttons, pressure, 0, 0, 0, 0, 0);
+          buttons, pressure, xTilt, yTilt, 0, 0, 0);
       return;
     }
     if(line.startsWith(QLatin1String("device "))) {

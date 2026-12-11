@@ -48,8 +48,11 @@ void setWakeHandler(void (*handler)(void* context), void* context);
 // core side only: calls the wake handler (PLATFORM_WakeEventLoop, for events added without the watch)
 void wakeHost();
 // x, y in the pane item's logical (device independent) pixels; pressure 0..1 (1 for a mouse).  A press
-//  makes the pane the active one (the one the toolbar, menus and every other call here act on).
-void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons);
+//  makes the pane the active one (the one the toolbar, menus and every other call here act on).  tiltX,
+//  tiltY: a pen's tilt in degrees as QTabletEvent's xTilt/yTilt (+ leaning right / toward the user), 0, 0
+//  from a device without tilt - a tilted chisel's nib follows it (ScribblePen::TIP_TILT)
+void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons,
+    float tiltX = 0, float tiltY = 0);
 // The canvas scroller (ScribbleWidget::setScrollPosition): the pane's vertical scroll position, 0 at the top of
 //  the content to 1 at the bottom, -1 when the content fits (no scroller), and the viewport's share of the
 //  scrollable height (the handle's length).  False for a pane that is not shown.  Cheap: polled every frame.
@@ -110,6 +113,8 @@ struct PenState {
   bool snapToGrid;
   bool drawLines;
   int dashStyle;           // ScribblePen::DASH_*
+  bool tiltOffered;        // a chisel pen, and a stylus that reports tilt has been seen (config penReportsTilt)
+  bool tiltNib;            // Tilt the chisel: the nib follows the stylus' tilt (ScribblePen::TIP_TILT)
 };
 bool penState(PenState* out);
 void pickPenSwatch(int idx);                  // a tap on a swatch
@@ -133,6 +138,7 @@ void setPenCenterOffset(int percent);
 void setPenSnapToGrid(bool on);
 void setPenDrawLines(bool on);
 void setPenDashStyle(int style);
+void setPenTiltNib(bool on);
 
 // --- commands: every MainWindow Action by its name (createAction in mainwindow.cpp, e.g. "actionUndo",
 //  "actionShape_box"), and the options rows' toggles, which are plain buttons there, as "toggle:<name>"

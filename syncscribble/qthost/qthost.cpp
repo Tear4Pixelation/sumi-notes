@@ -185,13 +185,14 @@ void setWakeHandler(void (*handler)(void* context), void* context)
   }
 }
 
-void pointer(int pane, int eventType, int source, float x, float y, float pressure, unsigned int buttons)
+void pointer(int pane, int eventType, int source, float x, float y, float pressure, unsigned int buttons,
+    float tiltX, float tiltY)
 {
   int sdlType = eventType == POINTER_PRESS ? SDL_FINGERDOWN : eventType == POINTER_RELEASE ? SDL_FINGERUP
       : eventType == POINTER_CANCEL ? SVGGUI_FINGERCANCEL : SDL_FINGERMOTION;
   long long touchId = source == SOURCE_PEN ? PenPointerPen
       : source == SOURCE_ERASER ? PenPointerEraser : SDL_TOUCH_MOUSEID;
-  Application::hostPointer(pane, sdlType, touchId, buttons, x, y, pressure);
+  Application::hostPointer(pane, sdlType, touchId, buttons, x, y, pressure, tiltX, tiltY);
 }
 
 bool paneScroll(int pane, float* position, float* extent)
@@ -364,6 +365,10 @@ bool penState(PenState* out)
   out->snapToGrid = pen.hasFlag(ScribblePen::SNAP_TO_GRID);
   out->drawLines = pen.hasFlag(ScribblePen::LINE_DRAWING);
   out->dashStyle = toolbar->dashStyle;
+  // only where it can do anything: a chisel pen, once a stylus has sent tilt (ScribbleInput, penReportsTilt)
+  out->tiltOffered = out->penMode && pen.hasFlag(ScribblePen::TIP_CHISEL)
+      && ScribbleApp::cfg->Bool("penReportsTilt");
+  out->tiltNib = pen.hasFlag(ScribblePen::TIP_TILT);
   return true;
 }
 
@@ -405,6 +410,7 @@ void setPenCenterOffset(int percent) { if(PenToolbar* toolbar = penToolbar()) to
 void setPenSnapToGrid(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetSnapToGrid(on); }
 void setPenDrawLines(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetDrawLines(on); }
 void setPenDashStyle(int style) { if(PenToolbar* toolbar = penToolbar()) toolbar->setDashStyle(style); }
+void setPenTiltNib(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetTiltNib(on); }
 
 // --- commands
 
@@ -734,6 +740,8 @@ unsigned long long uiStateHash()
   //  "Pan and zoom performance")
   // the navigation bar's time range setting; its text is the current page's (pageStateHash)
   mix(hash, ScribbleApp::cfg->Int("displayTimeRange"));
+  // the first tilted pen sample turns this on mid-stroke: the pen options then offer Tilt the chisel
+  mix(hash, ScribbleApp::cfg->Bool("penReportsTilt"));
   // whether the selection bar shows, not where: it follows a pan or pinch, which must not re-read the whole UI
   //  each step - SumiCanvas reads its place every poll while it is up (selectionPopupPosChanged)
   {

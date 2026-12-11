@@ -48,7 +48,8 @@ public:
   static void hostPinchPreview(struct HostPaneState& state, ScribbleArea* area, struct NVGLUframebuffer* paneFB, int width, int height);  // a frame would draw something in a pane
   static void hostVerifyPane(int pane, ScribbleArea* area, struct NVGLUframebuffer* paneFB);  // SUMI_HOST_VERIFY
   // pane: index into scribbleAreas; x, y relative to that pane's item.  A press makes the pane the active one
-  static void hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure);
+  static void hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure,
+      float tiltX = 0, float tiltY = 0);
   static void hostWheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y);
   static void hostTouch(int pane, int sdlType, long long fingerId, float x, float y, float pressure, float diameter);
   static ScribbleArea* hostPaneArea(int pane);  // NULL if the split does not show it

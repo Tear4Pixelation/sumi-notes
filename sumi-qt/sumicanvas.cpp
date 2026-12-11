@@ -951,7 +951,7 @@ void SumiCanvas::refreshPen()
     {"presets", presets}, {"tip", state.tip},
     {"pressure", state.pressure}, {"centerOffered", state.centerOffered}, {"centerOnLine", state.centerOnLine},
     {"centerOffset", state.centerOffset}, {"snapToGrid", state.snapToGrid}, {"drawLines", state.drawLines},
-    {"dashStyle", state.dashStyle}};
+    {"dashStyle", state.dashStyle}, {"tiltOffered", state.tiltOffered}, {"tiltNib", state.tiltNib}};
   if(pen != m_pen) {
     m_pen = pen;
     logSignal("pen");
@@ -1012,6 +1012,7 @@ void SumiCanvas::setPenCenterOffset(int percent) { if(!m_ready) return; SumiHost
 void SumiCanvas::setPenSnapToGrid(bool on) { if(!m_ready) return; SumiHost::setPenSnapToGrid(on); afterPenEdit(); }
 void SumiCanvas::setPenDrawLines(bool on) { if(!m_ready) return; SumiHost::setPenDrawLines(on); afterPenEdit(); }
 void SumiCanvas::setPenDashStyle(int style) { if(!m_ready) return; SumiHost::setPenDashStyle(style); afterPenEdit(); }
+void SumiCanvas::setPenTiltNib(bool on) { if(!m_ready) return; SumiHost::setPenTiltNib(on); afterPenEdit(); }
 
 void SumiCanvas::takeNotices()
 {
@@ -1947,8 +1948,11 @@ bool SumiCanvas::filterWindowEvent(QEvent* event)
   const bool tablet = type == QEvent::TabletPress || type == QEvent::TabletMove || type == QEvent::TabletRelease;
   const bool touch = type == QEvent::TouchBegin || type == QEvent::TouchUpdate || type == QEvent::TouchEnd
       || type == QEvent::TouchCancel;
-  if(tablet)
-    m_lastTabletPressure = float(static_cast<QTabletEvent*>(event)->pressure());
+  if(tablet) {
+    const QTabletEvent* tabletEvent = static_cast<QTabletEvent*>(event);
+    m_lastTabletPressure = float(tabletEvent->pressure());
+    m_lastTabletTilt = QPointF(tabletEvent->xTilt(), tabletEvent->yTilt());
+  }
   if(coreAvailable() && tablet) {
     QElapsedTimer inputTimer;
     if(qtFrameStats.active())
@@ -2009,7 +2013,10 @@ bool SumiCanvas::tabletInput(QTabletEvent* tablet)
       m_penToQtMouse = false;
     return tabletToQtMouse(tablet);
   }
-  if(!penInput(pointerEvent, tablet->position(), tabletPressure(tablet->pressure()), eraser, barrel, hovering)) {
+  // the tilt as Qt gives it: xcb/Wayland/Windows from the tablet's own, iOS from the Pencil's azimuth and
+  //  altitude; a device without tilt sends 0, 0 (a tilted chisel then keeps the fixed nib)
+  if(!penInput(pointerEvent, tablet->position(), tabletPressure(tablet->pressure()), eraser, barrel, hovering,
+      nullptr, QPointF(tablet->xTilt(), tablet->yTilt()))) {
     // A pen press off every pane while a popup is open (the overlay is then the topmost input item) goes to the
     //  popup as the mouse.  Delivered as a tablet event, the overlay's window filter accepts it for a modal popup
     //  (every menu here) without closing it (QQuickOverlayPrivate::eatEventIfBlockedByModal ->
@@ -2044,7 +2051,7 @@ bool SumiCanvas::tabletToQtMouse(QTabletEvent* tablet)
 //  True if the canvas took it; false leaves it to Qt (a pen on a QML control gets the mouse press Qt
 //  synthesizes).  scenePos is in window coordinates.
 bool SumiCanvas::penInput(int pointerEvent, const QPointF& scenePos, float pressure, bool eraser, bool barrel,
-    bool hovering, SumiPane* forcedPane)
+    bool hovering, SumiPane* forcedPane, QPointF tilt)
 {
   if(pointerEvent == SumiHost::POINTER_PRESS) {
     m_penPane = forcedPane ? forcedPane : paneAt(scenePos);
@@ -2073,7 +2080,7 @@ bool SumiCanvas::penInput(int pointerEvent, const QPointF& scenePos, float press
   if(barrel)
     buttons |= SumiHost::BUTTON_RIGHT;
   SumiHost::pointer(pane->pane(), pointerEvent, eraser ? SumiHost::SOURCE_ERASER : SumiHost::SOURCE_PEN,
-      float(pos.x()), float(pos.y()), pressure, buttons);
+      float(pos.x()), float(pos.y()), pressure, buttons, float(tilt.x()), float(tilt.y()));
   if(pointerEvent == SumiHost::POINTER_RELEASE || pointerEvent == SumiHost::POINTER_CANCEL)
     m_penPane = nullptr;
   syncFromCore();
@@ -2227,7 +2234,7 @@ bool SumiCanvas::paneStylusMouse(SumiPane* pane, QMouseEvent* event, int pointer
   const bool eraser = event->pointingDevice()
       && event->pointingDevice()->pointerType() == QPointingDevice::PointerType::Eraser;
   return penInput(hostEvent, pane->mapToScene(event->position()), tabletPressure(m_lastTabletPressure), eraser,
-      false, false, pane);
+      false, false, pane, m_lastTabletTilt);
 }
 
 // --- input diagnostics (InputDiagnostics.qml) ---
