@@ -18,8 +18,7 @@
 #endif
 
 
-const Dim ScribbleArea::ERASESTROKE_RADIUS = 7;
-Dim ScribbleArea::ERASEFREE_RADIUS = 7;
+Dim ScribbleArea::ERASER_RADIUS = 7;
 const Dim ScribbleArea::PATHSELECT_RADIUS = 7;
 const Dim ScribbleArea::MIN_LASSO_POINT_DIST = 2;
 const Dim ScribbleArea::GROW_STEP = 40;
@@ -38,7 +37,41 @@ struct SDL_Cursor_Deleter { void operator()(void* x) { if(x) SDL_FreeCursor(stat
 std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> ScribbleArea::penCursor;
 std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> ScribbleArea::panCursor;
 std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> ScribbleArea::eraseCursor;
+
+void ScribbleArea::makeEraserCursor()
+{
+  const Dim eraserradius = ERASER_RADIUS/unitsPerPx;
+  Image eraserimg(int(2*eraserradius + 3), int(2*eraserradius + 3));
+  Painter eraserpaint(Painter::PAINT_SW | Painter::NO_TEXT, &eraserimg);
+  eraserpaint.setBackgroundColor(Color::TRANSPARENT_COLOR);
+  eraserpaint.beginFrame();
+  eraserpaint.setAntiAlias(true);
+  eraserpaint.setFillBrush(Color::WHITE);
+  eraserpaint.setStrokeBrush(Color::BLACK);
+  eraserpaint.setStrokeWidth(1);
+  eraserpaint.drawPath(Path2D().addEllipse(eraserradius + 1, eraserradius + 1, eraserradius, eraserradius));
+  eraserpaint.endFrame();
+  SDL_Surface* erasersurf = SDL_CreateRGBSurfaceFrom((void*)eraserimg.bytes(),
+      eraserimg.width, eraserimg.height, 32, 4*eraserimg.width, Color::R, Color::G, Color::B, Color::A);
+  SDL_Cursor* cursor = SDL_CreateColorCursor(erasersurf, int(eraserradius + 1.5), int(eraserradius + 1.5));
+  SDL_FreeSurface(erasersurf);
+  // the old one may be showing: swap before it is freed
+  if(eraseCursor && SDL_GetCursor() == eraseCursor.get())
+    SDL_SetCursor(cursor);
+  eraseCursor.reset(cursor);
+}
 #endif
+
+void ScribbleArea::setEraserRadius(Dim radius)
+{
+  if(radius == ERASER_RADIUS)
+    return;
+  ERASER_RADIUS = radius;
+#if !PLATFORM_MOBILE
+  if(staticInited)
+    makeEraserCursor();
+#endif
+}
 
 ScribbleArea::ScribbleArea() : ScribbleView()
 {
@@ -83,7 +116,6 @@ void ScribbleArea::loadConfig(ScribbleConfig* _cfg)
     staticInited = true;
     // cursors
     const Dim penradius = MIN_CURSOR_RADIUS/unitsPerPx;
-    const Dim eraserradius = ERASESTROKE_RADIUS/unitsPerPx;
 
     Image penimg(int(2*penradius + 3.5), int(2*penradius + 3.5));
     Painter penpaint(Painter::PAINT_SW | Painter::NO_TEXT, &penimg);
@@ -98,20 +130,7 @@ void ScribbleArea::loadConfig(ScribbleConfig* _cfg)
     penCursor.reset(SDL_CreateColorCursor(pensurf, int(penradius + 1.5), int(penradius + 1.5)));
     SDL_FreeSurface(pensurf);
 
-    Image eraserimg(int(2*eraserradius + 3), int(2*eraserradius + 3));
-    Painter eraserpaint(Painter::PAINT_SW | Painter::NO_TEXT, &eraserimg);
-    eraserpaint.setBackgroundColor(Color::TRANSPARENT_COLOR);
-    eraserpaint.beginFrame();
-    eraserpaint.setAntiAlias(true);
-    eraserpaint.setFillBrush(Color::WHITE);
-    eraserpaint.setStrokeBrush(Color::BLACK);
-    eraserpaint.setStrokeWidth(1);
-    eraserpaint.drawPath(Path2D().addEllipse(eraserradius + 1, eraserradius + 1, eraserradius, eraserradius));
-    eraserpaint.endFrame();
-    SDL_Surface* erasersurf = SDL_CreateRGBSurfaceFrom((void*)eraserimg.bytes(),
-        eraserimg.width, eraserimg.height, 32, 4*eraserimg.width, Color::R, Color::G, Color::B, Color::A);
-    eraseCursor.reset(SDL_CreateColorCursor(erasersurf, int(eraserradius + 1.5), int(eraserradius + 1.5)));
-    SDL_FreeSurface(erasersurf);
+    makeEraserCursor();
 
     panCursor.reset(SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND));
   }
@@ -3393,7 +3412,7 @@ void ScribbleArea::freeErase(Point prevpos, Point pos)
 {
   // for now, let's fix the eraser size in screen space so that user can zoom to adjust how much is erased
   //  rather than selecting from different sized erasers
-  Dim radius = ERASEFREE_RADIUS/mZoom;
+  Dim radius = ERASER_RADIUS/mZoom;
   bool touched = false;
   Rect erasebox = Rect::corners(prevpos, pos).pad(radius);
   auto strokes = currPage->children();
@@ -3440,35 +3459,45 @@ void ScribbleArea::freeErase(Point prevpos, Point pos)
     scribbleDoc->updateCurrStroke(erasebox.pad(1));
 }
 
-// ruled free eraser: like freeErase() above, but instead of a capsule swept between two points, erases
-//  against the rect spanning [xmin,xmax] (padded by radius) x the current ruled line's row - so only the
-//  portion of a stroke's ink that falls within that line's row is removed (e.g. a descender dipping into
-//  the line below is left untouched), combining ruled eraser's line-sweep gesture with free eraser's
-//  partial (non-whole-stroke) removal
-void ScribbleArea::freeEraseRuled(Dim xmin, Dim xmax, int line)
+// ruled free eraser: the free eraser's capsule from prevpos to pos (freeErase() above, the same hit and the
+//  same cut), clipped to the band of the lines [line0, line1] in the gesture's ruling - so only ink under the
+//  eraser *and* in the pointer's line is removed (a descender of the line above reaching into it is left).
+//  It used to erase the whole row between the x extremes the pointer had reached, so ink of the line the
+//  pointer never came near (high in the row while the pointer ran low) was cut too.  Ink belonging to
+//  another line (inkBelongsToLines(), the ruled stroke eraser's rule) is not cut at all.  Blank paper has
+//  the BLANK_Y_RULING lines every ruled tool assumes.
+void ScribbleArea::freeEraseRuled(Point prevpos, Point pos, int line0, int line1)
 {
-  Dim radius = ERASEFREE_RADIUS/mZoom;
-  // the line's band in the gesture's ruling (xmin/xmax are along its lines); a plain rect for the page's
-  //  own ruling, a tilted quad in a tilted region
-  std::vector<Point> band = gestureFrame.bandPolygon(line, xmin - radius, xmax + radius, Page::BLANK_Y_RULING);
-  Rect erasebox;
+  Dim radius = ERASER_RADIUS/mZoom;
+  if(line0 > line1)
+    std::swap(line0, line1);
+  // the band runs the frame's whole width (twice over, so it never ends inside the capsule) - only its
+  //  top and bottom cut
+  Rect extent = currPage->frameExtent(gestureFrame);
+  Dim x0 = extent.left - extent.width() - radius, x1 = extent.right + extent.width() + radius;
+  std::vector<Point> topBand = gestureFrame.bandPolygon(line0, x0, x1, Page::BLANK_Y_RULING);
+  std::vector<Point> bottomBand = gestureFrame.bandPolygon(line1, x0, x1, Page::BLANK_Y_RULING);
+  std::vector<Point> band = { topBand[0], topBand[1], bottomBand[2], bottomBand[3] };
+  Rect bandBox;
   for(const Point& p : band)
-    erasebox.rectUnion(p);
+    bandBox.rectUnion(p);
+  Rect erasebox = Rect::corners(prevpos, pos).pad(radius);
+  if(!erasebox.intersects(bandBox))
+    return;
+  const std::vector<Point>* clip = &band;
   bool touched = false;
   auto strokes = currPage->children();
   for(auto ii = strokes.begin(); ii != strokes.end();) {
     Element* s = *ii++;
-    // the rect test first: it is the cheapest of these and rejects almost every element
-    if(s->isSelected(tempSelection) || !erasebox.intersects(s->bbox()))
+    // the rect tests first: they are the cheapest of these and reject almost every element
+    if(s->isSelected(tempSelection) || !s->bbox().intersects(bandBox)
+        || !Rect(erasebox).pad(strokeHalfWidth(s->node)).intersects(s->bbox()))
       continue;
     if(!currPage->isEditable(s))
       continue;  // see freeErase()
     if(s->isTape()) {
-      // whole, as in freeErase(): the band's middle on the tape takes it
-      Point mid;
-      for(const Point& corner : band)
-        mid += corner/Dim(band.size());
-      if(s->tapeHit(mid, radius)) {
+      // whole, as in freeErase(), if the eraser is on it
+      if(s->tapeHit(pos, radius) || s->tapeHit(prevpos, radius)) {
         tempSelection->addStroke(s);
         scribbleDoc->updateCurrStroke(s->bbox().pad(2));
       }
@@ -3476,28 +3505,28 @@ void ScribbleArea::freeEraseRuled(Dim xmin, Dim xmax, int line)
     }
     // ink belongs to the ruling it sits on, as for RuledSelector::selectHit; pieces this gesture already
     //  cut are exempt, since cutting can move a piece's centre across a region's edge
-    if(!s->isSelected(freeErasePieces) && currPage->regionAt(s->com()) != gestureFrame.region)
+    if(!s->isSelected(freeErasePieces) && (currPage->regionAt(s->com()) != gestureFrame.region
+        || !inkBelongsToLines(gestureFrame, line0, line1, s)))
       continue;
-    {
-      if(s->isSelected(freeErasePieces)) {
-        touched = s->freeErase(band) || touched;
+    if(s->isSelected(freeErasePieces)) {
+      touched = s->freeErase(prevpos, pos, radius, clip) || touched;
+    }
+    else {
+      Element* s2 = s->cloneNode();
+      if(s2->freeErase(prevpos, pos, radius, clip)) {
+        Element* nexts = ii != strokes.end() ? *ii : NULL;
+        currPage->contentNode->addChild(s2->node, nexts ? nexts->node : NULL);
+        ii = std::find(strokes.begin(), strokes.end(), nexts);
+        freeErasePieces->addStroke(s2);
+        // hide original stroke
+        tempSelection->addStroke(s);
+        touched = true;
       }
-      else {
-        Element* s2 = s->cloneNode();
-        if(s2->freeErase(band)) {
-          Element* nexts = ii != strokes.end() ? *ii : NULL;
-          currPage->contentNode->addChild(s2->node, nexts ? nexts->node : NULL);
-          ii = std::find(strokes.begin(), strokes.end(), nexts);
-          freeErasePieces->addStroke(s2);
-          // hide original stroke
-          tempSelection->addStroke(s);
-          touched = true;
-        }
-        else
-          s2->deleteNode();  //delete s2;
-      }
+      else
+        s2->deleteNode();
     }
   }
+  // Element::freeErase() does not set anything dirty
   if(touched)
     scribbleDoc->updateCurrStroke(erasebox.pad(1));
 }
@@ -4194,7 +4223,7 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     tempSelection = new Selection(selsource, Selection::STROKEDRAW_NONE);
     tempSelection->selMode = Selection::SELMODE_UNION;
     pathSelector = new PathSelector(tempSelection);
-    pathSelector->selectPath(pos, ERASESTROKE_RADIUS/mZoom);
+    pathSelector->selectPath(pos, ERASER_RADIUS/mZoom);
     break;
   case MODE_ERASERULED:
     tempSelection = new Selection(selsource, Selection::STROKEDRAW_NONE);
@@ -4203,9 +4232,9 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     ruledSelector = new RuledSelector(tempSelection, selColMode);
     if(cfg->Bool("greedyRuledErase"))
       ruledSelector->selMode = RuledSelector::SEL_OVERLAP;
-    // and whatever is under the eraser, by path select's hit test: a tap erases what it is on, as path
-    //  select selects it (the ruled range alone needs a stroke's centre on the pointer's line)
-    ruledSelector->sweepTo(pos, ERASESTROKE_RADIUS/mZoom);
+    // what is under the eraser, by path select's hit test, if it belongs to the pointer's line: a tap
+    //  erases what it is on (pen-and-tools.md, "The ruled stroke eraser")
+    ruledSelector->sweepTo(pos, ERASER_RADIUS/mZoom, prevLine, prevLine);
     eraseCurrLine = prevLine;
     eraseXmax = lx;
     eraseXmin = lx;
@@ -4222,10 +4251,7 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     tempSelection = new Selection(selsource, Selection::STROKEDRAW_NONE);
     tempSelection->selMode = Selection::SELMODE_UNION;
     freeErasePieces = new Selection(selsource, Selection::STROKEDRAW_NORMAL);
-    eraseCurrLine = prevLine;
-    eraseXmax = lx;
-    eraseXmin = lx;
-    freeEraseRuled(eraseXmin, eraseXmax, eraseCurrLine);
+    freeEraseRuled(pos, pos, prevLine, prevLine);
     break;
   case MODE_SELECTRECT:
     currSelection = new Selection(currPage);  // cfg->Bool("liveSelect") ? Selection::SELMODE_NONE
@@ -4382,31 +4408,16 @@ void ScribbleArea::doMoveEvent(const InputEvent& event)
     trackShapeSnap(pos);
     break;
   case MODE_ERASESTROKE:
-    pathSelector->selectPath(pos, ERASESTROKE_RADIUS/mZoom);
+    pathSelector->selectPath(pos, ERASER_RADIUS/mZoom);
     break;
   case MODE_ERASERULED:
-    // the capsule moves on first; the selectRuled() below runs the selection with both
-    ruledSelector->sweep.advance(pos, ERASESTROKE_RADIUS/mZoom, tempSelection);
     if(lx < marginLeft) {
-      // behave like select ruled if cursor in left margin - allows for very fast erasing
+      // behave like select ruled if cursor in left margin - allows for very fast erasing: the whole lines
+      //  from where the pointer left the text to here, plus what the capsule touches on the way
+      ruledSelector->setSweep(pos, ERASER_RADIUS/mZoom, prevLine, line);
       ruledSelector->selectRuled(eraseXmin, eraseCurrLine, lx, line);
       break;
     }
-    else if(eraseCurrLine == line) {
-      eraseXmax = std::max(eraseXmax, lx);
-      eraseXmin = std::min(eraseXmin, lx);
-    }
-    else {
-      eraseCurrLine = line;
-      eraseXmax = lx;
-      eraseXmin = lx;
-    }
-    ruledSelector->selectRuled(eraseXmin, line, eraseXmax, line);
-    break;
-  case MODE_ERASEFREE:
-    freeErase(prevPos, pos);
-    break;
-  case MODE_ERASEFREERULED:
     if(eraseCurrLine == line) {
       eraseXmax = std::max(eraseXmax, lx);
       eraseXmin = std::min(eraseXmin, lx);
@@ -4416,7 +4427,16 @@ void ScribbleArea::doMoveEvent(const InputEvent& event)
       eraseXmax = lx;
       eraseXmin = lx;
     }
-    freeEraseRuled(eraseXmin, eraseXmax, eraseCurrLine);
+    // in the text only the capsule hits: a ruled range over [eraseXmin, eraseXmax] would also take ink of
+    //  this line the pointer never came near (above or below it within the row), which is what made the
+    //  eraser "erase before it gets there".  The line it belongs to is the filter, not the hit test
+    ruledSelector->sweepTo(pos, ERASER_RADIUS/mZoom, prevLine, line);
+    break;
+  case MODE_ERASEFREE:
+    freeErase(prevPos, pos);
+    break;
+  case MODE_ERASEFREERULED:
+    freeEraseRuled(prevPos, pos, prevLine, line);
     break;
   case MODE_SELECTRECT:
     // selection can either grow or shrink - dirty rect of union of before and after!
@@ -5434,11 +5454,11 @@ int ScribbleArea::hostCursorKind(float* radiusPx) const
   if(cursorMode == MODE_PAN)
     return 4;
   if(cursorMode == MODE_STROKE) {
-    *radiusPx = float(MIN_CURSOR_RADIUS/unitsPerPx);
+    *radiusPx = float(MIN_CURSOR_RADIUS);
     return 2;
   }
   if(cursorMode == MODE_ERASE) {
-    *radiusPx = float(ERASESTROKE_RADIUS/unitsPerPx);
+    *radiusPx = float(ERASER_RADIUS);
     return 3;
   }
   return 0;
@@ -5529,7 +5549,7 @@ void ScribbleArea::doMotionEvent(const InputEvent& event, inputevent_t eventtype
       hh = std::max(hh, mScale*penbox.height()/2);
     }
     else {
-      hw = preScale*(ERASEFREE_RADIUS + 1);
+      hw = preScale*(ERASER_RADIUS + 1);
       hh = hw;
     }
     Rect r = Rect::centerwh(rawPos, 2*hw, 2*hh).pad(1.5);  //ltrb(-hw, -hh, hw, hh).pad(1.5).translate(rawPos);
@@ -6100,7 +6120,7 @@ void ScribbleArea::drawScreen(Painter* painter, const Rect& dirty)
       hoverRect = Rect::centerwh(rawPos, 2*hw, 2*hh).pad(1.5);
     }
     else if(cursorMode == MODE_ERASE) {
-      Dim d = 2*ERASEFREE_RADIUS;
+      Dim d = 2*ERASER_RADIUS;
       //painter->scale(preScale, preScale);
       painter->setStroke(Color::BLACK, 1);
       painter->setFillBrush(Color::WHITE);

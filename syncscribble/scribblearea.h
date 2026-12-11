@@ -267,7 +267,7 @@ protected:
 
   void viewSelection();
   void freeErase(Point prevpos, Point pos);
-  void freeEraseRuled(Dim xmin, Dim xmax, int line);
+  void freeEraseRuled(Point prevpos, Point pos, int line0, int line1);
 
   Point getPageOrigin(int pagenum) const;
   int dimToPageNum(const Point& pos) const;
@@ -359,7 +359,8 @@ protected:
 public:
   // the OS cursor the ugui app would set over this area (the SDL_SetCursor / SDL_ShowCursor block of
   //  doMotionEvent): 0 arrow, 1 none, 2 pen dot, 3 eraser circle, 4 pan hand; radiusPx is the pen's or eraser's
-  //  radius in screen px
+  //  radius in the area's screen units (what pointer positions are in, so ERASER_RADIUS is the hit radius);
+  //  the host converts it to its own (qthost paneCursor())
   int hostCursorKind(float* radiusPx) const;
 private:
 #endif
@@ -657,12 +658,14 @@ protected:
   static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> penCursor;
   static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> panCursor;
   static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> eraseCursor;
+  // (re)builds eraseCursor at ERASER_RADIUS
+  static void makeEraserCursor();
 #endif
-  // some constants
-  static const Dim ERASESTROKE_RADIUS;
 public:
-  // radius of the free eraser, in screen units; settable from the eraser options row
-  static Dim ERASEFREE_RADIUS;
+  // radius of every eraser (stroke, ruled, free, ruled free) and of its cursor, in screen units: the size
+  //  picked on the eraser options row.  One radius, so the ring the user sees is what is erased
+  static Dim ERASER_RADIUS;
+  static void setEraserRadius(Dim radius);
   // a scratch-out erases a stroke when more than this fraction of the stroke's length lies inside the
   //  scratch-out's hull; at or below it the stroke was only grazed and is left (pen-and-tools.md)
   static constexpr Dim SCRATCHOUT_MIN_OVERLAP = 0.02;

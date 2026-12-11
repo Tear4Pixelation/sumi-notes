@@ -488,13 +488,13 @@ std::vector<PenPoint> Element::toPenPoints()
 }
 
 // we assume caller has already detemined that our bbox intersects eraser bbox
-bool Element::freeErase(const Point& prevpos, const Point& pos, Dim radius)
+bool Element::freeErase(const Point& prevpos, const Point& pos, Dim radius, const std::vector<Point>* clipTo)
 {
   bool touched = false;
 
   if(isMultiStroke()) {
     for(Element* s : children())
-      touched = s->freeErase(prevpos, pos, radius) || touched;
+      touched = s->freeErase(prevpos, pos, radius, clipTo) || touched;
   }
   else if(isPathElement()) {
     // The eraser is the capsule swept from prevpos to pos (round ends - this was a rectangle reaching
@@ -524,6 +524,14 @@ bool Element::freeErase(const Point& prevpos, const Point& pos, Dim radius)
       }
     }
     std::vector<Point> eraser = capsulePolygon(a, b, localRadius + halfWidth);
+    if(clipTo) {
+      std::vector<Point> localClip;
+      for(const Point& corner : *clipTo)
+        localClip.push_back(inv.map(corner));
+      eraser = clipToConvex(eraser, localClip);
+      if(eraser.empty())
+        return false;
+    }
     if(polygonArea(eraser) > 0)
       std::reverse(eraser.begin(), eraser.end());
 
@@ -539,7 +547,8 @@ bool Element::freeErase(const Point& prevpos, const Point& pos, Dim radius)
   }
   else if(node->type() == SvgNode::IMAGE) {
     SvgImage* imagenode = static_cast<SvgImage*>(node);
-    if(!ERASE_IMAGES || !imagenode->m_linkStr.empty())  // can't modify referenced images
+    // the ruled free eraser never cut images (an image is not on a line)
+    if(clipTo || !ERASE_IMAGES || !imagenode->m_linkStr.empty())  // can't modify referenced images
       return false;
     //Painter painter(img);
     //painter.setPen(Brush(Color::NONE));

@@ -221,7 +221,12 @@ int paneCursor(int pane, float* radiusPx)
 {
   ScribbleArea* area = Application::hostPaneArea(pane);
   *radiusPx = 0;
-  return area ? area->hostCursorKind(radiusPx) : CURSOR_ARROW;
+  int kind = area ? area->hostCursorKind(radiusPx) : CURSOR_ARROW;
+  // the area's screen units are Qt logical px times inputScale (pointer()): the ring is drawn in logical px.
+  //  This used to pass ERASESTROKE_RADIUS/unitsPerPx (device px) straight through, so on a 2x screen the
+  //  eraser's ring was twice the radius it erases at
+  *radiusPx = float(*radiusPx/Application::gui->inputScale);
+  return kind;
 }
 
 void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y)

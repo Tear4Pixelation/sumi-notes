@@ -505,35 +505,87 @@ and "scribbling over a long horizontal line sometimes leaves it":
   (`strokeHalfWidth()`), and `isNearSegment()` pads both rects, since `bounds()` may be the geometry
   alone and a tap or a horizontal line has a zero-area rect.
 
-Not changed: the ruled free eraser (`freeErase(const Rect&)`/band polygon) still clips the centre line
-against the row band, without widening. Tested by `ScribbleTest::eraserHitTest()` (both erasers, at the
+The ruled free eraser now uses this capsule too, clipped to the pointer's line band (below). Tested by
+`ScribbleTest::eraserHitTest()` (both erasers, at the
 real radius: crossing a 600-long two-point line in one move, touching only a wide line's edge, clear of the
 edge, ink diagonally past the eraser's end, and where the free eraser's cut lands) and standalone by
 `scribbletest/erasetest.cpp` (`runEraseTests()`). Against the old code the edge checks of both erasers,
 the diagonal check of the free eraser and the cut position fail.
 
-## The ruled stroke eraser takes what path select takes
+## One eraser radius: the size on the options row
 
-The **default eraser is the ruled stroke eraser** (`MODE_ERASERULED`, `loadModes()`; `greedyRuledErase`
-on), not `MODE_ERASESTROKE`, and it never went through the capsule test above: it was a `RuledSelector`
-over the x range the pointer had covered on the pointer's line. `overlapRuled()` takes a stroke shorter
-than 1.75 lines only if its **com** is on that line and its box reaches that x range, with no radius at
-all. So ink right under the eraser was left when it belonged to the next line by its centre (a descender, a
-tall letter crossed low), or when the pointer stopped with its edge on the ink, and a tap erased nothing
-on press - while path select (`PathSelector`, radius `PATHSELECT_RADIUS` = `ERASESTROKE_RADIUS`) took it.
-That was "sometimes very hard to delete a stroke".
+`ScribbleArea::ERASER_RADIUS` (screen units, divided by `mZoom` for the page) is the radius of **every**
+eraser mode and of its cursor; `MainWindow::setEraserWidth()` sets it through `setEraserRadius()` (presets
+3/7/12, `ERASER_RADII`), which also rebuilds the SDL cursor. Before, that size reached only the free
+erasers (`ERASEFREE_RADIUS`): the stroke and ruled erasers always hit at a fixed 7 (`ERASESTROKE_RADIUS`)
+and the system cursor always showed 7, so at size 12 the stroke eraser missed ink under the ring's edge and
+the free eraser cut ink outside it; the drawn cursor (`drawCursor` 2) showed the size while the stroke
+eraser hit at 7. Path select keeps its own `PATHSELECT_RADIUS` (7).
 
-Now there is **one hit test for every tool that takes whole strokes from under the pointer**: `SweepHit`
-(`selection.h`), the capsule from the previous pointer position to this one against the ink
-(`isNearSegment()`), with its exact bounds cull. `PathSelector` (path select, stroke eraser) holds one; the
-ruled eraser's `RuledSelector` holds one too (`useSweep`, set by `sweepTo()` on press, `sweep.advance()`
-before every `selectRuled()` on move) and `selectHit()` is **sweep OR ruled range**. The ruled range is
-kept, so sweeping into the left margin still takes whole lines and a quick pass along a line still takes
-everything between the extremes; the sweep ignores `sameRulingOnly` (ink under the eraser is erased
-whatever ruling it belongs to, as path select selects it). `cannotHit()` is "both cull it"; before the
-first `selectRuled()` there is no range (`rangeSet`), so only the sweep can hit.
+**Qt host cursor**: `hostCursorKind()` returns the radius in the area's screen units (the units pointer
+positions arrive in) and qthost `paneCursor()` divides by `gui->inputScale` to get Qt logical px, which
+`SumiPane::makeRoundCursor()` draws at. It used to return `radius/unitsPerPx` (device px) straight through,
+so on a 2x screen the eraser ring was twice the radius it erased at: ink under the ring's outer half was
+"clearly passed through" and left.
 
-Not changed: the free erasers cut rather than take, and keep their own clipping above.
+## The ruled erasers: exact hit, then the line rule
+
+The **default eraser is the ruled stroke eraser** (`MODE_ERASERULED`, `loadModes()`). History:
+
+1. Until f65f7a2 it was a pure `RuledSelector` range: `overlapRuled()` over the x extremes the pointer had
+   reached on its line, no radius. A stroke under 1.75 lines tall belonged to the line holding its **com**;
+   a taller one to every line its ink crosses. So it never took the line above's descender (good), but it
+   missed ink of its own line at the eraser's edge or on a tap, and it took ink of the line the pointer never
+   came near (anywhere in the row between the extremes: "erases before it gets there").
+2. f65f7a2 made it **sweep OR range**, the sweep being path select's capsule (`SweepHit`), and the sweep
+   ignored both the line and `sameRulingOnly` - ink of the line above or below reaching under the eraser
+   went too. That was the ruled regression; the range still erased outside the ring.
+3. Now: **hit = `SweepHit` AND `inkBelongsToLines()`** (`RuledSelector::sweepOwns()`): the capsule decides
+   what is touched, exactly as path select; of that, only ink belonging to one of the lines the capsule
+   spans this event (the previous event's line to this one's) is taken, by the same rule `overlapRuled()`
+   always used (com line under 1.75 lines tall, any ink in the lines for a taller stroke, an image by its
+   top or bottom line) and only ink of the gesture's ruling (region or page). In the text there is **no
+   ruled range** any more (`sweepTo()` calls `clearRange()`): it was what erased outside the ring. The left
+   margin keeps the whole-line gesture (`setSweep()` then `selectRuled()`, stops and all). Blank paper has
+   the invisible `BLANK_Y_RULING` lines every ruled tool assumes there (`test9`, ruled tools on an unruled
+   page, depends on it).
+
+The **ruled free eraser** (`freeEraseRuled(prevpos, pos, line0, line1)`) is the free eraser's capsule
+(widened by the local half width, as above) clipped to the band of those lines (`clipToConvex()` in
+`erasegeom`, `Element::freeErase(..., clipTo)`), skipping ink that `inkBelongsToLines()` gives another line;
+pieces this gesture already cut are exempt. It used to clip the centre line against the whole row between
+the x extremes, so it also cut where the pointer had not been, and it cut the line above's descender. Tape
+goes whole when the eraser is on it (it used the band's middle). Images are never cut by it (as before).
+
+What every behaviour of the eraser does now (checked against d475bca and fa04e1e~1):
+
+| behaviour | before f65f7a2 | f65f7a2 | now |
+|---|---|---|---|
+| stroke vs partial (free) modes, Switch Back | yes | yes | unchanged |
+| ruled: ink of the line above/below left | yes (com) | lost | restored (`inkBelongsToLines`) |
+| ruled: other ruling's (region's) ink left | yes | lost for sweep hits | restored |
+| ruled: hit = ink under the ring | no radius | sweep OR range | exact sweep only |
+| ruled: whole lines from the left margin | yes | yes | yes (+ capsule hits) |
+| ruled: `greedyRuledErase` off (contained) | in text | in text | margin gesture only |
+| ruled free: only this line's band cut | row x range | row x range | capsule within band |
+| locked/hidden layers untouched | `doSelect()`, `isEditable()` | same | same |
+| highlighter | geometric hit | same | same (filled/stroked ink) |
+| tape | whole, filled hit | same | same; ruled free by the capsule |
+| shapes (stroked paths) | edge hit | same | same |
+| images | stroke: frame; ruled: box on line | stroke: frame | ruled: frame hit on its top/bottom line |
+| eraser size | free only | free only | every mode and the cursor |
+
+Trade-off to know: a quick pass along a line no longer takes small ink the pointer never came within a
+radius of (an i-dot above the path); with the range it did, and that is exactly the "erases before it gets
+there" the range caused. Tested by `ScribbleTest::eraserEdgeTest()` (every eraser mode and path select, tap
+and sweep at 0.95 and 1.05 r from the ink measured on the stroke's own geometry, thin/thick/pressure pens,
+zoom 1 and 2, sizes 7 and 12) and `ruledEraseLineTest()` (line 5 erased along: its own stroke and a tall
+stroke go, line 4's descender and line 6's ascender stay; both ruled erasers). Against d475bca (verified,
+same tests built on the old `syncscribble/`) 53 edge checks fail - the stroke eraser and the ruled tap
+"inside" at size 12, the ruled sweep and the ruled free tap/sweep "outside" at both sizes - plus all four
+descender/ascender checks and the next-line case of `eraseLikeSelectTest()`. `test9_ref.html` (ruled
+erase on an unruled page) gained 5 strokes: line 2's ink 12 units below the pass, which the range used to
+take and the ring never reaches.
 
 ## Scratch-out: by length inside the hull
 
@@ -551,8 +603,9 @@ and sparse on straight runs. Images are still never taken; locked/hidden layers 
 `doSelect()`.
 
 Tested by `ScribbleTest::eraseLikeSelectTest()`: each ruled-eraser case runs path select and then the
-ruled eraser with the same motion over the same ink and requires the same result (next-line ink, edge
-stop, tap, clear pass), then a lift scratch-out over a stroke wholly under it, a long line 15% under it, a
+ruled eraser with the same motion over the same ink and requires the same result (edge stop, tap, clear
+pass) - except next-line ink, which path select takes and the ruled eraser must leave (the line rule
+above) - then a lift scratch-out over a stroke wholly under it, a long line 15% under it, a
 ring around it and a line it grazes (0.6%). Against the old code the next-line, edge-stop and tap checks
 and the long-line and ring checks fail (verified). The length measure is checked standalone in `erasetest.cpp`.
 

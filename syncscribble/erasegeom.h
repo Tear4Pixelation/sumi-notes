@@ -29,6 +29,10 @@ bool capsuleHitsPath(Point a, Point b, Dim radius, const Path2D& path, Dim halfW
 //  radius*(1 - cos(pi/(2*capSegs))) - about 0.5% of the radius for the default 16
 std::vector<Point> capsulePolygon(Point a, Point b, Dim radius, int capSegs = 16);
 
+// `subject` clipped to the convex polygon `clip` (Sutherland-Hodgman; either winding): the ruled free
+//  eraser's capsule cut to the pointer's line band.  Empty if they do not overlap.
+std::vector<Point> clipToConvex(const std::vector<Point>& subject, const std::vector<Point>& clip);
+
 // How much of some ink lies inside a polygon, as a fraction of its length - the scratch-out's measure of
 //  whether a stroke was scratched out or only grazed (ScribbleArea's ScratchOutSelector).  Accumulated
 //  over every path of an element (a group has several).  Length, not point count: pen points are dense in

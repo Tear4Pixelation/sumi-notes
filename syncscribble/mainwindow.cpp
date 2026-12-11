@@ -1046,7 +1046,7 @@ void MainWindow::setShapeOptions()
 void MainWindow::setEraserWidth(int idx)
 {
   idx = std::max(0, std::min(idx, int(NELEM(ERASER_RADII)) - 1));
-  ScribbleArea::ERASEFREE_RADIUS = ERASER_RADII[idx];
+  ScribbleArea::setEraserRadius(ERASER_RADII[idx]);
   ScribbleApp::cfg->set("eraserWidth", idx);
   for(int ii = 0; ii < int(eraserWidthBtns.size()); ++ii)
     eraserWidthBtns[ii]->setChecked(ii == idx);
