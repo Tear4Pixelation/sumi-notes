@@ -1522,6 +1522,23 @@ bool setPrefString(const char* name, const char* value)
   return true;
 }
 
+// the highlighter opacity while its slider is dragged: only the drawing value and a repaint of the shown
+//  documents - no config write, no reloadConfig (which reloads every shown document's config, lays its pages
+//  out again, rebuilds the layer table and writes the config file: far too much for every step of a drag on
+//  an iPad).  The release commits through setPrefInt as before.
+void previewHighlighterOpacity(int percent)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app)
+    return;
+  const float opacity = std::min(std::max(percent, 10), 100)/100.0f;
+  if(opacity == Element::HIGHLIGHTER_OPACITY)
+    return;
+  Element::HIGHLIGHTER_OPACITY = opacity;
+  for(ScribbleDoc* doc : app->scribbleDocs)
+    doc->repaintAll();
+}
+
 int pageSizePresetCount() { return int(ScribbleApp::pageSizePresets().size()); }
 
 int pageSizePresetTitle(int idx, char* out, int maxLen)

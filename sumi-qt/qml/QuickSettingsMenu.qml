@@ -8,7 +8,8 @@ import Sumi
 //    one in use tapped again or any long-pressed edits it (ColorMenu);
 //  - "options" (the options button): the thickness presets (the one in use tapped again edits it), the tool's
 //    submodes as a choice and its toggles as checkboxes (the wide row's groups, each a segment), then Center
-//    on Line, More Options, the shapes' width and Help, which open the wide row's own menus.
+//    on Line, More Options, the shapes' width and Help (only where there is no More: the More menus hold it,
+//    as do they the highlighter's opacity and Switch Back), which open the wide row's own menus.
 // Every change goes the wide row's way (OptionsRow's canvas calls and CoreActions), so nothing here writes
 //  pen state of its own.
 MenuPanel {
@@ -39,7 +40,7 @@ MenuPanel {
         if (row.mode === "erase")
             groups.push({ kind: "eraserSizes", entries: [] })
         let current = []
-        for (const entry of row.entriesByMode[row.mode] || []) {
+        for (const entry of row.rowEntries) {
             if (entry.divider) {
                 if (current.length > 0)
                     groups.push({ kind: "entries", entries: current })
@@ -49,8 +50,6 @@ MenuPanel {
         }
         if (current.length > 0)
             groups.push({ kind: "entries", entries: current })
-        if (row.highlighterActive)
-            groups.push({ kind: "opacity", entries: [] })
         const extras = []
         if (row.stroke && row.pen.centerOffered)
             extras.push({ extra: "center", icon: "ic_menu_toggle_ruled", title: "Center on Line" })
@@ -64,7 +63,8 @@ MenuPanel {
             extras.push({ extra: "toolMore", icon: "ic_menu_overflow", title: "More Options" })
         if (row.mode === "shapes")
             extras.push({ extra: "width", icon: "ic_menu_shape_line", title: "Width" })
-        if (row.mode !== "")
+        // Help is in More where there is one, as on the wide row
+        if (row.mode !== "" && !row.hasMore)
             extras.push({ extra: "help", icon: "ic_menu_help", title: "Help" })
         if (extras.length > 0)
             groups.push({ kind: "entries", entries: extras })
@@ -150,17 +150,7 @@ MenuPanel {
             first: index === 0
             last: index === menu.optionGroups.length - 1
             label: modelData.kind === "presets" ? menu.canvas.translate("Thickness")
-                : modelData.kind === "eraserSizes" ? qsTr("Eraser size")
-                : modelData.kind === "opacity" ? qsTr("Highlighter opacity") : ""
-
-            // the highlighter's opacity, the same preference as Settings
-            HighlighterOpacityControl {
-                visible: group.modelData.kind === "opacity"
-                width: parent.width
-                canvas: menu.canvas
-                labelColor: Tokens.menuText
-                sliderWidth: width - Tokens.highlighterLabelWidth
-            }
+                : modelData.kind === "eraserSizes" ? qsTr("Eraser size") : ""
 
             // the thickness presets, as the wide row's
             Flow {
