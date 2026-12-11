@@ -383,7 +383,18 @@ public:
   //  passes what the server has not acknowledged yet) or beyond pos, and always keeps the newest undo
   //  step.  Returns the number of items removed from the front: hist indices held elsewhere (ScribbleSync's
   //  rcvdPos/sentPos, ScribbleArea::recentStrokeSelPos) must be shifted down by it.
+  //  A page delete gets a grace period from the byte cap (not the step cap): see PAGE_DELETE_GRACE_STEPS.
   size_t trimFront(size_t maxSteps, size_t maxBytes, size_t floor = SIZE_MAX);
+  // Page delete grace (docs/agent/undo-persistence.md, "Page delete grace"): a step that deletes pages is
+  //  not dropped for size, here or by UndoPersist::save(), until PAGE_DELETE_GRACE_STEPS newer steps follow
+  //  it - a deleted PDF or scan page is big, and the size caps made exactly that delete un-undoable.  The
+  //  ceiling: the grace only holds while everything it keeps (the delete and every step newer than it)
+  //  stays within PAGE_DELETE_MAX_BYTES; past that the normal caps apply.
+  static constexpr size_t PAGE_DELETE_GRACE_STEPS = 20;
+  static constexpr size_t PAGE_DELETE_MAX_BYTES = size_t(64) << 20;
+  // whether the group whose header is hist[header] has a PageDeletedItem (deleting the only page also adds
+  //  a blank one, so counting adds against deletes would miss it; moves and Convert to Subpage qualify too)
+  bool deletesPages(size_t header) const;
   size_t stepCount() const { return histSteps; }
   size_t heldBytes() const { return histBytes; }
   // recomputes the step count and byte totals after hist was rebuilt directly (UndoPersist::restore)

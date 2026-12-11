@@ -502,6 +502,11 @@ size_t UndoHistory::trimFront(size_t maxSteps, size_t maxBytes, size_t floor)
     //  page full of images), since an action that cannot be undone at all is worse than the memory
     if(next > floor || next >= pos)
       break;
+    // a page delete in its grace period stops a trim for size (steps - 1 newer steps follow it), as long
+    //  as all that is then held stays under the ceiling
+    if(steps <= maxSteps && steps - 1 < PAGE_DELETE_GRACE_STEPS && bytes <= PAGE_DELETE_MAX_BYTES
+        && deletesPages(end))
+      break;
     --steps;
     bytes -= static_cast<UndoGroupHeader*>(hist[end])->bytes;
     end = next;
@@ -523,6 +528,15 @@ size_t UndoHistory::trimFront(size_t maxSteps, size_t maxBytes, size_t floor)
   histBytes = bytes;
   frontTrimmed += end;
   return end;
+}
+
+bool UndoHistory::deletesPages(size_t header) const
+{
+  for(size_t ii = header + 1; ii < hist.size() && !hist[ii]->isA(UndoHistoryItem::HEADER); ++ii) {
+    if(hist[ii]->type() == UndoHistoryItem::PAGE_DELETED_ITEM)
+      return true;
+  }
+  return false;
 }
 
 void UndoHistory::recount()

@@ -738,6 +738,16 @@ bool UndoPersist::save(ScribbleDoc* sd)
   //  impossible to undo once iOS killed the backgrounded app
   if(!undoSteps.empty())
     admit(undoSteps[nUndo++]);
+  // page delete grace (UndoHistory::PAGE_DELETE_GRACE_STEPS): undoSteps[0, graceEnd) reaches back to the
+  //  oldest page delete fewer than 20 newer steps (redo steps included, as in memory) follow, and is kept
+  //  past maxBytes up to the ceiling - newest first, so the kept steps stay contiguous with pos
+  size_t newerRedo = headers.size() - firstRedo, graceEnd = 0;
+  for(size_t ii = 0; ii < undoSteps.size() && ii + newerRedo < UndoHistory::PAGE_DELETE_GRACE_STEPS; ++ii) {
+    if(history->deletesPages(undoSteps[ii].header))
+      graceEnd = ii + 1;
+  }
+  while(nUndo < graceEnd && total + stepCost(undoSteps[nUndo]) <= UndoHistory::PAGE_DELETE_MAX_BYTES)
+    admit(undoSteps[nUndo++]);
   while(nUndo < undoSteps.size() && total + stepCost(undoSteps[nUndo]) <= maxBytes)
     admit(undoSteps[nUndo++]);
   while(nRedo < redoSteps.size() && total + stepCost(redoSteps[nRedo]) <= maxBytes)
