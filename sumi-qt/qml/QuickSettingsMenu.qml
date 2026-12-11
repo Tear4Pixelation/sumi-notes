@@ -36,6 +36,8 @@ MenuPanel {
         const groups = []
         if (row.stroke)
             groups.push({ kind: "presets", entries: [] })
+        if (row.mode === "erase")
+            groups.push({ kind: "eraserSizes", entries: [] })
         let current = []
         for (const entry of row.entriesByMode[row.mode] || []) {
             if (entry.divider) {
@@ -52,8 +54,14 @@ MenuPanel {
         const extras = []
         if (row.stroke && row.pen.centerOffered)
             extras.push({ extra: "center", icon: "ic_menu_toggle_ruled", title: "Center on Line" })
-        if (row.stroke)
+        if (row.drawLinesOffered)
+            extras.push({ extra: "drawLines", icon: "ic_menu_shape_line", title: "Draw Lines" })
+        if (row.tapeActive)
+            extras.push({ extra: "tapeSolid", icon: "ic_menu_tape", title: "Solid Tape" })
+        if (row.stroke && !row.laserActive)
             extras.push({ extra: "more", icon: "ic_menu_overflow", title: "More Options" })
+        if (row.hasToolSettings)
+            extras.push({ extra: "toolMore", icon: "ic_menu_overflow", title: "More Options" })
         if (row.mode === "shapes")
             extras.push({ extra: "width", icon: "ic_menu_shape_line", title: "Width" })
         if (row.mode !== "")
@@ -68,10 +76,20 @@ MenuPanel {
             canvas.setPenCenterOnLine(!row.pen.centerOnLine)
             return
         }
+        if (extra === "drawLines") {
+            canvas.setPenDrawLines(!row.pen.drawLines)
+            return
+        }
+        if (extra === "tapeSolid") {
+            row.setTapeSolid(!row.tapeSolid)
+            return
+        }
         // the others open a menu of the wide row's, in this one's place
         close()
         if (extra === "more")
             row.openPenOptions(anchorButton)
+        else if (extra === "toolMore")
+            row.openToolMenu(anchorButton)
         else if (extra === "width")
             row.openWidthMenu(anchorButton, "shapes", -1)
         else if (extra === "help")
@@ -132,6 +150,7 @@ MenuPanel {
             first: index === 0
             last: index === menu.optionGroups.length - 1
             label: modelData.kind === "presets" ? menu.canvas.translate("Thickness")
+                : modelData.kind === "eraserSizes" ? qsTr("Eraser size")
                 : modelData.kind === "opacity" ? qsTr("Highlighter opacity") : ""
 
             // the highlighter's opacity, the same preference as Settings
@@ -170,6 +189,26 @@ MenuPanel {
                 }
             }
 
+            // the eraser's sizes, as the wide row's
+            Flow {
+                visible: group.modelData.kind === "eraserSizes"
+                x: Tokens.menuPanelPadding - Tokens.menuGroupPadding
+                width: parent.width - 2 * x
+                spacing: Tokens.buttonSpacing
+                bottomPadding: Tokens.menuGroupPadding
+                Repeater {
+                    model: group.modelData.kind === "eraserSizes" ? menu.row.eraserRadii : []
+                    BarButton {
+                        required property real modelData
+                        required property int index
+                        lineWidth: Tokens.penPreviewLine(modelData, menu.row.eraserRadii)
+                        selected: menu.row.eraserWidthIndex === index
+                        tooltip: menu.canvas.translate("Eraser size: %1").replace("%1", Math.round(2 * modelData))
+                        onClicked: menu.canvas.setEraserWidth(index)
+                    }
+                }
+            }
+
             // a submode (an action: one of them is on) as a choice, a toggle as a checkbox, an extra as an item
             Repeater {
                 model: group.modelData.entries
@@ -178,12 +217,14 @@ MenuPanel {
                     required property var modelData
                     required property int index
                     readonly property bool isToggle: (modelData.name || "").startsWith("toggle:")
-                        || modelData.extra === "center"
+                        || modelData.extra === "center" || modelData.extra === "drawLines" || modelData.extra === "tapeSolid"
                     width: parent.width
                     text: menu.canvas.translate(modelData.title)
                     icon: modelData.icon
                     checkable: isToggle
-                    checked: modelData.extra === "center" ? !!menu.row.pen.centerOnLine : command.checked
+                    checked: modelData.extra === "center" ? !!menu.row.pen.centerOnLine
+                        : modelData.extra === "drawLines" ? !!menu.row.pen.drawLines
+                        : modelData.extra === "tapeSolid" ? menu.row.tapeSolid : command.checked
                     selected: !isToggle && !modelData.extra && command.checked
                     enabled: modelData.extra ? true : command.enabled
                     menuTop: group.first && index === 0 && group.label === ""

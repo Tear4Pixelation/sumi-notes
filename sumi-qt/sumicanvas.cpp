@@ -18,6 +18,7 @@
 #include <QEventLoop>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QStyleHints>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QDir>
@@ -381,6 +382,21 @@ void SumiCanvas::renderCanvas()
     if(SumiHost::init(commandLineArgc, commandLineArgv, resolveGlFunction, float(ratio),
         screenSize.width(), screenSize.height())) {
       m_ready = true;
+      // uiTheme 0 follows the system's light/dark (chrome only); unknown (no system preference) counts as light
+      QStyleHints* styleHints = QGuiApplication::styleHints();
+      SumiHost::setSystemLightTheme(styleHints->colorScheme() != Qt::ColorScheme::Dark);
+      connect(styleHints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme scheme) {
+        SumiHost::setSystemLightTheme(scheme != Qt::ColorScheme::Dark);
+        syncFromCore();
+        requestFrame();
+        emit uiChanged();
+        emit prefsChanged();
+      });
+#ifdef Q_OS_IOS
+      // an iPad comes with a pen: one finger scrolls from the first launch (Settings > Pen & Touch > One finger)
+      if(iosIsPad())
+        SumiHost::assumePenDevice();
+#endif
       SumiHost::setMessageBoxHandler(&SumiCanvas::messageBoxHandler, this);
       SumiHost::setFilePickerHandler(&SumiCanvas::filePickerHandler, this);
       SumiHost::setProgressHandler(&SumiCanvas::progressHandler, this);
@@ -951,7 +967,7 @@ void SumiCanvas::refreshPen()
     {"presets", presets}, {"tip", state.tip},
     {"pressure", state.pressure}, {"centerOffered", state.centerOffered}, {"centerOnLine", state.centerOnLine},
     {"centerOffset", state.centerOffset}, {"snapToGrid", state.snapToGrid}, {"drawLines", state.drawLines},
-    {"dashStyle", state.dashStyle}};
+    {"dashStyle", state.dashStyle}, {"drawTool", state.drawTool}};
   if(pen != m_pen) {
     m_pen = pen;
     logSignal("pen");
@@ -2376,6 +2392,36 @@ void SumiCanvas::updateWindowInsets()
 #endif
 }
 
+void SumiCanvas::setKeepAwake(bool awake)
+{
+#ifdef Q_OS_IOS
+  iosSetIdleTimerDisabled(awake);
+#else
+  Q_UNUSED(awake);  // desktop: the pref is not offered (exclude="desktop"); Android has no Qt build yet
+#endif
+}
+
+QVariantList SumiCanvas::eraserWidths() const
+{
+  QVariantList radii;
+  if(m_ready)
+    for(int i = 0; i < SumiHost::eraserWidthCount(); ++i)
+      radii.append(double(SumiHost::eraserWidthRadius(i)));
+  return radii;
+}
+
+int SumiCanvas::eraserWidth() const { return m_ready ? SumiHost::eraserWidth() : 1; }
+
+void SumiCanvas::setEraserWidth(int idx)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setEraserWidth(idx);
+  SumiHost::setConfigInt("eraserWidth", idx);  // already, through MainWindow; kept when there is none
+  emit prefsChanged();
+  requestFrame();
+}
+
 void SumiCanvas::applySystemAppearance(bool dark)
 {
 #ifdef Q_OS_IOS
@@ -2819,13 +2865,6 @@ QString SumiCanvas::buildInfo() const
 bool SumiCanvas::openHelp()
 {
   return afterCore(SumiHost::openHelp());
-}
-
-bool SumiCanvas::checkForUpdate()
-{
-  if(!coreAvailable())
-    return false;
-  return SumiHost::checkForUpdate();
 }
 
 void SumiCanvas::preferencesOpened()

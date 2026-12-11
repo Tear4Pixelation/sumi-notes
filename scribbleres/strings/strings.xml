@@ -91,18 +91,18 @@
   <string name="pref_wontsave">Preferences will not be saved because some were set from command line.</string>
   <string name="pref_inputsection">Input</string>
   <string name="pref_inputignore">Ignore</string>
-  <string name="pref_mousemode">Mouse input mode</string>
-  <string name="pref_singletouchmode">Single-touch mode</string>
+  <string name="pref_mousemode">Mouse</string>
+  <string name="pref_singletouchmode">One finger</string>
   <string name="pref_draw">Draw</string>
   <string name="pref_panandzoom">Pan and zoom</string>
-  <string name="pref_multitouchmode">Multi-touch mode</string>
-  <string name="pref_panfromedge">Pan from edge when drawing</string>
-  <string name="pref_ignorefirstpoint">Ignore first point from pen</string>
+  <string name="pref_multitouchmode">Two fingers</string>
+  <string name="pref_panfromedge">Swipe from edge to scroll</string>
+  <string name="pref_ignorefirstpoint">Ignore first pen point</string>
   <string name="pref_pressurescale">Pen pressure scaling</string>
   <string name="pref_smoothing">Smoothing</string>
-  <string name="pref_simplification">Simplification</string>
-  <string name="pref_strokesimplify">Stroke simplification</string>
-  <string name="pref_strokesimplify_desc">Store fewer points for each finished stroke; Invisible cannot be seen even at maximum zoom</string>
+  <string name="pref_simplification">Drop points while drawing (old)</string>
+  <string name="pref_strokesimplify">Store fewer points</string>
+  <string name="pref_strokesimplify_desc">Thins out each finished stroke for smaller files; Invisible changes nothing you can see</string>
   <string name="pref_strokesimplify_off">Off</string>
   <string name="pref_strokesimplify_invisible">Invisible</string>
   <string name="pref_strokesimplify_balanced">Balanced</string>
@@ -110,31 +110,30 @@
   <string name="pref_uisection">User Interface</string>
   <string name="pref_changesrestart">Changes may not take effect until Sumi is restarted.</string>
   <string name="pref_returnprevtool">Return to previous tool</string>
-  <string name="pref_popupseltools">Popup selection tools</string>
-  <string name="pref_hidescroller">Hide scroll handle</string>
+  <string name="pref_popupseltools">Selection toolbar</string>
+  <string name="pref_hidescroller">Hide scroll handle when idle</string>
   <string name="pref_cursor_hide">Hide</string>
   <string name="pref_cursor_system">System</string>
   <string name="pref_cursor_custom">Custom</string>
-  <string name="pref_cursor">Cursor mode</string>
+  <string name="pref_cursor">Pen cursor</string>
   <string name="pref_doclist_sort">Sort order</string>
-  <string name="pref_firstpagethumb">Use first page for thumbnail</string>
-  <string name="pref_promptonsave">Prompt before saving document</string>
-  <string name="pref_reopenlastdoc">Reopen last document</string>
+  <string name="pref_firstpagethumb">Cover shows first page</string>
+  <string name="pref_promptonsave">Ask before saving</string>
+  <string name="pref_reopenlastdoc">Open where I left off</string>
   <string name="pref_generalsection">General</string>
   <string name="pref_growwithstrokes">Grow page with strokes</string>
-  <string name="pref_freeeraseimage">Apply free eraser to images</string>
+  <string name="pref_freeeraseimage">Erase on pictures and PDFs</string>
   <string name="pref_ruledsection">Ruled Tools</string>
   <string name="pref_linearcolorinterp">Linear color interpolation (reopen)</string>
-  <string name="pref_reduceimgsize">Reduce image size</string>
-  <string name="pref_filetype">File type</string>
+  <string name="pref_reduceimgsize">Shrink pasted pictures</string>
+  <string name="pref_filetype">File format</string>
   <string name="pref_forcedpi">Force screen DPI (reopen)</string>
   <string name="pref_swbserver">Whiteboard server</string>
-  <string name="pref_checkforupdates">Check for updates (weekly)</string>
   <string name="pref_showadvprefs">Show advanced preferences</string>
   <string name="pref_cleardocconfig">Clear Doc. Config.</string>
   <string name="pref_checkforupdate">Check for Update</string>
   <string name="pref_doclisticonsize">Document list icon size</string>
-  <string name="pref_palmreject">Palm rejection threshold</string>
+  <string name="pref_palmreject">Palm rejection size</string>
   <string name="pref_gpurender">GPU rendering (reopen)</string>
 
   <string name="conv_convert">Convert</string>
@@ -246,13 +245,13 @@
   <string name="pref_col_detect_norm">Normal</string>
   <string name="pref_col_detect_full">Full page</string>
 
-  <string name="pref_view_title">View mode</string>
+  <string name="pref_view_title">Scroll pages</string>
   <string name="pref_view_s">Single page or continuous scrolling</string>
-  <string name="pref_view_single">Single page</string>
-  <string name="pref_view_vert"  >Vertical scrolling</string>  <!-- Continuous Vertical -->
-  <string name="pref_view_horz"  >Horizontal scrolling</string>  <!-- Continuous Horizontal -->
+  <string name="pref_view_single">One page at a time</string>
+  <string name="pref_view_vert"  >Up and down</string>  <!-- Continuous Vertical -->
+  <string name="pref_view_horz"  >Sideways</string>  <!-- Continuous Horizontal -->
 
-  <string name="pref_vol_btn_title">Volume button action</string>
+  <string name="pref_vol_btn_title">Volume buttons</string>
   <string name="pref_vol_btn_s">If hardware volume buttons present</string>
   <string name="pref_vol_btn_name"    >None (volume)</string>
   <string name="pref_vol_btn_undo"    >Undo/Redo</string>
@@ -261,7 +260,7 @@
   <string name="pref_vol_btn_prevnext">Prev page/Next page</string>
   <string name="pref_vol_btn_penbtn"  >Emulate pen button</string>
 
-  <string name="pref_pen_button_title">Pen button tool</string>
+  <string name="pref_pen_button_title">Pen button</string>
   <string name="pref_pen_button_s">Tool activated by pen button, if present</string>
   <string name="pref_pen_btn_none"   >None</string>
   <string name="pref_pen_btn_pan"    >Pan</string>
@@ -286,7 +285,7 @@
   <string name="pref_ui_theme_dark">Dark</string>
   <string name="pref_ui_theme_light">Light</string>
 
-  <string name="pref_minwordsep">Minimum reflow word break</string>  <!-- Minimum reflow word break size -->
+  <string name="pref_minwordsep">Word gap</string>  <!-- Minimum reflow word break size -->
   <string name="pref_minwordsep_s">As fraction of Y ruling</string>
 
   <string name="pref_resetprefs">Reset Preferences</string>
@@ -414,7 +413,7 @@
   <string name="pref_touchwindow">Touch rejection window</string>
   <string name="pref_touchwindow_s">Delay in ms before accepting touch input after release of active pen. Set to zero to disable.</string>
   <string name="pref_panedge">Pan from edge</string>
-  <string name="pref_panedge_s">Swipe in from edge of screen to pan</string>
+  <string name="pref_panedge_s">Swiping in from the screen edge scrolls, even when fingers draw</string>
   <string name="pref_showpantool">Show pan tool</string>
   <string name="pref_showpantool_s">To allow panning if all touch input is disabled</string>
   <string name="pref_returntopen">Return to pen after using other tool</string>
@@ -423,7 +422,7 @@
   <string name="pref_undosteps_s">Number of undo/redo actions per revolution of undo dial</string>
   <string name="pref_lefthanded">Left handed mode</string>
   <string name="pref_lefthanded_s">UI layout for left-handed users. On some devices, video does not work when web view is on right.</string>
-  <string name="pref_screenon">Keep screen on</string>
+  <string name="pref_screenon">Keep screen on while writing</string>
   <string name="pref_screenon_s">When document is open</string>
   <string name="pref_timerange">Display time range</string>
   <string name="pref_timerange_s">For current page</string>
@@ -431,14 +430,14 @@
   <!-- drawing prefs -->
   <string name="prefcat_growingpage">Growing Page</string>
   <string name="prefcat_performance">Performance</string>
-  <string name="pref_reflow">Insert space reflow</string>
+  <string name="pref_reflow">Wrap words to next line</string>
   <string name="pref_reflow_s">Reflow strokes beyond right edge of page</string>
-  <string name="pref_blankyruling">Effective Y ruling for unruled pages</string>
-  <string name="pref_blankyruling_s">When ruled mode tools are used on unruled page</string>
+  <string name="pref_blankyruling">Line height on blank paper</string>
+  <string name="pref_blankyruling_s">Line spacing ruled tools assume on paper without lines</string>
   <string name="pref_limittosel">Limit insert space and erase to selection</string>
   <string name="pref_limittosel_s">If active selection is visible</string>
-  <string name="pref_insspaceerase">Erase when removing space</string>
-  <string name="pref_insspaceerase_s">Erase strokes covered by ruled insert space</string>
+  <string name="pref_insspaceerase">Delete ink when closing space</string>
+  <string name="pref_insspaceerase_s">Ink in a gap you drag shut with ruled insert space is deleted</string>
   <string name="pref_growdown">Auto grow page down</string>
   <string name="pref_growdown_s">Increase height of page when drawing near bottom</string>
   <string name="pref_growright">Auto grow page right</string>

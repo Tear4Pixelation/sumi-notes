@@ -22,7 +22,7 @@ Item {
 
     readonly property var pref: entry.pref
     readonly property string control: {
-        if (entry.kind !== "pref")
+        if (entry.kind !== "pref" && entry.kind !== "composite")
             return entry.kind
         if (pref.type === "pagesize")
             return "menu"
@@ -42,12 +42,24 @@ Item {
             return canvas.haptics
         if (entry.key === "scanFeedback")
             return canvas.scanFeedback
+        if (entry.composite)
+            return entry.composite.read(configAccess)
         if (!pref)
             return undefined
         const stored = canvas.prefValue(pref.name, pref.type)
         return entry.valueAlias && entry.valueAlias[String(stored)] !== undefined ? entry.valueAlias[String(stored)] : stored
     }
+    // what a composite row reads and writes its keys through (SettingsCatalog.js, kind "composite")
+    readonly property var configAccess: ({
+        get: (name, type) => canvas.prefValue(name, type),
+        set: (name, type, newValue) => canvas.setPref(name, type, newValue),
+        defaultOf: name => canvas.prefDefault(name)
+    })
     function write(newValue) {
+        if (entry.composite) {
+            entry.composite.write(newValue, configAccess)
+            return
+        }
         // the host's switch: kept in the core's config so it is on again from the next start
         if (entry.key === "haptics") {
             canvas.haptics = !!newValue
@@ -74,7 +86,7 @@ Item {
         for (const name of entry.requires || []) {
             const info = settings.prefInfo[name]
             if (!Number(canvas.prefValue(name, info.type)))
-                off.push(info.title)
+                off.push(Catalog.requireTitles[name] || info.title)
         }
         return off
     }
@@ -145,8 +157,6 @@ Item {
             settings.confirmDialog.ask(qsTr("Clear Document Settings"),
                 qsTr("The settings stored in this document go back to the app's, its theme, cover and tags included. This cannot be undone."),
                 qsTr("Clear"), true, () => canvas.clearDocPrefs())
-        else if (entry.key === "checkUpdate")
-            canvas.checkForUpdate()
         else if (entry.key === "help") {
             settings.close()
             canvas.openHelp()

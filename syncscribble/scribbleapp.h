@@ -31,9 +31,6 @@ struct UIDocStream : public MemStream
 };
 #endif
 
-// enable update on Android now that we can't update on Google Play
-#define ENABLE_UPDATE !PLATFORM_IOS
-
 class MainWindow;
 namespace PdfImport { struct MemoryBudget; }
 class ScribbleConfig;
@@ -166,8 +163,6 @@ public:
   void showSyncInfo();
   //bool syncSignIn(const QUrl& baseurl);
   //void syncMessage(std::string msg, int level);
-  // update check
-  void updateCheck(bool userreq = true);
 #ifdef SCRIBBLE_TEST
   std::string runTest(std::string runtype);
   void runTestUI(std::string runtype);
@@ -221,7 +216,7 @@ public:
   bool isWindowActive = true;
   bool hasI18n = false;
   static Uint32 scribbleSDLEvent;
-  enum scribbleSDLEventCode {INSERT_IMAGE=1, UPDATE_CHECK,
+  enum scribbleSDLEventCode {INSERT_IMAGE=1, UPDATE_CHECK_UNUSED,
       STORAGE_PERMISSION, DISMISS_DIALOG, SIMULATE_PEN_BTN, IAP_COMPLETE, APP_SUSPEND, DEFERRED_CALL,
       SAFE_AREA_CHANGED};
   // Runs `fn` from the event loop once the current event is done.  For anything that may run a modal loop
@@ -372,6 +367,10 @@ public:
   static Color displayColor(Color c);
   static MainWindow* win;
   static ScribbleConfig* cfg;
+  // uiTheme 0 follows the system: the host says which the system is (the Qt host from QStyleHints; the ugui
+  //  app never sets it, so it stays dark there, as before)
+  static bool systemLightTheme;
+  static bool isLightTheme();
   static Dialog* currDialog;
   // UI units at the top of the window that system UI covers (the iOS status bar, the notch); the window
   //  draws edge to edge, so the toolbar and the browser's search row step down by this much
@@ -473,15 +472,6 @@ private:
   bool importActiveDocToLibrary(const std::string& srcFile);
 #if PLATFORM_ANDROID
   Semaphore saveSem;
-#endif
-  // update
-#if ENABLE_UPDATE
-  //std::thread* updateThread;
-  bool userUpdateReq = false;
-  int updateSocket = -1;
-  void updateNotify(const char* msg, int level);
-  void updateInfoReceived(char* updateData);
-  static int updateThreadFn(void* _self);
 #endif
   // sync
   bool syncSignIn(const Url& baseurl);

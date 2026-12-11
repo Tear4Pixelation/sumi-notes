@@ -364,6 +364,7 @@ bool penState(PenState* out)
   out->snapToGrid = pen.hasFlag(ScribblePen::SNAP_TO_GRID);
   out->drawLines = pen.hasFlag(ScribblePen::LINE_DRAWING);
   out->dashStyle = toolbar->dashStyle;
+  out->drawTool = ScribbleApp::app ? ScribbleApp::app->scribbleMode->drawTool : 0;
   return true;
 }
 
@@ -1383,7 +1384,39 @@ void deleteRegion()
 
 bool lightTheme()
 {
-  return ScribbleApp::cfg && ScribbleApp::cfg->Int("uiTheme") == 2;
+  return ScribbleApp::cfg && ScribbleApp::isLightTheme();
+}
+
+void assumePenDevice()
+{
+  ScribbleConfig* cfg = ScribbleApp::cfg;
+  if(!cfg || !ScribbleApp::app || cfg->Int("penType") > 0)
+    return;
+  // as ScribbleInput does when it first sees a pen (scribbleinput.cpp): one finger and the mouse scroll
+  cfg->set("penType", int(ScribbleInput::DETECTED_PEN));
+  cfg->set("singleTouchMode", int(INPUTMODE_PAN));
+  cfg->set("mouseMode", int(INPUTMODE_PAN));
+  ScribbleApp::app->reloadConfig();
+}
+
+int eraserWidthCount() { return MainWindow::eraserWidthCount(); }
+float eraserWidthRadius(int idx) { return float(MainWindow::eraserRadius(idx)); }
+int eraserWidth() { return ScribbleApp::cfg ? ScribbleApp::cfg->Int("eraserWidth") : 1; }
+
+void setEraserWidth(int idx)
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->setEraserWidth(idx);  // the radius and config eraserWidth, as the ugui row's buttons
+}
+
+void setSystemLightTheme(bool light)
+{
+  if(ScribbleApp::systemLightTheme == light)
+    return;
+  ScribbleApp::systemLightTheme = light;
+  // the canvas fill (ScribbleArea::BACKGROUND_COLOR) is set in reloadConfig; only when it follows the system
+  if(ScribbleApp::app && ScribbleApp::cfg && ScribbleApp::cfg->Int("uiTheme") == 0)
+    ScribbleApp::app->reloadConfig();
 }
 
 bool editorTabBar()
@@ -1528,18 +1561,6 @@ bool openHelp()
   return ScribbleApp::app && ScribbleApp::app->openHelp();
 }
 
-bool checkForUpdate()
-{
-#if ENABLE_UPDATE
-  if(!ScribbleApp::app)
-    return false;
-  PLATFORM_LOG("Qt host: update check requested\n");
-  ScribbleApp::app->updateCheck(true);
-  return true;
-#else
-  return false;
-#endif
-}
 
 void preferencesOpened()
 {

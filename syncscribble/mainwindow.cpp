@@ -1163,6 +1163,13 @@ void MainWindow::setShapeOptions()
   updateMode();
 }
 
+int MainWindow::eraserWidthCount() { return int(NELEM(ERASER_RADII)); }
+
+Dim MainWindow::eraserRadius(int idx)
+{
+  return ERASER_RADII[std::max(0, std::min(idx, int(NELEM(ERASER_RADII)) - 1))];
+}
+
 void MainWindow::setEraserWidth(int idx)
 {
   idx = std::max(0, std::min(idx, int(NELEM(ERASER_RADII)) - 1));
@@ -2791,7 +2798,6 @@ void MainWindow::setupActions()
       "Preferences...", ":/icons/ic_menu_settings.svg", "Ctrl+P", SLOT(openPreferences()));  //ic_menu_preferences
 
   //actionViewHelp = createAction("actionViewHelp", "Open Help Document", "", "F1", SLOT(openHelpDoc()));
-  actionUpdateCheck = createAction("actionUpdateCheck", "Check for Update", "", "", SLOT(updateCheck()));
   action_About = createAction("action_About", "&About", "", "", SLOT(about()));
   actionExit = createAction("actionExit", "E&xit", "", "Ctrl+Q", SLOT(maybeQuit()));
 

@@ -235,15 +235,9 @@ void ConfigDialog::init()
         // add a couple items that would otherwise be on the Help menu
         Widget* helpbtns = createRow({}, "5 0", "space-between");
         helpbtns->node->addClass("button-container");
-#if ENABLE_UPDATE
-        Button* updatebtn = createPushbutton(_("Check for Update"));
-        updatebtn->onClicked = [mw](){ mw->updateCheck(); };
-        helpbtns->addWidget(updatebtn);
-#else
         Button* helpbtn = createPushbutton(_("Help"));
         helpbtn->onClicked = [mw, this](){ mw->openHelp(); finish(CANCELLED); };
         helpbtns->addWidget(helpbtn);
-#endif
         Button* aboutbtn = createPushbutton(_("About Sumi"));
         aboutbtn->onClicked = [mw](){ mw->about(); };
         helpbtns->addWidget(aboutbtn);

@@ -178,6 +178,13 @@ public:
   qreal windowControlsTop() const { return m_windowControlsTop; }
   // iOS: the status bar's text colour follows the app's theme (iosplatform.mm); nothing elsewhere
   Q_INVOKABLE void applySystemAppearance(bool dark);
+  // Keep screen on (config keepScreenOn): the iOS idle timer is off while a document is open (Main.qml)
+  Q_INVOKABLE void setKeepAwake(bool awake);
+  // the eraser's size presets (radii in screen units) and the one in use (config eraserWidth); prefsChanged
+  //  follows a change
+  Q_INVOKABLE QVariantList eraserWidths() const;
+  Q_INVOKABLE int eraserWidth() const;
+  Q_INVOKABLE void setEraserWidth(int idx);
   bool commandLineDocument() const;
   int revision() const { return m_revision; }
   int tool() const { return m_tool; }
@@ -380,9 +387,8 @@ public:
   Q_INVOKABLE void clearDocPrefs();
   Q_INVOKABLE QString buildInfo() const;
   Q_INVOKABLE bool openHelp();
-  // About's Check for Update (the result comes as a message box); Settings opening (the read-only config
-  //  warning); the Home button's Recent Documents (docs/agent/qt-spike.md "Quit, Discard Changes, recent")
-  Q_INVOKABLE bool checkForUpdate();
+  // Settings opening (the read-only config warning); the Home button's Recent Documents (docs/agent/qt-spike.md
+  //  "Quit, Discard Changes, recent")
   Q_INVOKABLE void preferencesOpened();
   Q_INVOKABLE QStringList recentDocuments() const;
   Q_INVOKABLE bool openRecentDocument(const QString& path);

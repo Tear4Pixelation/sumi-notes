@@ -1697,7 +1697,7 @@ void ScribbleArea::updateTapeInProgress(Point pos)
     scribbleDoc->updateCurrStroke(currStroke->bbox());
     currStroke->deleteNode();
   }
-  currStroke = Element::createTape(tapeStart, pos, tapeWidth, tapeColor);
+  currStroke = Element::createTape(tapeStart, pos, tapeWidth, tapeColor, cfg->Bool("tapeSolid"));
   scribbleDoc->updateCurrStroke(currStroke->bbox());
 }
 
@@ -2201,6 +2201,9 @@ bool ScribbleArea::snapStroke()
   switch(result.kind) {
   case shaperec::Kind::Scribble:
   {
+    // liftScratchOutLevel 0: scratch-out is off, held or not (the stroke stays ink)
+    if(cfg->Int("liftScratchOutLevel") <= 0)
+      return false;
     std::vector<Point> area;
     for(const shaperec::Vec2& pt : result.points)
       area.push_back(toPage(pt));
@@ -4922,7 +4925,7 @@ void ScribbleArea::doReleaseEvent(const InputEvent& event)
     //  detection gives the writing back with the scribble over it
     Selection scratchedOut(currPage, Selection::STROKEDRAW_NONE);
     bool scratchOutDetected = false;
-    if(!snapActive && snapSamples.size() > 2 && cfg->Bool("liftScratchOut"))
+    if(!snapActive && snapSamples.size() > 2 && cfg->Bool("liftScratchOut") && cfg->Int("liftScratchOutLevel") > 0)
       scratchOutDetected = scratchOutOnLift(scratchedOut);
     stopShapeSnap();
     if(snapActive) {

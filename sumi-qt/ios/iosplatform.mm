@@ -71,6 +71,16 @@ void iosHapticTick()
   [generator impactOccurred];
 }
 
+bool iosIsPad()
+{
+  return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
+}
+
+void iosSetIdleTimerDisabled(bool disabled)
+{
+  [UIApplication sharedApplication].idleTimerDisabled = disabled ? YES : NO;
+}
+
 // --- Multiple windows (docs/agent/qt-spike.md "Multiple windows")
 //
 // Qt 6.12 (qtbase src/plugins/platforms/ios): every scene gets a QUIWindow whose root view controller is a

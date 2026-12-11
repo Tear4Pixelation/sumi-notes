@@ -91,6 +91,17 @@ Window {
     onDarkAppearanceChanged: canvas.applySystemAppearance(darkAppearance)
     Component.onCompleted: canvas.applySystemAppearance(darkAppearance)
 
+    // Keep screen on while writing (config keepScreenOn, mobile): the idle timer is off while a document is open,
+    //  not on the home screen (the ugui app's SDL_DisableScreenSaver was for as long as it ran)
+    property int keepAwakeRevision: 0
+    Connections {
+        target: canvas
+        function onPrefsChanged() { window.keepAwakeRevision++ }
+    }
+    readonly property bool keepAwake: keepAwakeRevision >= 0 && canvas.ready && !homeShown
+        && canvas.configInt("keepScreenOn", 0) !== 0
+    onKeepAwakeChanged: canvas.setKeepAwake(keepAwake)
+
     // The window's safe area (Qt 6.9+ SafeArea; 0 on desktop): the status bar, a portrait iPhone's notch, the
     //  home indicator.  As in the ugui app (docs/agent/document-library.md, "Top inset") the top bar takes the top
     //  inset as padding above itself, its surface reaching under the status bar, and nothing below it takes any;

@@ -110,6 +110,7 @@ struct PenState {
   bool snapToGrid;
   bool drawLines;
   int dashStyle;           // ScribblePen::DASH_*
+  int drawTool;            // ScribbleMode::DRAWTOOL_*: 0 pen, 1 highlighter, 2 laser (ephemeral), 3 tape
 };
 bool penState(PenState* out);
 void pickPenSwatch(int idx);                  // a tap on a swatch
@@ -394,8 +395,19 @@ void setSuspended(bool suspended);
 //  A signal (SIGTERM) does not ask; shutdown() then saves everything as appSuspending() does
 bool requestQuit();
 
-// the app's UI theme (Preferences): true for light
+// the app's UI theme (Preferences): true for light.  uiTheme 0 follows the system, which the host reports
+//  through setSystemLightTheme (QStyleHints::colorScheme); a change re-applies the canvas fill
 bool lightTheme();
+void setSystemLightTheme(bool light);
+// a device that comes with a pen (iPad): one finger scrolls from the first launch rather than drawing until
+//  the pen is first seen - what the core's own pen detection does (ScribbleInput, penType), done up front.
+//  Nothing once a pen was detected or the user's choice is stored
+void assumePenDevice();
+// the eraser's size presets (the ugui eraser row's three, MainWindow::ERASER_RADII; config eraserWidth)
+int eraserWidthCount();
+float eraserWidthRadius(int idx);  // screen units
+int eraserWidth();
+void setEraserWidth(int idx);
 // the top tab bar setting (docs/agent/top-tab-bar.md): true when documents show as tabs in the editor's bar
 bool editorTabBar();
 
@@ -429,9 +441,6 @@ void resetPrefs();
 void clearDocPrefs();
 // "Sumi 3 · Build <rev>, <date>" for the About section (the ugui About box's version and build ID)
 int buildInfo(char* out, int maxLen);
-// the ugui Preferences' Check for Update (ScribbleApp::updateCheck(true)): the answer arrives later as a
-//  message box (latest version / new version / could not connect).  False where the build has no update check
-bool checkForUpdate();
 // opening Settings: the ugui openPreferences() warning when the config cannot be saved (disableConfigSave,
 //  e.g. some prefs set on the command line), as a message box
 void preferencesOpened();
