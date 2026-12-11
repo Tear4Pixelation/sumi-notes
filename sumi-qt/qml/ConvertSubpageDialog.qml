@@ -60,6 +60,7 @@ T.Popup {
                 colors: "doc"
                 recentFirst: true
                 // the grid scrolls inside what the window leaves beside the title and the buttons
+                maxWidth: (dialog.parent ? dialog.parent.width : 600) - 2 * Tokens.dialogWindowMargin - 2 * Tokens.dialogPadding
                 maxHeight: (dialog.parent ? dialog.parent.height : 600) - 2 * Tokens.dialogWindowMargin
                     - 2 * Tokens.dialogPadding - 2 * Tokens.dialogTitleSize - 3 * Tokens.dialogPadding - Tokens.buttonSize
                 onPicked: layout => {

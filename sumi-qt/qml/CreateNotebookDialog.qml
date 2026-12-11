@@ -65,7 +65,8 @@ T.Popup {
     dim: true
     focus: true
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
-    width: Tokens.notebookDialogWidth
+    // a phone: the window less its margins, the fields under the tiles (body wraps)
+    width: parent ? Math.min(Tokens.notebookDialogWidth, parent.width - 2 * Tokens.dialogWindowMargin) : Tokens.notebookDialogWidth
     padding: Tokens.dialogPadding
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
 
@@ -94,7 +95,7 @@ T.Popup {
             font.pixelSize: Tokens.dialogTitleSize
         }
 
-        Row {
+        Flow {
             id: body
             width: parent.width
             spacing: Tokens.dialogPadding
@@ -163,7 +164,8 @@ T.Popup {
 
             Column {
                 id: fields
-                width: Math.max(Tokens.notebookFieldsMinWidth, body.width - tiles.width - body.spacing)
+                readonly property real besideWidth: body.width - tiles.width - body.spacing
+                width: besideWidth >= Tokens.notebookFieldsMinWidth ? besideWidth : body.width
                 spacing: Tokens.notebookRowGap
 
                 T.TextField {
@@ -279,6 +281,7 @@ T.Popup {
             title: qsTr("Page Layout")
             selectedLayout: dialog.layout
             maxHeight: pagesPopup.maxContentHeight
+            maxWidth: pagesPopup.maxContentWidth
             onPicked: layout => {
                 dialog.layout = layout
                 pagesPopup.close()

@@ -28,6 +28,9 @@ T.Popup {
     // room below the menu's top for the leading content, inside the window's margin
     readonly property real leadingMaxHeight: parent ? parent.height - y - Tokens.menuOffset
         - 2 * Tokens.menuGroupPadding : 0
+    // ... and across: the window less the margins on both sides (a phone)
+    readonly property real leadingMaxWidth: parent ? parent.width - 2 * Tokens.menuOffset
+        - 2 * Tokens.menuGroupPadding : 0
 
     property var openSubmenuEntry: null
     // which item's submenu is open, by key: an entry reaches a delegate as a copy (a Repeater's modelData),
@@ -126,8 +129,16 @@ T.Popup {
         // its first item level with the item: the submenu's group padding above it
         submenuY = delegate.mapToItem(mainColumn, 0, 0).y - Tokens.menuGroupPadding
         const right = parent.mapFromItem(mainColumn, mainColumn.width, 0).x
+        const left = parent.mapFromItem(mainColumn, 0, 0).x
         submenuOnLeft = right + Tokens.menuGroupGap + subColumn.width > parent.width - Tokens.menuOffset
+        // a phone: room on neither side, so it opens over the menu, a step in and down from its item
+        submenuOver = submenuOnLeft && left - Tokens.menuGroupGap - subColumn.width < Tokens.menuOffset
+        if (submenuOver) {
+            submenuOnLeft = false
+            submenuY += Tokens.menuItemHeight / 2
+        }
     }
+    property bool submenuOver: false
     function closeSubmenu() { openSubmenuEntry = null }
 
     // runs the entry and closes the whole menu first, so what it opens (a snackbar, a dialog) is not under it
@@ -140,7 +151,9 @@ T.Popup {
     }
 
     contentItem: Item {
-        implicitWidth: mainColumn.width + (menu.openSubmenuEntry ? Tokens.menuGroupGap + subColumn.width : 0)
+        implicitWidth: menu.openSubmenuEntry && menu.submenuOver
+            ? Math.max(mainColumn.width, Tokens.menuItemHeight / 2 + subColumn.width)
+            : mainColumn.width + (menu.openSubmenuEntry ? Tokens.menuGroupGap + subColumn.width : 0)
         implicitHeight: Math.max(mainColumn.height, menu.openSubmenuEntry ? menu.submenuY + subColumn.height : 0)
 
         MenuColumn {
@@ -156,7 +169,8 @@ T.Popup {
             popup: menu
             visible: !!menu.openSubmenuEntry
             inSubmenu: true
-            x: menu.submenuOnLeft ? 0 : mainColumn.width + Tokens.menuGroupGap
+            x: menu.submenuOver ? Tokens.menuItemHeight / 2
+                : menu.submenuOnLeft ? 0 : mainColumn.width + Tokens.menuGroupGap
             y: menu.submenuY
             groups: menu.openSubmenuEntry ? menu.shownSubmenuGroups : []
         }

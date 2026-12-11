@@ -8,6 +8,7 @@ import Sumi
 T.Popup {
     id: picker
     default property alias pickerContent: pickerBody.data
+    readonly property real maxContentWidth: parent ? parent.width - 2 * Tokens.menuOffset - leftPadding - rightPadding : 100000
     readonly property real maxContentHeight: parent ? parent.height - 2 * Tokens.menuOffset
         - 2 * Tokens.menuGroupPadding : 0
     function openBelow(item) {

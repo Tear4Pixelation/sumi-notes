@@ -117,6 +117,10 @@
     "straighten",
     "rotate_right",
     "photo_camera",
-    "sort"
+    "sort",
+    "menu",
+    "more_horiz",
+    "expand_less",
+    "expand_more"
   ]
 }

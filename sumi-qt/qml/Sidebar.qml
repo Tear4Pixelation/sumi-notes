@@ -24,6 +24,8 @@ Item {
     // the Pages view's select mode and actions, shared by the pinned and the floating sidebar
     required property PagesController pagesController
     property bool pinned: true
+    // false in a phone's drawer, which is never pinned: no pin button
+    property bool pinnable: true
     property bool onLeft: true
     property string view: "outline"   // "outline" | "layers" | "pages" | "tabs"
     // the Tabs view is the ugui sidebar's, and with the top tab bar showing the bar replaces it
@@ -77,7 +79,8 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: Tokens.sidebarPaddingH
         anchors.rightMargin: Tokens.sidebarPaddingH
-        anchors.topMargin: sidebar.pinned ? Tokens.sidebarPaddingTop : Tokens.sidebarPaddingH
+        // docked under the top bar, which has its own space below; floating or in a phone's drawer, the panel's padding
+        anchors.topMargin: sidebar.pinned && sidebar.pinnable ? Tokens.sidebarPaddingTop : Tokens.sidebarPaddingH
         anchors.bottomMargin: Tokens.sidebarPaddingBottom
 
         // --- top row: the views ---
@@ -149,6 +152,7 @@ Item {
             Row {
                 spacing: Tokens.topBarSpacing
                 IconButton {
+                    visible: sidebar.pinnable
                     icon: "ic_menu_pin"
                     tooltip: sidebar.canvas.translate("Pin Sidebar")
                     selected: sidebar.pinned

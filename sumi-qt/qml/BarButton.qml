@@ -11,6 +11,9 @@ Item {
     id: button
 
     property string icon: ""
+    // a small second glyph after the icon (the tools' overflow, "… ^"): the button is then
+    //  overflowButtonWidth wide, the icon and the glyph centred together
+    property string trailingIcon: ""
     property color swatch: "transparent"
     property real lineWidth: 0
     property int dashStyle: 0   // the bar's pattern: ScribblePen::DASH_* 0 solid, 1 dashed, 2 dotted
@@ -51,7 +54,7 @@ Item {
     Behavior on corner { SpringAnimation { spring: Tokens.pressSpring; damping: Tokens.pressDamping } }
 
     // the spring overshoots below zero on its way back; a button never gets narrower than its slot
-    implicitWidth: Tokens.buttonSize + Math.max(0, widening)
+    implicitWidth: (trailingIcon !== "" ? Tokens.overflowButtonWidth : Tokens.buttonSize) + Math.max(0, widening)
     implicitHeight: Tokens.buttonSize
 
     readonly property color contentColor: selected ? Tokens.iconOnSelected : danger ? Tokens.toolbarDanger : Tokens.iconOnToolbar
@@ -74,10 +77,22 @@ Item {
     }
 
     Icon {
+        id: mainIcon
         visible: button.icon !== ""
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: button.trailingIcon !== "" ? -trailingGlyph.width / 2 : 0
         name: button.icon
         size: Tokens.iconSize
+        color: button.contentColor
+        opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
+    }
+    Icon {
+        id: trailingGlyph
+        visible: button.trailingIcon !== ""
+        anchors.left: mainIcon.right
+        anchors.verticalCenter: parent.verticalCenter
+        name: button.trailingIcon
+        size: Tokens.overflowChevronSize
         color: button.contentColor
         opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
     }

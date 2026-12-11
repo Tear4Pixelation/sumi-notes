@@ -71,7 +71,9 @@ T.Popup {
     focus: true
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
     padding: Tokens.dialogPadding
-    width: previewWell.width + Tokens.dialogPadding + Tokens.formColumnWidth + leftPadding + rightPadding
+    readonly property real naturalWidth: previewWell.width + Tokens.dialogPadding + Tokens.formColumnWidth + leftPadding + rightPadding
+    // a phone: as wide as the window allows, the preview over the fields (the Flow below wraps)
+    width: parent ? Math.min(parent.width - 2 * Tokens.dialogWindowMargin, naturalWidth) : naturalWidth
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
 
     T.Overlay.modal: Rectangle { color: Tokens.scrim }
@@ -104,7 +106,9 @@ T.Popup {
             font.pixelSize: Tokens.dialogTitleSize
         }
 
-        Row {
+        Flow {
+            id: body
+            width: parent.width
             spacing: Tokens.dialogPadding
 
             Rectangle {
@@ -125,7 +129,7 @@ T.Popup {
             }
 
             Column {
-                width: Tokens.formColumnWidth
+                width: Math.min(Tokens.formColumnWidth, body.width)
                 spacing: Tokens.formCaptionGap
 
                 Column {

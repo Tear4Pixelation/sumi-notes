@@ -115,10 +115,46 @@ ToolbarSegment {
     }
     signal settingsRequested(string pageId)
 
+    // the phone layout (user decision 2026-12-11): the pen's colour as one swatch, which opens the saved
+    //  colours (QuickSettingsMenu "colors"; the shapes row's swatch: the colour menu, as on the wide row), and
+    //  an options button opening everything else as one vertical menu (QuickSettingsMenu "options")
+    property bool compact: false
+    readonly property bool full: !compact
+    BarButton {
+        id: compactSwatch
+        visible: options.compact && (options.stroke || options.mode === "shapes")
+        swatch: options.canvas.penColor
+        tooltip: options.canvas.translate("Color")
+        selected: quickMenu.visible && quickMenu.section === "colors"
+        onClicked: {
+            if (options.stroke)
+                quickMenu.toggle("colors", compactSwatch)
+            else
+                colorMenu.openFor(options, compactSwatch, "pen")
+        }
+    }
+    BarButton {
+        id: compactOptionsButton
+        visible: options.compact && options.mode !== ""
+        icon: "ic_menu_settings2"
+        tooltip: options.canvas.translate("Options")
+        selected: quickMenu.visible && quickMenu.section === "options"
+        onClicked: quickMenu.toggle("options", compactOptionsButton)
+    }
+    QuickSettingsMenu {
+        id: quickMenu
+        row: options
+    }
+    // the menus the phone's QuickSettingsMenu opens, under this row at `button`
+    function openColorMenu(button, colorMode, index) { colorMenu.openFor(options, button, colorMode, index) }
+    function openWidthMenu(button, widthMode, index) { widthMenu.openFor(options, button, widthMode, index) }
+    function openPenOptions(button) { optionsMenu.openUnder(options, button) }
+    function toggleHelp(button) { helpPopup.toggleUnder(options, button) }
+
     // the swatches: a tap picks one; the one the pen is on, tapped again, opens its edit menu (the ugui
     //  row's selectColor), as does a right click or long press on any of them (the ugui context menu)
     Repeater {
-        model: options.stroke ? options.canvas.swatches : []
+        model: options.stroke && options.full ? options.canvas.swatches : []
         BarButton {
             id: swatchButton
             required property color modelData
@@ -140,18 +176,18 @@ ToolbarSegment {
     // Add Color: the theme's colours, or a custom one
     BarButton {
         id: addColorButton
-        visible: options.stroke
+        visible: options.stroke && options.full
         icon: "ic_menu_plus"
         tooltip: options.canvas.translate("Add Color")
         selected: colorMenu.visible && colorMenu.mode === "add"
         onClicked: colorMenu.openFor(options, addColorButton, "add")
     }
 
-    Divider { visible: options.stroke }
+    Divider { visible: options.stroke && options.full }
 
     // the presets: a tap sets the width; the one the pen is on, tapped again, opens the width editor on it
     Repeater {
-        model: options.stroke ? (options.pen.presets || []) : []
+        model: options.stroke && options.full ? (options.pen.presets || []) : []
         BarButton {
             id: presetButton
             required property var modelData
@@ -170,7 +206,7 @@ ToolbarSegment {
     }
     // the marker's and the tape's Center on Line, on the row as in ugui; its offset is in More
     BarButton {
-        visible: options.stroke && !!options.pen.centerOffered
+        visible: options.stroke && options.full && !!options.pen.centerOffered
         icon: "ic_menu_toggle_ruled"
         tooltip: options.canvas.translate("Draw along the middle of the ruled line") + "\n"
             + options.canvas.translate("Long press to offset")
@@ -182,7 +218,7 @@ ToolbarSegment {
 
     BarButton {
         id: moreButton
-        visible: options.stroke
+        visible: options.stroke && options.full
         icon: "ic_menu_overflow"
         tooltip: options.canvas.translate("More Options")
         selected: optionsMenu.visible
@@ -190,7 +226,7 @@ ToolbarSegment {
     }
 
     Repeater {
-        model: options.entriesByMode[options.mode] || []
+        model: options.full ? options.entriesByMode[options.mode] || [] : []
         Item {
             id: slot
             required property var modelData
@@ -219,17 +255,17 @@ ToolbarSegment {
     }
 
     // the shapes row's colour and width (ugui's createSingleSwatch / createSingleWidth): the pen's
-    Divider { visible: options.mode === "shapes" }
+    Divider { visible: options.mode === "shapes" && options.full }
     BarButton {
         id: shapeColorButton
-        visible: options.mode === "shapes"
+        visible: options.mode === "shapes" && options.full
         swatch: options.canvas.penColor
         tooltip: options.canvas.translate("Color")
         onClicked: colorMenu.openFor(options, shapeColorButton, "pen")
     }
     BarButton {
         id: shapeWidthButton
-        visible: options.mode === "shapes"
+        visible: options.mode === "shapes" && options.full
         lineWidth: options.presetBar(options.pen.width)
         dashStyle: options.pen.dashStyle || 0
         tooltip: options.canvas.translate("Width")
@@ -237,10 +273,10 @@ ToolbarSegment {
     }
 
     // Help (ugui's createHelpButton): the row's items explained, at the end of every row that has options
-    Divider { visible: options.mode !== "" }
+    Divider { visible: options.mode !== "" && options.full }
     BarButton {
         id: helpButton
-        visible: options.mode !== ""
+        visible: options.mode !== "" && options.full
         icon: "ic_menu_help"
         tooltip: options.canvas.translate("Help")
         selected: helpPopup.visible
@@ -253,8 +289,8 @@ ToolbarSegment {
         entries: options.helpEntries
     }
     // the row changing under it (another tool) takes the popup with it
-    onModeChanged: helpPopup.close()
-    onVisibleChanged: if (!visible) helpPopup.close()
+    onModeChanged: { helpPopup.close(); quickMenu.close() }
+    onVisibleChanged: if (!visible) { helpPopup.close(); quickMenu.close() }
 
     ColorMenu { id: colorMenu; canvas: options.canvas }
     PenWidthMenu { id: widthMenu; canvas: options.canvas }

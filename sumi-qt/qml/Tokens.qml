@@ -365,7 +365,13 @@ QtObject {
     // the core's message boxes (MessageDialog.qml): M3's dialog width range is 280-560, and a dialog keeps
     //  this far from the window's edges (a long message scrolls inside it)
     readonly property int messageDialogMaxWidth: 560
-    readonly property int dialogWindowMargin: 48
+    //  On a phone (compactWindow) 16: at 48 a 360 wide phone left a dialog 264, less than a form column
+    readonly property int dialogWindowMargin: compactWindow ? dialogWindowMarginCompact : 48
+    readonly property int dialogWindowMarginCompact: 16
+    // the window's width, set by Main.qml: what the dialogs' margins and form columns size themselves by on a
+    //  phone (compactWidthMax, "phone layout" below)
+    property real windowWidth: 0
+    readonly property bool compactWindow: windowWidth > 0 && windowWidth < compactWidthMax
     // the core's busy box (ProgressDialog.qml) and page prompt (PageNumberDialog.qml): fixed, so a longer
     //  message ("page 10 of 120") never resizes the box between pages (the ugui box reserves 420)
     readonly property int progressDialogWidth: 400
@@ -859,6 +865,43 @@ QtObject {
     // the zoom button's horizontal drag, ugui's numbers: zoom * zoomDragBase ^ (zoomDragRate * dx px)
     readonly property real zoomDragBase: 1.25
     readonly property real zoomDragRate: 0.05
+
+    // --- phone layout (docs/agent/qt-spike.md, "Phone layout") ---
+    // A window narrower than this is compact: the phone layout.  From the widths the wide layout needs:
+    //  the library's docked rail (sidebarWidth 288) beside a pane holding one card column and its header
+    //  (2 x homePanePadding + cardMinWidth + cardGap = 228, the header's title, Sort, Select and search ~300),
+    //  and the editor's toolbar row with the full side toolbars (92 and 180, toolbarMargin 24 each) around a
+    //  tool bar of at least Pan, Pen, Eraser and the overflow plus Undo / Redo (~240): both come to ~600, which
+    //  is also M3's compact window class (< 600 dp).  Phones in portrait (360-430) are compact, an iPad in
+    //  portrait (744+) is not, nor is a desktop window unless it is dragged that narrow.
+    readonly property int compactWidthMax: 600
+    readonly property int compactToolbarMargin: 8      // the toolbar row and the navigation bar from the screen's edges
+    // the least room between the centred tool bar and the page toolbars either side (wide); below it tools
+    //  collapse.  On a phone the three are joined instead, segmentGap apart
+    readonly property int toolbarRowGap: 8
+    // the tools' overflow ("… ^"): a button wider by a chevron, its icon the collapsed tool in hand if any
+    readonly property int overflowChevronSize: 16
+    readonly property int overflowButtonWidth: buttonSize + overflowChevronSize - buttonSpacing
+    // the width a floating toolbar of `count` buttons takes (padding, buttons, the gaps between): the toolbar
+    //  row's collapse counts with this rather than with live widths, which a pressed button's spring changes
+    function toolbarWidthFor(count, extraWidth) {
+        return 2 * toolbarPaddingH + count * buttonSize + Math.max(0, count - 1) * buttonSpacing
+            + (extraWidth ? extraWidth + (count > 0 ? buttonSpacing : 0) : 0)
+    }
+    readonly property int drawerWidth: sidebarWidth    // the library rail and the editor sidebar as a modal drawer
+    // the drawer's surface: the window's, which the docked rail sits on (M3's modal drawer: surfaceContainerLow;
+    //  the rail's own tone keeps its selected rows reading the same); the scrim behind it is `scrim`
+    readonly property color drawerContainer: windowFrame
+    readonly property int drawerOpenMs: 250            // M3 drawer: emphasized decelerate in, accelerate out
+    readonly property int drawerCloseMs: 200
+    readonly property int drawerMaxWidthInset: 56      // the drawer never takes more than the screen less this (M3)
+    readonly property int drawerCorner: sidebarFloatingCorner   // its corners on the open side (M3: large, 16; Hiki's pane 28)
+    readonly property int homeHeaderHeightCompact: 120 // title row, then the search field under it
+    readonly property int homePanePaddingCompact: 16   // the grid and header from the pane's edges on a phone
+    readonly property int homeSelectLabelWidthCompact: 96   // the select bar's count on a phone ("12 selected")
+    readonly property int cardMinWidthCompact: 136     // two columns from a 360 phone up (cardMinWidth 160 gave one)
+    readonly property int cardGapCompact: 12
+    readonly property int snackbarAboveBar: 8          // the snackbar above the navigation bar on a phone
 
     // --- motion (M3 Expressive fast spatial spring; effects as short tweens) ---
     readonly property real spatialSpring: 5.0      // SpringAnimation.spring

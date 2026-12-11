@@ -20,6 +20,30 @@ Rectangle {
 
     color: Tokens.windowFrame
 
+    // the phone layout (docs/agent/qt-spike.md, "Phone layout"): the rail is a modal drawer opened from the
+    //  header's menu button, closed by a tap on the scrim, a swipe, or a pick in it; the pane takes the width,
+    //  the search field goes under the title
+    property bool compact: false
+    property real safeInsetTop: 0
+    property real safeInsetBottom: 0
+    property real safeInsetLeft: 0
+    readonly property real panePadding: compact ? Tokens.homePanePaddingCompact : Tokens.homePanePadding
+    // two columns of cards on a 360 phone, which at the wide sizes got one
+    readonly property real cardGap: compact ? Tokens.cardGapCompact : Tokens.cardGap
+    readonly property real cardMinWidth: compact ? Tokens.cardMinWidthCompact : Tokens.cardMinWidth
+    // a pick in the drawer (a filter, Settings) closes it; in multi-select tags it stays for the next tick
+    function railPicked() {
+        if (compact)
+            railDrawer.close()
+    }
+    onCompactChanged: if (!compact) railDrawer.close()
+    ModalDrawer {
+        id: railDrawer
+        insetTop: home.safeInsetTop
+        insetBottom: home.safeInsetBottom
+        insetSide: home.safeInsetLeft
+    }
+
     // takes the presses that miss a control, so none reaches the canvas underneath
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
@@ -84,6 +108,7 @@ Rectangle {
         }
         const kept = defaultId !== "" && activeTags.includes(defaultId) ? [defaultId] : []
         activeTags = wasActive ? kept : kept.concat([id])
+        railPicked()
     }
     // TagDocList::toggleMultiSelect: back in single-select, the default tag stays plus one other
     function toggleMultiTagMode() {
@@ -405,18 +430,21 @@ Rectangle {
     }
 
     // --- the rail ---
+    //  Docked beside the pane; on a phone the drawer's content (reparented, the same rows)
     Item {
         id: rail
+        parent: home.compact ? railDrawer.contentItem : home
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: Tokens.sidebarWidth
+        width: home.compact ? parent.width : Tokens.sidebarWidth
 
         Item {
             anchors.fill: parent
             anchors.leftMargin: Tokens.sidebarPaddingH
             anchors.rightMargin: Tokens.sidebarPaddingH
-            anchors.topMargin: Tokens.sidebarPaddingTop
+            // in the drawer there is no top bar above it to keep the rows off the edge
+            anchors.topMargin: home.compact ? Tokens.sidebarPaddingH : Tokens.sidebarPaddingTop
             anchors.bottomMargin: Tokens.sidebarPaddingBottom
 
             Column {
@@ -430,7 +458,10 @@ Rectangle {
                     icon: "ic_menu_folder"
                     subtleText: home.docs.length
                     selected: home.liveActiveTags.length === 0
-                    onClicked: home.activeTags = []
+                    onClicked: {
+                        home.activeTags = []
+                        home.railPicked()
+                    }
                 }
                 SectionHeader {
                     width: parent.width
@@ -571,7 +602,10 @@ Rectangle {
                 IconButton {
                     icon: "ic_menu_settings"
                     tooltip: home.canvas.translate("Settings")
-                    onClicked: home.settingsClicked()
+                    onClicked: {
+                        home.railPicked()
+                        home.settingsClicked()
+                    }
                 }
                 // the ugui sidebar's bottom row: undo the last tag delete (disabled while there is none), and
                 //  multi-select of tags, on while selected
@@ -598,10 +632,11 @@ Rectangle {
     // --- the pane ---
     Rectangle {
         id: pane
-        anchors.left: rail.right
+        anchors.left: home.compact ? parent.left : rail.right
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
+        anchors.leftMargin: home.compact ? Tokens.paneMargin : 0
         anchors.rightMargin: Tokens.paneMargin
         anchors.bottomMargin: Tokens.paneMargin
         radius: Tokens.paneCorner
@@ -611,16 +646,39 @@ Rectangle {
             id: header
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: Tokens.homePanePadding
-            anchors.rightMargin: Tokens.homePanePadding
-            height: Tokens.homeHeaderHeight
+            anchors.leftMargin: home.panePadding
+            anchors.rightMargin: home.panePadding
+            height: home.compact ? Tokens.homeHeaderHeightCompact : Tokens.homeHeaderHeight
+
+            // the row of the title and its buttons: the whole header, or on a phone its top, the search under it
+            Item {
+                id: titleRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: home.compact ? Tokens.homeHeaderHeightCompact - Tokens.searchFieldHeight - Tokens.searchFieldBelow
+                    : Tokens.homeHeaderHeight
+            }
+
+            // a phone: the rail as a drawer, opened here
+            IconButton {
+                id: drawerButton
+                visible: home.compact
+                anchors.left: parent.left
+                anchors.leftMargin: -Tokens.buttonSpacing - Tokens.sidebarPaddingH / 2
+                anchors.verticalCenter: titleRow.verticalCenter
+                icon: "menu"
+                tooltip: qsTr("Tags and settings")
+                contentColor: Tokens.homeSubtle
+                onClicked: railDrawer.open()
+            }
 
             // the title and the number of documents shown, on one baseline
             Item {
-                anchors.left: parent.left
-                anchors.right: selectButton.left
-                anchors.rightMargin: Tokens.homePanePadding
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: home.compact ? drawerButton.right : parent.left
+                anchors.leftMargin: home.compact ? Tokens.buttonSpacing : 0
+                anchors.right: home.compact ? sortButton.left : selectButton.left
+                anchors.rightMargin: home.compact ? Tokens.buttonSpacing : Tokens.homePanePadding
+                anchors.verticalCenter: titleRow.verticalCenter
                 height: headerTitle.height
                 Text {
                     id: headerTitle
@@ -649,7 +707,7 @@ Rectangle {
                 id: sortButton
                 anchors.right: selectButton.left
                 anchors.rightMargin: Tokens.buttonSpacing
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenter: titleRow.verticalCenter
                 visible: home.library !== null
                 icon: "sort"
                 tooltip: home.canvas.translate("Sort")
@@ -661,9 +719,9 @@ Rectangle {
             // select mode (the ugui library's Select FAB): on while selected; the bar's Done leaves it too
             IconButton {
                 id: selectButton
-                anchors.right: searchField.left
-                anchors.rightMargin: Tokens.buttonSpacing
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: home.compact ? parent.right : searchField.left
+                anchors.rightMargin: home.compact ? 0 : Tokens.buttonSpacing
+                anchors.verticalCenter: titleRow.verticalCenter
                 visible: home.library !== null
                 icon: "ic_menu_multiselect"
                 tooltip: home.canvas.translate("Select")
@@ -675,8 +733,10 @@ Rectangle {
             T.TextField {
                 id: searchField
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(Tokens.homeSearchWidth, header.width / 3)
+                // a phone: under the title, the header's whole width
+                anchors.verticalCenter: home.compact ? undefined : titleRow.verticalCenter
+                anchors.top: home.compact ? titleRow.bottom : undefined
+                width: home.compact ? header.width : Math.min(Tokens.homeSearchWidth, header.width / 3)
                 height: Tokens.searchFieldHeight
                 leftPadding: Tokens.searchFieldTextInset
                 rightPadding: clearButton.visible ? Tokens.iconButtonSize + Tokens.buttonSpacing : Tokens.searchFieldIconInset
@@ -738,8 +798,8 @@ Rectangle {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             // the gap after each card is in its cell: the padding at the end is short by one gap
-            anchors.leftMargin: Tokens.homePanePadding - Tokens.cardRingWidth
-            anchors.rightMargin: Tokens.homePanePadding - Tokens.cardGap
+            anchors.leftMargin: home.panePadding - Tokens.cardRingWidth
+            anchors.rightMargin: home.panePadding - home.cardGap
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
@@ -747,10 +807,10 @@ Rectangle {
             contentHeight: groups.height + Tokens.fabSize + 2 * Tokens.fabMargin
             readonly property int count: home.shownDocs.length
             readonly property real cellsWidth: width - Tokens.cardRingWidth
-            readonly property int columns: Math.max(1, Math.floor(cellsWidth / (Tokens.cardMinWidth + Tokens.cardGap)))
+            readonly property int columns: Math.max(1, Math.floor(cellsWidth / (home.cardMinWidth + home.cardGap)))
             readonly property real cellWidth: Math.floor(cellsWidth / columns)
-            readonly property real cellHeight: Math.round((cellWidth - Tokens.cardGap) * Tokens.cardAspect)
-                + Tokens.cardTextGap + Tokens.cardTextHeight + Tokens.cardGap
+            readonly property real cellHeight: Math.round((cellWidth - home.cardGap) * Tokens.cardAspect)
+                + Tokens.cardTextGap + Tokens.cardTextHeight + home.cardGap
 
             Column {
                 id: groups
@@ -764,7 +824,7 @@ Rectangle {
                 CardGrid { docs: home.shownGroups.all }
                 Rectangle {
                     visible: home.splitGrid
-                    width: parent.width - Tokens.cardGap
+                    width: parent.width - home.cardGap
                     height: 1
                     color: Tokens.cardOutline
                 }
@@ -823,14 +883,15 @@ Rectangle {
         visible: home.selectMode
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: Tokens.fabMargin
+        // a phone: centred in the pane, which is barely wider than the bar
+        anchors.rightMargin: home.compact ? Math.max(0, Math.floor((parent.width - width) / 2)) : Tokens.fabMargin
         anchors.bottomMargin: Tokens.fabMargin
         spacing: Tokens.segmentGap
 
         ToolbarSegment {
             joinRight: true
             Item {
-                width: Tokens.homeSelectLabelWidth
+                width: home.compact ? Tokens.homeSelectLabelWidthCompact : Tokens.homeSelectLabelWidth
                 height: Tokens.buttonSize
                 Text {
                     anchors.fill: parent
@@ -1054,7 +1115,7 @@ Rectangle {
                 height: grid.cellHeight
                 DocumentCard {
                     id: docCard
-                    width: cell.width - Tokens.cardGap
+                    width: cell.width - home.cardGap
                     title: cell.modelData.title
                     meta: home.docMeta(cell.modelData)
                     path: cell.modelData.path

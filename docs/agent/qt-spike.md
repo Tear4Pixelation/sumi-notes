@@ -2037,6 +2037,56 @@ Previews no longer depend on the page, so the host's `presetPreviews`/`widthPrev
 performance"); a page change still re-reads nothing pen-related. The settle timer itself stays for the rest of
 the UI.
 
+## Phone layout (2026-12-11)
+
+The window counts as compact below `Tokens.compactWidthMax` (600). That number comes from measurement: the
+docked library rail (288) plus one card column and the header needs about 600, the editor toolbar row with
+full side toolbars needs about 600, and 600 is also M3's compact window class. `Main.qml` binds
+`Tokens.windowWidth` to the window width, so tokens such as `dialogWindowMargin` (48 → 16) follow it.
+**Wide layouts are pixel-identical.** This was checked base vs new at 1280x720 for home, editor, select mode and overflow;
+the maximum difference was 3/255, which is noise.
+
+- **Tool collapse** (`FloatingToolbar.qml`): every tool has a `priority` (Pan = Pen 0, Eraser 2, Select 3,
+  Insert Space 4, Highlighter 5, Shape 6, Tape 7, Laser 8). `shownToolCount` comes from
+  `Tokens.toolbarWidthFor(count, extra)` against `availableWidth`. It counts from **tokens, never from live
+  widths**, because BarButton's press spring changes widths and the count would oscillate. The collapse is
+  continuous, not tied to the breakpoint: at 760 wide, 4 tools are shown. The rest go into one overflow BarButton
+  (`trailingIcon` chevron, `Tokens.overflowButtonWidth`). Its icon is the collapsed tool in hand, otherwise
+  `more_horiz`. Its MenuPopup lists the collapsed tools.
+- **Quick settings** (`OptionsRow.qml`, `QuickSettingsMenu.qml`): compact shows one swatch (opens the colours
+  section; for shapes, the pen colour menu) and a tune button opening the options section. That section holds
+  presets, the mode's entry groups split at dividers as `MenuCheckRow`s, and the extras (centre, more, width,
+  help). `toggle:` entries are checkable; actions use `MenuCheckRow.selected` and close the menu. Each wide item
+  is gated on `options.full`.
+- **Library rail** (`HomeScreen.qml`): on compact the rail reparents into a `ModalDrawer` (`T.Drawer`, scrim
+  `Tokens.scrim`, `dragMargin 0`, so there is no edge swipe to open it). A `menu` button in the header opens it. A
+  tap outside, a swipe or `railPicked()` (All Documents, a tag outside multi-tag mode, Settings) closes it. The
+  compact header puts search under the title, and the card tokens are smaller so 360 still shows two columns.
+- **Editor sidebar** (`Main.qml` `sidebarDrawer`): on phones it is a `ModalDrawer` with `Sidebar { pinnable: false }`;
+  `loadSidebarState` never opens it there. The floating sidebar is disabled on compact.
+- **Undo/redo** (`NavigationBar.qml`, `HistoryButton.qml`): the first segment of the bottom bar on compact,
+  with a `navigationHistoryPanel` above the bar. The toolbar's history segment is hidden. The bar drops
+  back/forward, Last Page, the whiteboard and (when it doesn't fit) zoom into a More segment menu. The snackbar
+  rises above the bar.
+- **Page actions**: on compact the right toolbar becomes one overflow button (Tag, Add Page, Insert / Paste,
+  Save). Paste leaves the left toolbar.
+- **Menus and dialogs**: a submenu that fits on neither side opens over its menu (`submenuOver`).
+  `PaperChooser` takes `maxWidth`, which sets the columns per row, and puts labels above when narrow. Create Notebook,
+  Margin, Page Setup and Theme wrap their side-by-side columns (Row → Flow) and cap form widths at the body width.
+  The Settings title is padded clear of the back arrow when not split.
+
+Testing: `AGENT_DISPLAY_NAME=phone tools/agent-display.sh size 392 844` (widths must be a multiple of 4). Set
+`XWAYLAND_NO_GLAMOR=1` in the session, or Xwayland crashes. Sizes checked: 360, 392 and 432 portrait, plus
+760, 1000 and 1280.
+
+Open:
+- the Pages view's select bar (about 352 wide) sits behind the scrim in the compact drawer
+- the top tab strip clips with three or more tabs
+- Change Margin was not opened, so its Flow is unverified
+- at 360 the Theme gallery is one left-aligned column
+- the history panel above the nav bar is not styled as joined to it
+- there is no drawer edge swipe
+
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent

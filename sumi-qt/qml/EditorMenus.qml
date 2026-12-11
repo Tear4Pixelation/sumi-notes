@@ -112,6 +112,7 @@ Item {
                 canvas: menus.canvas
                 colors: "doc"
                 maxHeight: addPageMenu.leadingMaxHeight
+                maxWidth: addPageMenu.leadingMaxWidth
                 editable: menus.layoutEditor !== null
                 onPicked: layout => {
                     addPageMenu.close()

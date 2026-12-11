@@ -52,6 +52,9 @@ T.Popup {
 
     readonly property real tileWidth: Tokens.themeTileWidth + 2 * Tokens.themeTilePadding
     readonly property real galleryWidth: Tokens.themeColumns * tileWidth + (Tokens.themeColumns - 1) * Tokens.themeTileGap
+    // a phone: as many columns as the dialog has room for
+    readonly property int shownColumns: Math.max(1, Math.min(Tokens.themeColumns,
+        Math.floor((availableWidth + Tokens.themeTileGap) / (tileWidth + Tokens.themeTileGap))))
     readonly property real naturalWidth: galleryWidth + Tokens.dialogPadding + Tokens.formColumnWidth + leftPadding + rightPadding
     readonly property real roomHeight: parent ? parent.height - 2 * Tokens.dialogWindowMargin : 0
     width: parent ? Math.min(parent.width - 2 * Tokens.dialogWindowMargin, naturalWidth) : naturalWidth
@@ -105,8 +108,8 @@ T.Popup {
                 spacing: Tokens.dialogPadding
 
                 Grid {
-                    width: dialog.galleryWidth
-                    columns: Tokens.themeColumns
+                    width: dialog.shownColumns * dialog.tileWidth + (dialog.shownColumns - 1) * Tokens.themeTileGap
+                    columns: dialog.shownColumns
                     spacing: Tokens.themeTileGap
                     Repeater {
                         model: dialog.names
@@ -120,7 +123,7 @@ T.Popup {
                 }
 
                 Column {
-                    width: Tokens.formColumnWidth
+                    width: Math.min(Tokens.formColumnWidth, body.width)
                     spacing: Tokens.settingsListGap
                     SwitchRow {
                         label: qsTr("Dark paper")

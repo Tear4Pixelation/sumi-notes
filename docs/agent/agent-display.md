@@ -45,8 +45,10 @@ kernel `uinput`, which is seat-global, and a headless cage
   keeps running headless forever, holding its document. `stop` reaps it by exact
   process name - `-x 'Sumi|Write'`, never `pkill -f .../Release/Sumi`, which would also
   match the command line of the shell doing the killing.
-- The headless output is 1280x720 (wlroots' default); cage exposes no way to
-  change it. Use headless `sway` if a specific size matters.
+- The headless output starts at 1280x720 (wlroots' default). `agent-display.sh size W H`
+  sets another mode through wlr-output-management (`tools/agent-output`, built on first use);
+  cage then resizes the app, which it always maximizes. Use widths that are a multiple of 4,
+  or grim fails on the pixman stride (392, not 390).
 - `--test` works here: the headless backend renders on the GPU via
   `/dev/dri/renderD128`, so it is a real GL run, not llvmpipe. Result as of this
   setup: **0 failed tests, 0 failed unit checks, 16 of 17 failed thumbnails.**

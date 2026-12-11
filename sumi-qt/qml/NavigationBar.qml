@@ -30,8 +30,48 @@ Row {
     CoreAction { id: prevPageAction; canvas: bar.canvas; name: "action_Previous_Page" }
     CoreAction { id: nextPageAction; canvas: bar.canvas; name: "action_Next_Page" }
 
+    // --- the phone layout (docs/agent/qt-spike.md, "Phone layout") ---
+    // Undo / Redo are the first segment (user decision 2026-12-11), their History panel stacked above the bar
+    //  (Main.qml); then the pages without Last Page, the zoom readout alone while it fits, and More: Back,
+    //  Forward, Last Page, Fit, the zoom field when the readout did not fit, Time Range, Whiteboard Info.
+    property bool compact: false
+    property HistoryPanel historyPanel: null
+    property real availableWidth: Number.POSITIVE_INFINITY
+    readonly property alias undoButton: navUndoButton
+    readonly property bool full: !compact
+    // counted from the tokens and the readouts' fixed widths, never from a pressed button's spring
+    readonly property real compactBaseWidth: Tokens.toolbarWidthFor(2) + Tokens.segmentGap
+        + Tokens.toolbarWidthFor(2) + Tokens.buttonSpacing + pageReadout.implicitWidth + Tokens.segmentGap
+        + Tokens.toolbarWidthFor(1)
+    readonly property bool compactZoomFits: compactBaseWidth + Tokens.segmentGap + 2 * Tokens.toolbarPaddingH
+        + zoomReadout.implicitWidth <= availableWidth
+    CoreAction { id: undoAction; canvas: bar.canvas; name: "actionUndo" }
+    CoreAction { id: redoAction; canvas: bar.canvas; name: "actionRedo" }
+    ToolbarSegment {
+        visible: bar.compact
+        joinRight: true
+        HistoryButton {
+            id: navUndoButton
+            panel: bar.historyPanel
+            icon: "ic_menu_undo"
+            tooltip: undoAction.tooltip
+            shortcut: undoAction.shortcut
+            enabled: undoAction.enabled && bar.historyPanel !== null
+            onClicked: undoAction.trigger()
+        }
+        HistoryButton {
+            panel: bar.historyPanel
+            icon: "ic_menu_redo"
+            tooltip: redoAction.tooltip
+            shortcut: redoAction.shortcut
+            enabled: redoAction.enabled && bar.historyPanel !== null
+            onClicked: redoAction.trigger()
+        }
+    }
+
     // history (tooltips: ugui's status bar words, translated by the core; keys from the actions)
     ToolbarSegment {
+        visible: bar.full
         joinRight: true
         BarButton {
             icon: "ic_menu_back"
@@ -81,6 +121,7 @@ Row {
             onClicked: nextPageAction.trigger()
         }
         BarButton {
+            visible: bar.full
             icon: "ic_menu_last_page"
             tooltip: bar.canvas.translate("Last Page")
             enabled: !bar.onLastPage
@@ -88,12 +129,15 @@ Row {
         }
     }
 
-    // zoom
+    // zoom; on a phone the readout alone, while it fits and the time range is off
+    readonly property bool timeRangeShown: canvas.timeRange !== ""
     ToolbarSegment {
+        visible: bar.full || (bar.compactZoomFits && !bar.timeRangeShown)
         joinLeft: true
         joinRight: true
         BarButton {
             id: zoomButton
+            visible: bar.full
             icon: "ic_menu_zoom"
             // ugui: "Zoom", and "Enter Zoom" for the right click
             tooltip: bar.canvas.translate("Zoom") + "\n" + bar.canvas.translate("Enter Zoom")
@@ -126,9 +170,11 @@ Row {
     //  the page, while it is on (displayTimeRange); detailed adds the page size and stroke counts.  ugui
     //  turns detailed on with Shift+click ("should do right click/long press"): here a right click or a long
     //  press, so touch reaches it too.  The label is MainWindow::timeRangeText's, the same as ugui's.
+    //  On a phone it shows only while on (More turns it on and off), the label cut to the room left.
     ToolbarSegment {
+        visible: bar.full || bar.timeRangeShown
         joinLeft: true
-        joinRight: bar.whiteboardSession
+        joinRight: bar.whiteboardSession || bar.compact
         BarButton {
             icon: "ic_menu_clock"
             selected: bar.canvas.timeRangeMode > 0
@@ -139,11 +185,16 @@ Row {
         }
         Item {
             visible: bar.canvas.timeRange !== ""
-            implicitWidth: timeRangeLabel.implicitWidth + 2 * Tokens.navReadoutPaddingH
+            readonly property real compactRoom: bar.availableWidth - bar.compactBaseWidth - Tokens.segmentGap
+                - Tokens.toolbarWidthFor(1) - Tokens.buttonSpacing
+            implicitWidth: bar.compact ? Math.max(0, Math.min(timeRangeLabel.implicitWidth + 2 * Tokens.navReadoutPaddingH, compactRoom))
+                : timeRangeLabel.implicitWidth + 2 * Tokens.navReadoutPaddingH
             implicitHeight: Tokens.buttonSize
             Text {
                 id: timeRangeLabel
                 anchors.centerIn: parent
+                width: bar.compact ? Math.min(implicitWidth, parent.width - 2 * Tokens.navReadoutPaddingH) : implicitWidth
+                elide: Text.ElideRight
                 text: bar.canvas.timeRange
                 color: Tokens.navReadoutText
                 font.family: Tokens.fontFamily
@@ -161,7 +212,7 @@ Row {
     readonly property int whiteboardUsers: (whiteboardState >> 8) & 255
     CoreAction { id: syncInfoAction; canvas: bar.canvas; name: "actionSyncInfo" }
     ToolbarSegment {
-        visible: bar.whiteboardSession
+        visible: bar.whiteboardSession && bar.full
         joinLeft: true
         BarButton {
             icon: "ic_menu_people"
@@ -178,6 +229,42 @@ Row {
             font.weight: Tokens.labelLargeWeight
             font.features: { "tnum": 1 }
         }
+    }
+
+    // the phone's More: what the wide bar has and the phone's does not
+    ToolbarSegment {
+        id: navMoreSegment
+        visible: bar.compact
+        joinLeft: true
+        BarButton {
+            id: navMoreButton
+            icon: "ic_menu_overflow"
+            tooltip: bar.canvas.translate("More Options")
+            selected: navMoreMenu.visible
+            onClicked: {
+                if (navMoreMenu.visible)
+                    navMoreMenu.close()
+                else
+                    navMoreMenu.openBelow(navMoreSegment, true, Tokens.toolbarMenuGap)
+            }
+        }
+    }
+    MenuPopup {
+        id: navMoreMenu
+        canvas: bar.canvas
+        groups: [
+            [ { action: "actionPrevious_View", icon: "ic_menu_back" },
+              { action: "actionNext_View", icon: "ic_menu_forward" } ],
+            [ { text: bar.canvas.translate("Last Page"), icon: "ic_menu_last_page", enabled: !bar.onLastPage,
+                onTriggered: () => bar.canvas.goToLastPage() },
+              // the zoom button's tap (fit width), the zoom shown beside it as the readout would
+              { text: qsTr("Fit Width"), icon: "ic_menu_zoom", trailing: bar.zoomPercent + "%",
+                onTriggered: () => bar.canvas.zoomFitWidth() } ],
+            [ { text: bar.canvas.translate("Time Range"), icon: "ic_menu_clock",
+                checked: bar.canvas.timeRangeMode > 0, onTriggered: () => bar.canvas.toggleTimeRange(false) },
+              { text: bar.canvas.translate("Whiteboard Info") + " (" + bar.whiteboardUsers + ")",
+                icon: "ic_menu_people", visible: bar.whiteboardSession, onTriggered: () => syncInfoAction.trigger() } ]
+        ]
     }
 
     // a press anywhere else over the canvas while a readout is typed in drops the typing (Enter applies);
