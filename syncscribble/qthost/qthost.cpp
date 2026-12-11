@@ -185,13 +185,14 @@ void setWakeHandler(void (*handler)(void* context), void* context)
   }
 }
 
-void pointer(int pane, int eventType, int source, float x, float y, float pressure, unsigned int buttons)
+void pointer(int pane, int eventType, int source, float x, float y, float pressure, unsigned int buttons,
+    float tiltX, float tiltY)
 {
   int sdlType = eventType == POINTER_PRESS ? SDL_FINGERDOWN : eventType == POINTER_RELEASE ? SDL_FINGERUP
       : eventType == POINTER_CANCEL ? SVGGUI_FINGERCANCEL : SDL_FINGERMOTION;
   long long touchId = source == SOURCE_PEN ? PenPointerPen
       : source == SOURCE_ERASER ? PenPointerEraser : SDL_TOUCH_MOUSEID;
-  Application::hostPointer(pane, sdlType, touchId, buttons, x, y, pressure);
+  Application::hostPointer(pane, sdlType, touchId, buttons, x, y, pressure, tiltX, tiltY);
 }
 
 bool paneScroll(int pane, float* position, float* extent)
@@ -364,6 +365,11 @@ bool penState(PenState* out)
   out->snapToGrid = pen.hasFlag(ScribblePen::SNAP_TO_GRID);
   out->drawLines = pen.hasFlag(ScribblePen::LINE_DRAWING);
   out->dashStyle = toolbar->dashStyle;
+  out->drawTool = ScribbleApp::app ? ScribbleApp::app->scribbleMode->drawTool : 0;
+  // only where it can do anything: a chisel pen, once a stylus has sent tilt (ScribbleInput, penReportsTilt)
+  out->tiltOffered = out->penMode && pen.hasFlag(ScribblePen::TIP_CHISEL)
+      && ScribbleApp::cfg->Bool("penReportsTilt");
+  out->tiltNib = pen.hasFlag(ScribblePen::TIP_TILT);
   return true;
 }
 
@@ -405,6 +411,7 @@ void setPenCenterOffset(int percent) { if(PenToolbar* toolbar = penToolbar()) to
 void setPenSnapToGrid(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetSnapToGrid(on); }
 void setPenDrawLines(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetDrawLines(on); }
 void setPenDashStyle(int style) { if(PenToolbar* toolbar = penToolbar()) toolbar->setDashStyle(style); }
+void setPenTiltNib(bool on) { if(PenToolbar* toolbar = penToolbar()) toolbar->hostSetTiltNib(on); }
 
 // --- commands
 
@@ -734,6 +741,8 @@ unsigned long long uiStateHash()
   //  "Pan and zoom performance")
   // the navigation bar's time range setting; its text is the current page's (pageStateHash)
   mix(hash, ScribbleApp::cfg->Int("displayTimeRange"));
+  // the first tilted pen sample turns this on mid-stroke: the pen options then offer Tilt the chisel
+  mix(hash, ScribbleApp::cfg->Bool("penReportsTilt"));
   // whether the selection bar shows, not where: it follows a pan or pinch, which must not re-read the whole UI
   //  each step - SumiCanvas reads its place every poll while it is up (selectionPopupPosChanged)
   {
@@ -1391,7 +1400,39 @@ void deleteRegion()
 
 bool lightTheme()
 {
-  return ScribbleApp::cfg && ScribbleApp::cfg->Int("uiTheme") == 2;
+  return ScribbleApp::cfg && ScribbleApp::isLightTheme();
+}
+
+void assumePenDevice()
+{
+  ScribbleConfig* cfg = ScribbleApp::cfg;
+  if(!cfg || !ScribbleApp::app || cfg->Int("penType") > 0)
+    return;
+  // as ScribbleInput does when it first sees a pen (scribbleinput.cpp): one finger and the mouse scroll
+  cfg->set("penType", int(ScribbleInput::DETECTED_PEN));
+  cfg->set("singleTouchMode", int(INPUTMODE_PAN));
+  cfg->set("mouseMode", int(INPUTMODE_PAN));
+  ScribbleApp::app->reloadConfig();
+}
+
+int eraserWidthCount() { return MainWindow::eraserWidthCount(); }
+float eraserWidthRadius(int idx) { return float(MainWindow::eraserRadius(idx)); }
+int eraserWidth() { return ScribbleApp::cfg ? ScribbleApp::cfg->Int("eraserWidth") : 1; }
+
+void setEraserWidth(int idx)
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->setEraserWidth(idx);  // the radius and config eraserWidth, as the ugui row's buttons
+}
+
+void setSystemLightTheme(bool light)
+{
+  if(ScribbleApp::systemLightTheme == light)
+    return;
+  ScribbleApp::systemLightTheme = light;
+  // the canvas fill (ScribbleArea::BACKGROUND_COLOR) is set in reloadConfig; only when it follows the system
+  if(ScribbleApp::app && ScribbleApp::cfg && ScribbleApp::cfg->Int("uiTheme") == 0)
+    ScribbleApp::app->reloadConfig();
 }
 
 bool editorTabBar()
@@ -1536,18 +1577,6 @@ bool openHelp()
   return ScribbleApp::app && ScribbleApp::app->openHelp();
 }
 
-bool checkForUpdate()
-{
-#if ENABLE_UPDATE
-  if(!ScribbleApp::app)
-    return false;
-  PLATFORM_LOG("Qt host: update check requested\n");
-  ScribbleApp::app->updateCheck(true);
-  return true;
-#else
-  return false;
-#endif
-}
 
 void preferencesOpened()
 {
@@ -2967,6 +2996,13 @@ bool scanThumbnail(int index, ThumbnailSink sink, void* context)
   if(!scanSession || index < 0 || index >= int(scanSession->model.pending.size()))
     return false;
   return sinkImage(scanSession->model.pending[index].thumbnail, sink, context);
+}
+
+bool scanResult(int index, ThumbnailSink sink, void* context)
+{
+  if(!scanSession || index < 0 || index >= int(scanSession->model.pending.size()))
+    return false;
+  return sinkImage(scanSession->model.pending[index].result, sink, context);
 }
 
 static void quadFromXY(const float* quadXY, Point* quad)

@@ -54,7 +54,13 @@ Item {
             [ { text: qsTr("Fullscreen"), icon: "ic_menu_fullscreen", trailing: "F11",
                 checked: () => menus.hostWindow.visibility === Window.FullScreen,
                 onTriggered: () => menus.toggleFullscreen() },
-              { action: "actionInvertColors", icon: "ic_menu_visible" } ],
+              { action: "actionInvertColors", icon: "ic_menu_visible" },
+              // Settings > Pen & Touch > One finger as the switch people flip while working (pencil put down,
+              //  reading with a finger): on = one finger draws (2), off = it scrolls (1)
+              { text: qsTr("Draw with Finger"), icon: "ic_menu_draw",
+                checked: () => menus.canvas.configInt("singleTouchMode", 2) === 2,
+                onTriggered: () => menus.canvas.setPref("singleTouchMode", "int",
+                    menus.canvas.configInt("singleTouchMode", 2) === 2 ? 1 : 2) } ],
             // the core's split toggle (Ctrl+T, checked while split) and its four layouts (SplitPanes.qml)
             [ { action: "actionSplitView", icon: "ic_menu_split_lr" },
               { text: qsTr("Split Layout"), icon: "ic_menu_split_tb", submenu: [

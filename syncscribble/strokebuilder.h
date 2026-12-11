@@ -89,7 +89,16 @@ public:
   bool simplifyFinished(Element* elem, const StrokeSimplifyParams& params) override;
 
   static void addRoundSubpath(Path2D& path, Point pt1, Dim w1, Point pt2, Dim w2);
+  // the fixed upright nib: addChiselNibSubpath() with nibs (0, w1) and (0, w2), bit for bit what it always drew
   static void addChiselSubpath(Path2D& path, Point pt1, Dim w1, Point pt2, Dim w2);
+  // A chisel segment from nib1 at pt1 to nib2 at pt2.  A nib is its long axis as a vector whose length is
+  //  the width (the stroke's own frame, any direction; u and -u are the same nib).  Always one subpath of
+  //  six corners - three of each nib's rectangle, p0..p2 at pt1 and p3..p5 at pt2 - which is the layout
+  //  Element::toPenPoints() reads each nib back from (docs/agent/pen-and-tools.md, "Tilt the chisel").
+  static void addChiselNibSubpath(Path2D& path, Point pt1, Point nib1, Point pt2, Point nib2);
+  // the nib axis a long edge read off a chisel outline stands for, oriented like `previous` (none: pointing
+  //  down the page, as the fixed nib's (0, w)), so nibs along a stroke interpolate without passing zero
+  static Point orientNib(Point nib, const Point* previous);
   static constexpr Dim CHISEL_ASPECT_RATIO = 4;
 
 protected:
@@ -98,6 +107,8 @@ protected:
 
 private:
   void assembleFlatStroke();
+  // the unit nib axis for a sample: upright, or with TIP_TILT across the stylus' lean
+  Point nibAxis(const StrokePoint& pt) const;
 
   ScribblePen pen;
   enum Style { Flat, Round, Chisel } style;
@@ -111,6 +122,7 @@ private:
   size_t flatN1 = 0, flatN2 = 0, flatKeep1 = 0, flatKeep2 = 0;
   std::vector<Point> points;
   std::vector<Dim> widths;
+  std::vector<Point> nibs;  // chisel only: unit nib axis per point (nibAxis()), kept with points/widths
 
   // for WIDTH_VEL
   Dim vel = 0;

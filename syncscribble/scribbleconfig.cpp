@@ -93,7 +93,13 @@ void ScribbleConfig::init()
   cfg["volButtonMode"] = 0;  //PLATFORM_MOBILE ? 3 : 0;  // 3 = Next Page/Prev Page
   // hidden option to disable back button to address accidental palm presses
   cfg["backKeyEnabled"] = 1;
+  // the Qt host keeps the screen awake while a document is open (iOS idle timer, SumiCanvas::setKeepAwake);
+  //  the ugui app's SDL_DisableScreenSaver() is for as long as it runs, so it stays off there
+#if SUMI_QT_HOST
+  cfg["keepScreenOn"] = PLATFORM_MOBILE;
+#else
   cfg["keepScreenOn"] = 0;
+#endif
 
   // 1 = use Wintab instead of WM_POINTER if available; can we be sure WM_POINTER works for all USB tablets?
   cfg["useWintab"] = 1;
@@ -103,6 +109,9 @@ void ScribbleConfig::init()
   cfg["panFromEdge"] = PLATFORM_MOBILE;
   // position of pen press event is bad on some platforms (e.g. my X1 Yoga)
   cfg["dropFirstPenPoint"] = 0;
+  // set by the first pen sample carrying tilt (ScribbleInput::doInputEvent): the stylus reports tilt, so the
+  //  chisel tip offers Tilt the chisel (ScribblePen::TIP_TILT)
+  cfg["penReportsTilt"] = 0;
 
   // autoscroll (scroll if pen nears edge of screen when making or moving selection)
   cfg["autoScrollSelect"] = 1;
@@ -176,13 +185,14 @@ void ScribbleConfig::init()
   // save thumbnail to HTML file - currently only disabled when running tests
   cfg["saveThumbnail"] = 1;
   // always use first page for thumbnail (so it serves as a title page)
-  cfg["thumbFirstPage"] = 0;
+  cfg["thumbFirstPage"] = 1;
   // include rule lines when sending page
   cfg["sendRuleLines"] = 0;
   // only load page when we first need to draw it
   cfg["delayLoad"] = 1;
-  // for Qt, reopen last open doc
-  cfg["reopenLastDoc"] = 0;
+  // "Open where I left off": the open tabs come back (restoreTabs) and the one that was active is shown.
+  //  Off: the app starts in the library with no tabs
+  cfg["reopenLastDoc"] = 1;
   // warn if file appears to be modified outside of Write
   cfg["warnExtModified"] = 1;
   // 1 = read system clipboard when focused, 0 = don't read until paste attempted
@@ -190,8 +200,9 @@ void ScribbleConfig::init()
   // display time range - want to disable by default for touch UI
   cfg["displayTimeRange"] = 0;
 
-  // UI theme: 1 = dark, 2 = light
-  cfg["uiTheme"] = 1;
+  // UI theme (chrome only, never the paper): 0 = follow the system's light/dark, 1 = dark, 2 = light
+  //  (ScribbleApp::isLightTheme(); the host says what the system is through systemLightTheme)
+  cfg["uiTheme"] = 0;
   // screen DPI override - 0 uses autodetected value
   cfg["screenDPI"] = 0;
   // use sRGB color space properly if set - i.e. perform blending in linear space and convert back to sRGB
@@ -259,10 +270,9 @@ void ScribbleConfig::init()
   cfg["bookmarkColor"] = Color(Color::BLUE).argb();
   cfg["linkColor"] = Color(Color::BLUE).argb();
 
-  // update check
-  cfg["updateCheck"] = PLATFORM_MOBILE ? 0 : 1;
-  cfg["lastUpdateCheck"] = 0;
-  cfg["updateCheckInterval"] = 60*60*24*7;  // 1 week in seconds
+  // the update check (updateCheck, lastUpdateCheck, updateCheckInterval) is gone: it asked Stylus Labs' Write
+  //  feed, the wrong product (docs/agent/qt-spike.md "Settings").  Old configs still carry the keys; unknown
+  //  keys are skipped on load
   cfg["strokeCounter"] = 0;
   // review prompt
   cfg["lastReviewPrompt"] = 0;
@@ -314,6 +324,8 @@ void ScribbleConfig::init()
   cfg["recordShapeStrokes"] = 0;
   // a scratch-out erases the moment the pen lifts, without the hold, at liftScratchOutLevel: 1 careful,
   //  2 normal (shaperec::liftParams).  Needs shapeSnapDelay > 0, which collects the stroke's raw samples
+  //  0 turns scratch-out off altogether, held or not (Settings' "Scratch out to erase": Off / When holding /
+  //  On lift, careful / On lift)
   cfg["liftScratchOut"] = 1;
   cfg["liftScratchOutLevel"] = 2;
   // for continuous view
@@ -378,6 +390,8 @@ void ScribbleConfig::init()
   cfgS["savedTapeWidths"] = "";
   // for the eraser options row: index into MainWindow's eraser radii
   cfg["eraserWidth"] = 1;
+  // a new tape strip is solid (1) or see-through (0); a tap on a strip still flips it (tape.md)
+  cfg["tapeSolid"] = 1;
 #if PLATFORM_IOS
   cfgS["iosBookmark0"] = "";  // security-scoped bookmark for most recent doc (base64 encoded)
 #endif

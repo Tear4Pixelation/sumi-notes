@@ -178,6 +178,8 @@ qt_add_qml_module(SumiQt
     qml/ColorMenu.qml
     qml/PenWidthMenu.qml
     qml/PenOptionsMenu.qml
+    qml/ToolSettingsMenu.qml
+    qml/MenuChoiceButton.qml
     qml/Symbols.js
 )
 

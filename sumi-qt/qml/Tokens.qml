@@ -690,6 +690,12 @@ QtObject {
     readonly property int scanThumbWidth: 132
     readonly property int scanThumbHeight: 176
     readonly property int scanCellPadding: 8
+    // the result preview after Done on the review: the finished page eases in over the grid, stays, fades out
+    readonly property int scanPreviewInDuration: 220
+    readonly property int scanPreviewHoldDuration: 800
+    readonly property int scanPreviewOutDuration: 250
+    readonly property real scanPreviewStartScale: 0.88
+    readonly property real scanPreviewInset: 0.9         // fraction of the grid's area the page may fill
     readonly property int scanAddIconSize: 40          // the "+" on the grid's last, empty page
     readonly property int scanAddCorner: pageThumbCorner
     readonly property int scanBarMargin: toolbarMargin  // the floating bar from the grid's bottom right

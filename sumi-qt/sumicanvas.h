@@ -180,6 +180,13 @@ public:
   qreal windowControlsTop() const { return m_windowControlsTop; }
   // iOS: the status bar's text colour follows the app's theme (iosplatform.mm); nothing elsewhere
   Q_INVOKABLE void applySystemAppearance(bool dark);
+  // Keep screen on (config keepScreenOn): the iOS idle timer is off while a document is open (Main.qml)
+  Q_INVOKABLE void setKeepAwake(bool awake);
+  // the eraser's size presets (radii in screen units) and the one in use (config eraserWidth); prefsChanged
+  //  follows a change
+  Q_INVOKABLE QVariantList eraserWidths() const;
+  Q_INVOKABLE int eraserWidth() const;
+  Q_INVOKABLE void setEraserWidth(int idx);
   bool commandLineDocument() const;
   int revision() const { return m_revision; }
   int tool() const { return m_tool; }
@@ -211,6 +218,7 @@ public:
   Q_INVOKABLE void setPenSnapToGrid(bool on);
   Q_INVOKABLE void setPenDrawLines(bool on);
   Q_INVOKABLE void setPenDashStyle(int style);
+  Q_INVOKABLE void setPenTiltNib(bool on);
   QStringList tabs() const { return m_tabs; }
   int activeTab() const;
   // the sidebar's folded outline entries of the active document, as the QML's entry keys (config sidebarFolds)
@@ -384,9 +392,8 @@ public:
   Q_INVOKABLE void clearDocPrefs();
   Q_INVOKABLE QString buildInfo() const;
   Q_INVOKABLE bool openHelp();
-  // About's Check for Update (the result comes as a message box); Settings opening (the read-only config
-  //  warning); the Home button's Recent Documents (docs/agent/qt-spike.md "Quit, Discard Changes, recent")
-  Q_INVOKABLE bool checkForUpdate();
+  // Settings opening (the read-only config warning); the Home button's Recent Documents (docs/agent/qt-spike.md
+  //  "Quit, Discard Changes, recent")
   Q_INVOKABLE void preferencesOpened();
   Q_INVOKABLE QStringList recentDocuments() const;
   Q_INVOKABLE bool openRecentDocument(const QString& path);
@@ -669,9 +676,9 @@ private:
   bool popupOpen() const;  // a Qt Quick Controls popup is open in the window's overlay
   bool tabletInput(QTabletEvent* tablet);
   bool tabletToQtMouse(QTabletEvent* tablet);  // leaves the event to Qt as the mouse (m_penToQtMouse)
-  // forcedPane: the pane a press goes to whatever paneAt says (paneStylusMouse)
+  // forcedPane: the pane a press goes to whatever paneAt says (paneStylusMouse); tilt: xTilt, yTilt in degrees
   bool penInput(int pointerEvent, const QPointF& scenePos, float pressure, bool eraser, bool barrel, bool hovering,
-      SumiPane* forcedPane = nullptr);
+      SumiPane* forcedPane = nullptr, QPointF tilt = QPointF());
   bool touchInput(QTouchEvent* touch);
   void cancelTouch();
   // diagnostics (inputDiagnostics): one line for a pointer event the window filter saw, and the path it took
@@ -717,6 +724,7 @@ private:
   bool m_touchToQt = false;
   QString m_touchPath;  // the last touch event's path, for the diagnostics log
   float m_lastTabletPressure = 1;  // the last tablet event's (paneStylusMouse)
+  QPointF m_lastTabletTilt;  // ... its xTilt, yTilt in degrees
   // a pen press landed while a popup was open and off every pane: it and its moves and release are left to Qt as
   //  the mouse events Qt makes from an unaccepted tablet event, never delivered as tablet events (tabletInput)
   bool m_penToQtMouse = false;

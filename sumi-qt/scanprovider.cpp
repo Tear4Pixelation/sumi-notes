@@ -19,6 +19,8 @@ QImage ScanProvider::requestImage(const QString& id, QSize* size, const QSize& r
     served = SumiHost::scanPhoto(copyScanImage, &image);
   else if(kind == QLatin1String("thumb"))
     served = SumiHost::scanThumbnail(parts.value(1).toInt(), copyScanImage, &image);
+  else if(kind == QLatin1String("result"))
+    served = SumiHost::scanResult(parts.value(1).toInt(), copyScanImage, &image);
   else if(kind == QLatin1String("camera"))
     served = SumiHost::cameraFrame(copyScanImage, &image);
   if(!served)

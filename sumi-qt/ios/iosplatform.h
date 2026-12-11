@@ -11,6 +11,10 @@ bool iosWindowControlsInsets(QWindow* window, double* leading, double* top);
 void iosSetDarkAppearance(QWindow* window, bool dark);
 // one light impact from the Taptic Engine; a no-op on an iPad (no motor)
 void iosHapticTick();
+// an iPad (UIUserInterfaceIdiomPad): a pen device, so one finger scrolls from the start (SumiHost::assumePenDevice)
+bool iosIsPad();
+// Keep screen on: the idle timer (auto-lock) is off while true
+void iosSetIdleTimerDisabled(bool disabled);
 
 // --- multiple windows (docs/agent/qt-spike.md "Multiple windows"): one UIWindowScene per Sumi window.  Qt 6.12
 //  makes a QUIWindow and a root view controller for every scene (QIOSWindowSceneDelegate), but puts every

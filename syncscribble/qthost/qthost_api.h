@@ -48,8 +48,11 @@ void setWakeHandler(void (*handler)(void* context), void* context);
 // core side only: calls the wake handler (PLATFORM_WakeEventLoop, for events added without the watch)
 void wakeHost();
 // x, y in the pane item's logical (device independent) pixels; pressure 0..1 (1 for a mouse).  A press
-//  makes the pane the active one (the one the toolbar, menus and every other call here act on).
-void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons);
+//  makes the pane the active one (the one the toolbar, menus and every other call here act on).  tiltX,
+//  tiltY: a pen's tilt in degrees as QTabletEvent's xTilt/yTilt (+ leaning right / toward the user), 0, 0
+//  from a device without tilt - a tilted chisel's nib follows it (ScribblePen::TIP_TILT)
+void pointer(int pane, int event, int source, float x, float y, float pressure, unsigned int buttons,
+    float tiltX = 0, float tiltY = 0);
 // The canvas scroller (ScribbleWidget::setScrollPosition): the pane's vertical scroll position, 0 at the top of
 //  the content to 1 at the bottom, -1 when the content fits (no scroller), and the viewport's share of the
 //  scrollable height (the handle's length).  False for a pane that is not shown.  Cheap: polled every frame.
@@ -110,6 +113,9 @@ struct PenState {
   bool snapToGrid;
   bool drawLines;
   int dashStyle;           // ScribblePen::DASH_*
+  int drawTool;            // ScribbleMode::DRAWTOOL_*: 0 pen, 1 highlighter, 2 laser (ephemeral), 3 tape
+  bool tiltOffered;        // a chisel pen, and a stylus that reports tilt has been seen (config penReportsTilt)
+  bool tiltNib;            // Tilt the chisel: the nib follows the stylus' tilt (ScribblePen::TIP_TILT)
 };
 bool penState(PenState* out);
 void pickPenSwatch(int idx);                  // a tap on a swatch
@@ -133,6 +139,7 @@ void setPenCenterOffset(int percent);
 void setPenSnapToGrid(bool on);
 void setPenDrawLines(bool on);
 void setPenDashStyle(int style);
+void setPenTiltNib(bool on);
 
 // --- commands: every MainWindow Action by its name (createAction in mainwindow.cpp, e.g. "actionUndo",
 //  "actionShape_box"), and the options rows' toggles, which are plain buttons there, as "toggle:<name>"
@@ -398,8 +405,19 @@ void setSuspended(bool suspended);
 //  A signal (SIGTERM) does not ask; shutdown() then saves everything as appSuspending() does
 bool requestQuit();
 
-// the app's UI theme (Preferences): true for light
+// the app's UI theme (Preferences): true for light.  uiTheme 0 follows the system, which the host reports
+//  through setSystemLightTheme (QStyleHints::colorScheme); a change re-applies the canvas fill
 bool lightTheme();
+void setSystemLightTheme(bool light);
+// a device that comes with a pen (iPad): one finger scrolls from the first launch rather than drawing until
+//  the pen is first seen - what the core's own pen detection does (ScribbleInput, penType), done up front.
+//  Nothing once a pen was detected or the user's choice is stored
+void assumePenDevice();
+// the eraser's size presets (the ugui eraser row's three, MainWindow::ERASER_RADII; config eraserWidth)
+int eraserWidthCount();
+float eraserWidthRadius(int idx);  // screen units
+int eraserWidth();
+void setEraserWidth(int idx);
 // the top tab bar setting (docs/agent/top-tab-bar.md): true when documents show as tabs in the editor's bar
 bool editorTabBar();
 
@@ -433,9 +451,6 @@ void resetPrefs();
 void clearDocPrefs();
 // "Sumi 3 · Build <rev>, <date>" for the About section (the ugui About box's version and build ID)
 int buildInfo(char* out, int maxLen);
-// the ugui Preferences' Check for Update (ScribbleApp::updateCheck(true)): the answer arrives later as a
-//  message box (latest version / new version / could not connect).  False where the build has no update check
-bool checkForUpdate();
 // opening Settings: the ugui openPreferences() warning when the config cannot be saved (disableConfigSave,
 //  e.g. some prefs set on the command line), as a message box
 void preferencesOpened();
@@ -691,6 +706,8 @@ bool scanState(ScanState* out);
 // the photo being edited at full size, a pending page's thumbnail; RGBA to `sink`
 bool scanPhoto(ThumbnailSink sink, void* context);
 bool scanThumbnail(int index, ThumbnailSink sink, void* context);
+// a pending page's finished result (flattened, filtered, turned) at output size: the brief preview after Done
+bool scanResult(int index, ThumbnailSink sink, void* context);
 // a quad (photo pixels, 4 x, y pairs) that would not fold over itself: a drag to anything else is refused
 bool scanQuadValid(const float* quadXY);
 // the corners and the sides' bends (4, as ScanState; NULL keeps them straight)

@@ -29,7 +29,11 @@ public:
       //  in (text marker): one segment from the press to the pen, at fixed pressure, with no filters
       CENTER_ON_LINE = 0x2000,
       // the Tape tool's pen (docs/agent/tape.md): a press lays a strip of tape instead of drawing a stroke
-      TAPE = 0x4000;
+      TAPE = 0x4000,
+      // Tilt the chisel: a TIP_CHISEL pen's nib turns with the stylus' tilt (azimuth) per point instead of
+      //  standing upright; ignored by the other tips and wherever the device reports no tilt
+      //  (FilledStrokeBuilder::nibAxis, docs/agent/pen-and-tools.md "Tilt the chisel")
+      TIP_TILT = 0x8000;
   // bits 16-23 (CenterOffset::MASK) hold the Center on Line offset - not a flag
 
   ScribblePen(Color c, Dim w, unsigned int _flags = 0, Dim wr = 0, Dim pr = 0, Dim spd = 0, Dim angle = 0, Dim _dash = 0, Dim _gap = 0)
