@@ -3378,8 +3378,8 @@ void ScribbleArea::freeErase(Point prevpos, Point pos)
 //  eraser *and* in the pointer's line is removed (a descender of the line above reaching into it is left).
 //  It used to erase the whole row between the x extremes the pointer had reached, so ink of the line the
 //  pointer never came near (high in the row while the pointer ran low) was cut too.  Ink belonging to
-//  another line (inkBelongsToLines(), the ruled stroke eraser's rule) is not cut at all.  Without a y
-//  ruling there are no lines: it is the free eraser.
+//  another line (inkBelongsToLines(), the ruled stroke eraser's rule) is not cut at all.  Blank paper has
+//  the BLANK_Y_RULING lines every ruled tool assumes.
 void ScribbleArea::freeEraseRuled(Point prevpos, Point pos, int line0, int line1)
 {
   Dim radius = ERASER_RADIUS/mZoom;
@@ -3396,12 +3396,9 @@ void ScribbleArea::freeEraseRuled(Point prevpos, Point pos, int line0, int line1
   for(const Point& p : band)
     bandBox.rectUnion(p);
   Rect erasebox = Rect::corners(prevpos, pos).pad(radius);
-  const bool lined = gestureFrame.yRuling > 0;
-  if(!lined)
-    bandBox = erasebox;
   if(!erasebox.intersects(bandBox))
     return;
-  const std::vector<Point>* clip = lined ? &band : NULL;
+  const std::vector<Point>* clip = &band;
   bool touched = false;
   auto strokes = currPage->children();
   for(auto ii = strokes.begin(); ii != strokes.end();) {

@@ -1485,19 +1485,17 @@ void RuledSelector::clearRange()
 
 bool inkBelongsToLines(const RulingFrame& frame, int line0, int line1, Element* s)
 {
-  if(!(frame.yRuling > 0))
-    return true;
-  // the lines, the whole width: which column the ink is in does not matter, only its line
-  RuledRange lines(MIN_DIM, frame.yForLine(std::min(line0, line1), frame.yRuling), MAX_DIM,
-      frame.yForLine(std::max(line0, line1) + 1, frame.yRuling), frame.xRuling, frame.yRuling, frame);
+  // the lines, the whole width: which column the ink is in does not matter, only its line.  Blank paper has
+  //  the lines every ruled tool assumes there (BLANK_Y_RULING)
+  const Dim yr = frame.yrulingOr(Page::BLANK_Y_RULING);
+  RuledRange lines(MIN_DIM, frame.yForLine(std::min(line0, line1), yr), MAX_DIM,
+      frame.yForLine(std::max(line0, line1) + 1, yr), frame.xRuling, yr, frame);
   return overlapRuled(lines, s);
 }
 
 bool RuledSelector::sweepOwns(Element* s) const
 {
   const RulingFrame& f = selection->ruling;
-  if(!(f.yRuling > 0))
-    return true;
   if(sameRulingOnly && f.region != selection->page->regionAt(s->com()))
     return false;
   return inkBelongsToLines(f, sweepLine0, sweepLine1, s);

@@ -378,7 +378,7 @@ struct RuledRange
 
 // Does `s` belong to one of the lines [line0, line1] of `frame`, as ruled select assigns ink to lines?  A
 //  stroke under 1.75 lines tall by its com, a taller one by any of its ink in those lines, an image or text
-//  by its box (overlapRuled()).  True for any ink when the frame has no y ruling: there are no lines then.
+//  by its box (overlapRuled()).  Blank paper: BLANK_Y_RULING lines, as for every ruled tool.
 //  The ruled erasers' line rule (pen-and-tools.md); the caller checks the ruling (region) itself.
 bool inkBelongsToLines(const RulingFrame& frame, int line0, int line1, Element* s);
 
@@ -399,8 +399,8 @@ public:
   bool sameRulingOnly = true;
   // the ruled eraser only: the pointer's capsule (path select's hit test, SweepHit) decides what is
   //  touched, and of that only ink belonging to one of the lines the capsule spans this event is taken
-  //  (sweepOwns(): the line ruled select gives it).  On a frame without a y ruling there are no lines to
-  //  belong to and the capsule alone decides.  pen-and-tools.md, "The ruled stroke eraser".
+  //  (sweepOwns(): the line ruled select gives it).  Blank paper has the BLANK_Y_RULING lines.
+  //  pen-and-tools.md, "The ruled erasers: exact hit, then the line rule".
   bool useSweep = false;
   SweepHit sweep;
   // moves the capsule on to `pos`, spanning lines [line0, line1] of the selection's ruling, without
