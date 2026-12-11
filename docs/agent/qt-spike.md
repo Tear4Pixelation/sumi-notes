@@ -1192,16 +1192,16 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
   `exclude` applied). The raw string starts with a newline, so it is trimmed: `QXmlStreamReader` rejects an
   XML declaration that is not first, and the list came back empty.
 - **Catalog.** `SettingsCatalog.js` (Hiki's `SettingsCatalog.kt`) places each pref on a page and section and
-  gives it aliases (`keywords`). Pages: Pages, Pen & Touch, Ruled Tools, Shapes (Writing); Interface,
-  Library, Advanced, About (App). A pref the catalog does not list still shows, on its `group`'s page under
+  gives it aliases (`keywords`). Pages (restructure 2026-12-11, below): General, Pen & Touch, Paper, Tools,
+  Library & Saving (Settings); Advanced, About (App). A pref the catalog does not list still shows, on its `group`'s page under
   Other, found by its own texts. `showAdvPrefs` is hidden (everything shows). The ugui buttons became rows:
   Reset Prefs is Reset preferences and Clear document settings, Config Edit is "Edit a config value"
   (key, then value, via `configValueText`/`setConfigValue`), About Sumi is the About page, which also has
   Help (`openHelp`; CMake copies `Intro.svg` beside the executable, where `appDir` points).
 - **Dependencies:** a catalog entry's `requires` lists prefs that must be non-zero; while one is off the
-  row is at 38%, not interactive, and its supporting text says what it needs. Listed: the shape snaps and
-  scratch-out under Snap to shape after holding, Scratch-out eagerness also under Scratch out without
-  holding, Minimum reflow word break under Insert space reflow.
+  row is at 38%, not interactive, and its supporting text says what it needs (`requireTitles` names a key by
+  the row the person sees: `shapeSnapDelay` is "Hold to make a shape"). Listed: triangles, zigzags and
+  Scratch out to erase under Hold to make a shape, Word gap under Wrap words to next line.
 - **Translation:** pref titles, descriptions and choice labels go through the core's `_()`
   (`SumiHost::translate`), except `docFileExt`'s extensions. The catalog's own texts are English only.
 - **Writing applies at once** (no OK, as the ugui tool popups): `setPrefInt/Float/String` write through
@@ -1226,10 +1226,11 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
 - Sizes are Hiki's (dialog = window less 80 up to 1120 x 840; full screen below 840 with a 280 sidebar;
   list and page take turns below 760, the page with a back arrow). The agent display is fixed at
   1280 x 720, so the narrow modes were checked by raising the two thresholds in a throwaway build.
-- **Check for update** (About, `checkUpdate`) is the ugui Preferences button: `SumiHost::checkForUpdate` ->
-  `updateCheck(true)`; the answer is the core's message box ("You have the latest version of Sumi.", the
-  new-version question, or a connection/parse error). It still asks styluslabs.com (a decision the
-  rename left open). It never answered in either app before: see "Quit, Discard Changes, library, recent".
+- **No update check** (removed 2026-12-11, user decision): it asked Stylus Labs' Write feed
+  (`styluslabs.com/write/versions.xml`), the wrong product. Gone in both apps: the `updateCheck` pref and
+  defaults, `ScribbleApp::updateCheck` and its thread, the ugui Check for Update button and action,
+  `SumiHost::checkForUpdate`. Old configs still carry `updateCheck`/`lastUpdateCheck`; unknown keys are
+  skipped on load. Bring one back only with a Sumi feed.
   The About page's first row names the version as the ugui About box does (`ScribbleApp::versionText()`,
   "Sumi 3 · Build <rev>, <date>").
 - **Reset preferences** and **Clear document settings** ask first (`ConfirmDialog`, destructive, Cancel):
@@ -1240,6 +1241,82 @@ menu's Preferences open it (`shortcutOverrides`, the menu entry's `onTriggered`)
   ugui `openPreferences()` warning ("Preferences will not be saved because some were set from command
   line.") as a message box (`SumiHost::preferencesOpened`). It used to fail silently.
 - Left out: translating the catalog's texts. The help document is still Write's.
+
+### Settings restructure (2026-12-11)
+
+From the survey proposal ("Settings Restructure and Sensible Defaults") with the user's decisions:
+
+- **Layout.** General (Theme, Show tabs while writing, Pen cursor; Haptics, Keep screen on), Pen & Touch
+  (One finger, Two fingers, Swipe from edge; Pen button; Palm rejection; Mouse; Smoothing, Curve fitting,
+  Store fewer points), Paper (Page size; Pages grow as you write, Blank lines below writing; Scroll pages),
+  Tools (shapes, scratch-out, eraser, highlighter, selection toolbar, insert space), Library & Saving
+  (Library folder, Open where I left off, Cover shows first page; Choose a theme for new notebooks; Ask
+  before saving; PDF import quality), then **Advanced as its own page** (user decision: not inline sections,
+  not a switch - a switch would hide rows from search): exact numbers (palm size, hold seconds, line
+  tolerance, word gap, line height on blank paper...), display experiments, file format, the autosave row
+  (left as it was: another agent replaces autosave with a journal), whiteboard server, troubleshooting.
+- **Renames** are in `prefInfoXML` itself (one line each, student words), so the ugui Preferences get them
+  too; each renamed text that `strings.xml` had changed there under the same name (the zh-CN translation
+  stays on the name), then `make res_strings.cpp`. Shared words (Pan, None, Custom) were not touched.
+- **Stroke settings stay separate** (user decision): Smoothing (live averaging; max now 10, was 100),
+  Curve fitting (live stair-step rounding), Store fewer points (finished-stroke thinning) each with one
+  line saying what it does; the legacy live `inputSimplify` is on Advanced as "Drop points while drawing (old)".
+- **Composite rows** (`kind: "composite"` in `SettingsCatalog.js`): one control over several config keys,
+  `read(io)` / `write(value, io)` through `canvas.prefValue`/`setPref`. No key changed and nothing is
+  migrated: an old config simply shows as the nearest choice (none selected if it matches none).
+  `SettingsDialog.makeRow` gives a composite a pref of its own making (`bool` for `control: "switch"`, else
+  `int` with its `choices`), so SettingRow picks the control exactly as for a pref. The keys they stand for
+  are in `hidden`:
+  - Pages grow as you write: Off = `growWithPen` 0 (the directions are kept, **insert space still grows
+    down**: `growPage()` checks `growDown`/`growRight` for every caller, `growWithPen` only gates writing);
+    Down = trigger on, down; Down and right = all three on.
+  - Scratch out to erase: Off / When holding / On lift, careful / On lift. **`liftScratchOutLevel` 0 is new
+    and means off, held or not** (`snapStroke()`'s Scribble case returns false, the lift check needs level > 0);
+    the ugui enum gained Off too. When holding = `liftScratchOut` 0.
+  - Palm rejection Off/Normal 140/Strict 100 (`palmThreshold`, mobile only via `needsPref`); Hold to make a
+    shape Off/Quick 0.5/Normal 0.8/Slow 1.2 s; Straighten lines on/off (`shapeAngleSnap` 0 or its default);
+    PDF import quality Sharp 300 PNG / Balanced 150 PNG / Small files 150 JPEG; Show tabs while writing
+    (`topTabBar` 2 or 1); Open where I left off (`reopenLastDoc`, every platform - the pref is desktop only).
+- **Open where I left off** = `reopenLastDoc` for both halves: in the Qt host `restoreTabs()` runs only when
+  it is on (off: the app starts in the library with no tabs), and the ugui mobile code that sets the key
+  behind the user's back (doc list shown / doc loaded) is `#if !SUMI_QT_HOST`. Default now on.
+- **Theme follows the system** (user decision; chrome only, the new palette stays on hold): `uiTheme` 0 =
+  System is the new default (1 dark, 2 light as before). `ScribbleApp::isLightTheme()` reads
+  `ScribbleApp::systemLightTheme`, which the Qt host sets from `QStyleHints::colorScheme()` when the core
+  starts and on `colorSchemeChanged` (`SumiHost::setSystemLightTheme`, which reloads the config so the canvas
+  fill follows); an Unknown scheme (cage, many Linux desktops) counts as light. The ugui app never sets it,
+  so System is dark there, as its old default.
+- **Defaults changed:** `uiTheme` 0, `reopenLastDoc` 1, `thumbFirstPage` 1, `keepScreenOn` 1 on mobile in the
+  Qt host only (SDL's screensaver call keeps it on for as long as the ugui app runs), `liftScratchOutLevel`
+  meaning above. Autosave untouched.
+- **iPad: one finger scrolls from the first launch** (`SumiHost::assumePenDevice`, called on `iosIsPad()` when
+  the core is up): what ScribbleInput does when it first sees a pen (`penType` detected, `singleTouchMode`
+  and `mouseMode` Pan), done up front; nothing once `penType` is set, so a user's later choice stays.
+- **Keep screen on while writing** (`keepScreenOn`, mobile): `Main.qml` `keepAwake` (core ready, a document
+  shown, the pref on) -> `SumiCanvas::setKeepAwake` -> `iosSetIdleTimerDisabled`. No Android Qt build yet.
+- **Hidden as dead in the Qt host:** `useWintab`, `screenDPI`, `docListSiloed`, `sRGB` (no user reason),
+  `backKeyEnabled`, `volButtonMode` (SDL Android paths; there is no Android Qt build to wire them into), plus
+  the old `linuxWayland`, `glRender`, `undoCircleSteps`.
+- **`themeAskOnNew`** got a `<pref>` (Library & Saving > New notebooks).
+- **First-run page size prompt** says "Settings > Paper" in the Qt host.
+
+### Per-tool quick settings (2026-12-11)
+
+- **Eraser row:** the three sizes first (bars relative to each other, `MainWindow::ERASER_RADII` 3/7/12 through
+  `SumiHost::eraserWidth*`; `MainWindow::setEraserWidth` sets the radius and config `eraserWidth`), then the
+  modes; phone: an "Eraser size" segment in QuickSettingsMenu.
+- **Pen and marker:** Draw Lines moved from More onto the row. **Tape:** a Solid Tape toggle for new strips
+  (new config `tapeSolid`, passed to `Element::createTape`; a tap on a strip still flips it) and its More
+  shows only the line offset. **Laser:** no More (nothing there applies to a fading stroke). The tool comes
+  from the new `PenState::drawTool`.
+- **Eraser, Select, Shapes, Insert space** get a More button opening `ToolSettingsMenu.qml`: the catalog
+  rows of that tool (Erase on pictures; Selection toolbar, Plain lasso; Hold to make a shape, Straighten
+  lines, Keep new shape selected; Wrap words, Delete ink when closing space) and "All settings…" (Tools).
+  It writes through the same catalog functions as Settings. `MenuChoiceButton.qml` is PenOptionsMenu's old
+  inline ChoiceButton, shared.
+- **View menu > Draw with Finger:** `singleTouchMode` Draw (2) / Pan (1), the one input setting people flip
+  while working.
+- Trap (again): `{ revision; return ... }` bindings never re-evaluate; write `revision >= 0 && ...`.
 
 ## Home screen (`HomeScreen.qml`, `DocumentCard.qml`)
 

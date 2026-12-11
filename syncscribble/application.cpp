@@ -1503,7 +1503,8 @@ void Application::hostRender(const int* rects, int paneCount, int fbHeight)
 // What ScribbleWidget's handler and SvgGui's pointer translation do for an SDL window, done here directly:
 //  the ugui window is never laid out, so SvgGui cannot hit test into it.  x, y are the window's logical
 //  pixels relative to the pane's item, whose top left is the area's origin (hostRender).
-void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure)
+void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned int buttons, float x, float y, float pressure,
+    float tiltX, float tiltY)
 {
   ScribbleArea* area = hostPaneArea(pane);
   ScribbleView* view = area;
@@ -1552,6 +1553,11 @@ void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned
   event.tfinger.x = x*gui->inputScale;
   event.tfinger.y = y*gui->inputScale;
   event.tfinger.pressure = pressure;
+  // a pen's tilt rides in dx/dy, where ScribbleInput::sdlEvent reads it (a touch's are its contact size)
+  if(isPen) {
+    event.tfinger.dx = tiltX;
+    event.tfinger.dy = tiltY;
+  }
   bool handled = view->scribbleInput->sdlEvent(gui, &event);
   // a press or release can change what the UI shows (undo, the selection) whether or not the input layer
   //  reports it handled; the doc's refresh is what flushes that to MainWindow::refreshUI

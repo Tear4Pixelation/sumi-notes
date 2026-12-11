@@ -32,6 +32,7 @@ public:
   //  goes back into the pen's list in line heights (docs/agent/pen-and-tools.md, relative pen width)
   int penWidthPresetTest();
   int penSelectionTest();
+  int undoSelectionTest();
   int penWidthWriteTest();
   // equal pens compare equal whatever their padding holds (memcmp did not), and the pen toolbar's
   //  per-refresh early-out still follows a new color and a recolored page
@@ -111,6 +112,10 @@ public:
   // pen-up simplification: Off bit-identical, every preset within its tolerance for every pen kind, and a
   //  simplified stroke still erases, undoes, takes a new width and survives save/reload
   int strokeSimplifyTest();
+  // Tilt the chisel (ScribblePen::TIP_TILT): the fixed nib's outline bit for bit as before, a tilted pen's
+  //  nib across the lean, read back by toPenPoints() and kept through a width change, tilt kept by the
+  //  smoothing filter, and the first tilted pen sample sets penReportsTilt
+  int tiltChiselTest();
   // hold-to-snap: a held stroke becomes a shape, the rest of the gesture scales it, and the shape as
   // recognized is its own undo step; a held scratch-out erases what it covers
   int shapeSnapTest();

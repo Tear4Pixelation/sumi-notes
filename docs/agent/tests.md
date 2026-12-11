@@ -230,6 +230,12 @@ text fragment both fail it.
   paths were never exercised and both corresponding mutations passed - the extra strokes exist
   precisely because of that.
 
+- `ScribbleTest::tiltChiselTest()` - Tilt the chisel (pen-and-tools.md): the fixed nib's outline against
+  the old `addChiselSubpath()` formula written out inline (bit for bit), tilt ignored without `TIP_TILT`,
+  a tilted pen's nib read back across the lean by `toPenPoints()` and kept through `scaleWidth()`, no tilt
+  data drawing the fixed nib, `LowPassIIR` keeping tilt, and `penReportsTilt` set only by a tilted pen
+  sample. The turned-nib and filter checks fail against the code before it.
+
 - `ScribbleTest::curveFitTest()` - drives `ie()` with samples taken off a circular arc and **rounded to
   whole units**, which is the lattice the curve fit exists to compensate for, and measures the committed
   stroke's median turn angle and its RMS residual against a circle fitted to its own points. It uses a

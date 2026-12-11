@@ -45,6 +45,14 @@
 ScribbleApp* ScribbleApp::app = NULL;
 MainWindow* ScribbleApp::win = NULL;
 ScribbleConfig* ScribbleApp::cfg = NULL;
+bool ScribbleApp::systemLightTheme = false;
+
+// uiTheme: 0 = the system's, 1 = dark, 2 = light (chrome only: the paper is never themed by it)
+bool ScribbleApp::isLightTheme()
+{
+  int theme = cfg ? cfg->Int("uiTheme") : 0;
+  return theme == 2 || (theme == 0 && systemLightTheme);
+}
 Dim ScribbleApp::topInset = 0;
 Dialog* ScribbleApp::currDialog = NULL;
 Uint32 ScribbleApp::scribbleSDLEvent = 0;
@@ -338,13 +346,6 @@ void ScribbleApp::init()
   onLoadFile("");  // this will call populateRecentFiles();
   //scribbleDoc->activeArea->setFocus();
 
-  // update check
-#if ENABLE_UPDATE
-  if(cfg->Bool("updateCheck")
-      && cfg->Int("lastUpdateCheck") + cfg->Int("updateCheckInterval") < int(mSecSinceEpoch()/1000))
-    updateCheck(false);
-#endif
-
   // testing
 #ifdef SCRIBBLE_TEST
   if(StringRef(runType).endsWith("test")) {
@@ -358,8 +359,13 @@ void ScribbleApp::init()
   removeDir(tempPath.c_str(), false);
 
   initLibrary();
-  // the open tabs come back unloaded - each one is just a path until it is shown (editortabs.cpp)
+  // the open tabs come back unloaded - each one is just a path until it is shown (editortabs.cpp).  In the Qt
+  //  host reopenLastDoc is "Open where I left off" for both: off, the app starts in the library with no tabs
+#if SUMI_QT_HOST
+  if(outDoc.empty() && cfg->Bool("reopenLastDoc"))
+#else
   if(outDoc.empty())
+#endif
     restoreTabs();
   // setupUI() applied topTabBar before there was a library, and on iOS no library means no tabs, so no
   //  bar (topBarMode() is 0): it stayed off until Preferences OK applied it again
@@ -620,7 +626,7 @@ void ScribbleApp::loadConfig()
   AndroidHelper::acceptVolKeys = cfg->Int("volButtonMode") != 0;
 #endif
   // do this here avoids need for restart to change theme
-  bool lightTheme = cfg->Int("uiTheme") == 2;
+  bool lightTheme = isLightTheme();
   if(lightTheme) {
     win->node->addClass("light");
     gui->setWindowXmlClass("light");  // for new windows and dialogs
@@ -1065,10 +1071,6 @@ bool ScribbleApp::sdlEventHandler(SDL_Event* event)
           win->iapButton->setVisible(false);
         win->redraw();
       }
-#if ENABLE_UPDATE
-      else if(event->user.code == UPDATE_CHECK)
-        updateInfoReceived((char*)event->user.data1);
-#endif
 #if PLATFORM_ANDROID
       else if(event->user.code == APP_SUSPEND) {
         appSuspending();
@@ -1885,8 +1887,12 @@ void ScribbleApp::askDefaultPageSize()
   bool letterFirst = localeUsesLetter();
   std::string a4 = _("A4 (210 × 297 mm)"), letter = _("Letter (8.5 × 11 in)");
   std::vector<std::string> buttons = letterFirst ? std::vector<std::string>{letter, a4} : std::vector<std::string>{a4, letter};
-  std::string choice = messageBox(Question, _("Page size"),
-      _("Which paper size should new pages use?\n\nThis can be changed later under Preferences > General."), buttons);
+#if SUMI_QT_HOST  // the Qt Settings' page for it (sumi-qt/qml/SettingsCatalog.js)
+  const char* question = _("Which paper size should new pages use?\n\nThis can be changed later under Settings > Paper.");
+#else
+  const char* question = _("Which paper size should new pages use?\n\nThis can be changed later under Preferences > General.");
+#endif
+  std::string choice = messageBox(Question, _("Page size"), question, buttons);
   // dismissed without an answer: the size the locale suggests is still better than the screen's
   bool useLetter = choice == letter || (choice != a4 && letterFirst);
   int preset = useLetter ? 3 : 5;
@@ -2394,8 +2400,10 @@ bool ScribbleApp::openOrCreateDoc(bool cancelable)
 bool ScribbleApp::openOrCreateDocTagged(bool cancelable)
 {
   backToDocList = true;
+#if !SUMI_QT_HOST  // the Qt host's reopenLastDoc is the user's "Open where I left off", never set for them
   if(!cancelable && PLATFORM_MOBILE)
     cfg->set("reopenLastDoc", false);
+#endif
   execTagDocList(false);
   int res = tagDocList ? tagDocList->result : TagDocList::REJECTED;
   std::string filename = tagDocList ? tagDocList->selectedFile : "";
@@ -2433,8 +2441,10 @@ bool ScribbleApp::openOrCreateDocClassic(bool cancelable)
 {
   backToDocList = true;
   // on Android, reopenLastDoc is not a user pref, but determined by whether user was viewing doc vs. doc list
+#if !SUMI_QT_HOST
   if(!cancelable && PLATFORM_MOBILE)
     cfg->set("reopenLastDoc", false);
+#endif
   // let's always allow doc list to be closed on desktop
   std::string filename = execDocumentList(DocumentList::OPEN_DOC, NULL, cancelable || !PLATFORM_MOBILE);
   int res = documentList ? documentList->result : DocumentList::REJECTED;
@@ -2807,7 +2817,7 @@ bool ScribbleApp::doOpenDocument(IOStream* filestrm)
   }
   if(res == Document::LOAD_OK || res == Document::LOAD_EMPTYDOC) {
     onLoadFile(activeDoc()->fileName());
-#if PLATFORM_MOBILE
+#if PLATFORM_MOBILE && !SUMI_QT_HOST  // in the Qt host it is the user's setting ("Open where I left off")
     cfg->set("reopenLastDoc", true);
 #endif
     return true;
@@ -4335,102 +4345,6 @@ void ScribbleApp::sendDocument()
     sendFile(_("See attached file"), activeDoc()->fileName());
 }
 
-/// Update check
-
-void ScribbleApp::updateCheck(bool userreq)
-{
-#if ENABLE_UPDATE
-  if(updateSocket != -1)  // this may happen in syncClearUndone()
-    return;  //SDL_WaitThread(updateThread, NULL);
-  userUpdateReq = userreq;
-  std::thread updateThread(updateThreadFn, (void*)this);  //updateThread = SDL_CreateThread(updateThreadFn, "Write_updateThread", (void*)this);
-  updateThread.detach();  //SDL_DetachThread(updateThread);
-#endif
-}
-
-#if ENABLE_UPDATE
-
-int ScribbleApp::updateThreadFn(void* _self)
-{
-  ScribbleApp* self = static_cast<ScribbleApp*>(_self);
-  constexpr int RECV_BUFF_LEN = 1<<20;
-  char* recvBuff = new char[RECV_BUFF_LEN];
-  char* recvPtr = recvBuff;
-  self->updateSocket = unet_socket(UNET_TCP, UNET_CONNECT, UNET_NOBLOCK, "www.styluslabs.com", "80");
-  if(self->updateSocket != -1) {
-    if(unet_select(-1, self->updateSocket, 4) == UNET_RDY_WR) {
-      std::string req = fstring("GET /write/versions.xml?force=%d&sc=%d HTTP/1.1\r\nHost: www.styluslabs.com\r\n"
-          "Connection: close\r\nUser-Agent: %s\r\n\r\n",
-          self->userUpdateReq ? 1 : 0, cfg->Int("strokeCounter"), self->httpUserAgent.c_str());
-      unet_send(self->updateSocket, req.data(), req.size());
-      while(unet_select(self->updateSocket, -1, 4) == UNET_RDY_RD) {
-        int n = unet_recv(self->updateSocket, recvPtr, RECV_BUFF_LEN - (recvPtr - recvBuff) - 1);
-        if(n <= 0)
-          break;
-        recvPtr += n;
-      }
-    }
-    unet_close(self->updateSocket);
-    self->updateSocket = -1;
-  }
-
-  *recvPtr = '\0';
-  SvgGui::pushUserEvent(scribbleSDLEvent, UPDATE_CHECK, (void*)recvBuff);
-  return 0;
-}
-
-void ScribbleApp::updateNotify(const char* msg, int level)
-{
-  if(userUpdateReq)
-    messageBox(level == 0 ? Info : Warning, _("Update Check"), msg);
-  //userUpdateReq = false;
-#ifdef SCRIBBLE_TEST
-  SCRIBBLE_LOG("Update Check: %s\n", msg);
-#endif
-}
-
-void ScribbleApp::updateInfoReceived(char* updateData)
-{
-  pugi::xml_document updateInfo;
-  pugi::xml_node node;
-  StringRef updateStr(updateData);
-  int contentpos = updateStr.find("\r\n\r\n");
-  if(!updateData[0] || contentpos < 0)
-    updateNotify(_("Error connecting to update server."), 1);
-  else if(!updateInfo.load(updateData + contentpos + 4)
-      || !(node = updateInfo.child("rss").child("channel").child("item")))
-    updateNotify(_("Error parsing update information from server."), 1);
-  else {
-    cfg->set("strokeCounter", 0);
-    cfg->set("lastUpdateCheck", int(mSecSinceEpoch()/1000));
-    // see if a new version is available
-    if(node.child("sl:version").text().as_int(0) <= SCRIBBLE_VERSION_SERIAL)
-      updateNotify(_("You have the latest version of Sumi."), 0);
-    else {
-      // no automatic update for now - just prompt to go to download page
-      auto choice = messageBox(Question, _("Sumi Update"),
-          _("A new version of Sumi is available.  Would you like to open the download page?"), {_("Yes"), _("No")});
-      if(choice == _("Yes"))
-        openURL("http://www.styluslabs.com/download/");
-    }
-  }
-  delete[] updateData;
-
-#ifdef Q_OS_WIN
-    QNetworkReply* dlreply;
-    // download the update ... I guess for now we'll just write out to file when everything has been received
-    // if we are too old, must download full install
-    pugi::xml_node enclosure = node.find_child_by_attribute("enclosure", "class", "win_update");
-    if(enclosure.attribute("sl:minversion").as_int(0) > SCRIBBLE_VERSION_SERIAL)
-      dlreply = qNetMgr->get(QNetworkRequest(QUrl(
-          node.find_child_by_attribute("enclosure", "class", "win_full").attribute("url").as_string())));
-    else
-      dlreply = qNetMgr->get(QNetworkRequest(QUrl(enclosure.attribute("url").as_string())));
-    connect(dlreply, SIGNAL(finished()), this, SLOT(updateDownloaded()));
-#endif
-}
-#endif  // ENABLE_UPDATE
-
 /// Shared whiteboard
 #include "syncdialog.h"
 
@@ -4918,52 +4832,6 @@ void ScribbleApp::dismissNotify()
   if(notifyBar)
     notifyBar->setVisible(false);
 }
-
-// update check
-
-#ifdef Q_OS_WIN
-void MainWindow::updateDownloaded()
-{
-  QNetworkReply* reply = qobject_cast<QNetworkReply*>(sender());
-  if(reply->error() == QNetworkReply::NoError) {
-    // assume this is a download request
-    // is there any reason to let filename be variable?
-    std::string updaterpath = QApplication::applicationDirPath() + "/write_update.exe";
-    QFile file(updaterpath);
-    if(!file.open(QIODevice::WriteOnly)) {
-      updateNotify("Error saving update installer to " + updaterpath
-            + ". You may need to run Sumi as an administrator to perform update.");
-      goto cleanup;
-    }
-    file.write(reply->readAll());
-    file.close();
-    // don't bug user until next week if they cancel the update
-    cfg->set("lastUpdateCheck", int(mSecSinceEpoch()/1000));
-    // ask user if they want to install update
-    pugi::xml_node node = updateInfo.child("rss").child("channel").child("item");
-    QMessageBox msgbox(QMessageBox::Question, tr("Update Available"),
-        tr("A new version of Sumi is available, would you like to update now?\n\n")
-        + node.child_value("description"));
-    QPushButton* updatebtn = msgbox.addButton(tr("Update Now"), QMessageBox::AcceptRole);
-    msgbox.addButton(tr("Skip Update"), QMessageBox::RejectRole);
-    msgbox.setDefaultButton(updatebtn);
-    msgbox.exec();
-    // quit() doesn't appear to generate call to closeEvent
-    if(msgbox.clickedButton() != updatebtn || !maybeSave()) {
-      QMessageBox::information(this, "Update Skipped", "To update later, select \"Check for Update\" from the "
-          "Help menu.  Automatic update check can be disabled in Preferences.");
-      goto cleanup;
-    }
-    // launch the updater and exit
-    QProcess::startDetached(updaterpath, std::stringList());
-    QApplication::quit();
-  }
-  else
-    updateNotify("Error downloading update from " + reply->url().path());
-cleanup:
-  reply->deleteLater();
-}
-#endif
 
 #ifdef SCRIBBLE_TEST
 // an alternative to this is TESTSOURCES= in Makefile.common

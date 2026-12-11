@@ -51,6 +51,9 @@ public:
   void showOptionsRow(int modeType);
   void setEraserMode();
   void setEraserWidth(int idx);
+  // the eraser size presets (ERASER_RADII, screen units), for the Qt host's eraser row
+  static int eraserWidthCount();
+  static Dim eraserRadius(int idx);
 
   void togglePenToolbar();
   void toggleFullscreen();
@@ -168,7 +171,6 @@ public:
   Action* actionEditImage;  // the crop dialog on the one selected image (screenshot.md)
   Action* actionSmart_Scale;  // Resize Handwriting (smart-scale.md), on the selection popup only
   Action* actionUngroup;
-  Action* actionUpdateCheck;
   Action* actionFree_Eraser;
   Action* actionPrevious_View;
   Action* actionNext_View;

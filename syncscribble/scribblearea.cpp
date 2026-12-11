@@ -950,6 +950,40 @@ bool ScribbleArea::clearTempSelection()
   return false;
 }
 
+ScribbleArea::HeldSelection ScribbleArea::holdSelection() const
+{
+  HeldSelection held;
+  // a ruling region or a passive selection is not ink the user picked; those clear as before
+  if(!currSelection || regionSelector || currSelection->selMode == Selection::SELMODE_PASSIVE)
+    return held;
+  held.page = currSelection->page;
+  held.strokes.assign(currSelection->strokes.begin(), currSelection->strokes.end());
+  return held;
+}
+
+bool ScribbleArea::restoreSelection(const HeldSelection& held)
+{
+  if(held.strokes.empty() || currSelection || page(currPageNum) != held.page)
+    return false;
+  // pointer comparison only: an element the step removed may already be freed
+  std::vector<Element*> present;
+  for(Element* child : static_cast<Element*>(held.page->contentNode->ext())->children()) {
+    if(std::find(held.strokes.begin(), held.strokes.end(), child) != held.strokes.end())
+      present.push_back(child);
+  }
+  if(present.empty())
+    return false;
+  currSelection = new Selection(currPage);
+  currSelPageNum = currPageNum;
+  new RectSelector(currSelection, mZoom, true);
+  for(Element* element : present)
+    currSelection->addStroke(element);
+  currSelection->shrink();
+  dirtyScreen(currSelection->getBGBBox());
+  uiChanged(UIState::SelChange);
+  return true;
+}
+
 void ScribbleArea::selectAll(Selection::StrokeDrawType drawtype)
 {
   clearSelection();
@@ -1697,7 +1731,7 @@ void ScribbleArea::updateTapeInProgress(Point pos)
     scribbleDoc->updateCurrStroke(currStroke->bbox());
     currStroke->deleteNode();
   }
-  currStroke = Element::createTape(tapeStart, pos, tapeWidth, tapeColor);
+  currStroke = Element::createTape(tapeStart, pos, tapeWidth, tapeColor, cfg->Bool("tapeSolid"));
   scribbleDoc->updateCurrStroke(currStroke->bbox());
 }
 
@@ -2201,6 +2235,9 @@ bool ScribbleArea::snapStroke()
   switch(result.kind) {
   case shaperec::Kind::Scribble:
   {
+    // liftScratchOutLevel 0: scratch-out is off, held or not (the stroke stays ink)
+    if(cfg->Int("liftScratchOutLevel") <= 0)
+      return false;
     std::vector<Point> area;
     for(const shaperec::Vec2& pt : result.points)
       area.push_back(toPage(pt));
@@ -4115,8 +4152,10 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     if(!cfg->Bool("dropFirstPenPoint") || event.source != INPUTSOURCE_PEN) {
       if(centerOnLine) {
         // two points at fixed pressure: the second is replaced by every move
-        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
-        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
+        // at fixed pressure, but with the pen's tilt, which a tilted chisel's nib follows
+        const InputPoint& sample = event.points[0];
+        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
+        builder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
       }
       else {
         StrokePoint sample(pos.x, pos.y,
@@ -4403,10 +4442,11 @@ void ScribbleArea::doMoveEvent(const InputEvent& event)
       pos = static_cast<const Element*>(gestureFrame.region)->regionParams().clampInside(pos);
     if(currPen()->hasFlag(ScribblePen::CENTER_ON_LINE)) {
       // one segment from the press to the pen: the end point is replaced on every move
+      const InputPoint& sample = event.points[0];
       scribbleDoc->strokeBuilder->removePoints(1);
       if(scribbleDoc->strokeBuilder->getPath()->empty())
-        scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
-      scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, 0, 0, event.t));
+        scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
+      scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y, 1, sample.tiltX, sample.tiltY, event.t));
     }
     else
       scribbleDoc->strokeBuilder->addInputPoint(StrokePoint(pos.x, pos.y,
@@ -4922,7 +4962,7 @@ void ScribbleArea::doReleaseEvent(const InputEvent& event)
     //  detection gives the writing back with the scribble over it
     Selection scratchedOut(currPage, Selection::STROKEDRAW_NONE);
     bool scratchOutDetected = false;
-    if(!snapActive && snapSamples.size() > 2 && cfg->Bool("liftScratchOut"))
+    if(!snapActive && snapSamples.size() > 2 && cfg->Bool("liftScratchOut") && cfg->Int("liftScratchOutLevel") > 0)
       scratchOutDetected = scratchOutOnLift(scratchedOut);
     stopShapeSnap();
     if(snapActive) {

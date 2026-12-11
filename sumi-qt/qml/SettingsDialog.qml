@@ -42,7 +42,7 @@ T.Popup {
     // --- the model: pages of sections of rows, built when the dialog opens ---
     // row: {key, kind ("pref", "action", "info"), pref (the core's), title, description, haystack, pageId}
     property var pages: []
-    property string currentPageId: "pages"
+    property string currentPageId: "general"
     readonly property var currentPage: pages.find(page => page.id === currentPageId) || null
     property int revision: 0          // a pref was written: every row reads its value again
     property bool pageShown: false    // narrow: the page instead of the list
@@ -115,6 +115,13 @@ T.Popup {
         const kind = info.kind || "pref"
         if (kind === "pref" && !pref)
             return null  // another platform's
+        // a composite stands for several keys: a pref of its own making, so the row picks its control as for a
+        //  pref (a switch, a button group, a menu); its value comes from the catalog's read()
+        if (kind === "composite") {
+            if (info.needsPref && !prefInfo[info.needsPref])
+                return null  // the keys it stands for are another platform's
+            pref = { name: key, type: info.control === "switch" ? "bool" : "int", choices: info.choices || null }
+        }
         if (pref && pref.choices && info.omitChoices) {
             pref = Object.assign({}, pref)
             pref.choices = pref.choices.filter(choice => info.omitChoices.indexOf(Number(choice.value)) < 0)
@@ -126,6 +133,7 @@ T.Popup {
         const requires = (info.requires || []).filter(name => !!prefInfo[name])
         return { key: key, kind: kind, pref: pref || null, title: title, description: description,
             danger: !!info.danger, pageId: page.id, requires: requires, valueAlias: info.valueAlias || null,
+            composite: kind === "composite" ? info : null,
             haystack: Catalog.normalize([title, description, choices, info.keywords || ""].join(" ")) }
     }
 

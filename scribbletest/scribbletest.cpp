@@ -1119,6 +1119,57 @@ int ScribbleTest::penSelectionTest()
   return nbad;
 }
 
+// Undo and redo keep the selection when its elements survive the step (pen-and-tools.md, "Selection across undo")
+int ScribbleTest::undoSelectionTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: undo selection: %s\n", what); }
+  };
+  ScribbleApp* app = scribbleDoc->app;
+  scribbleDoc->newDocument();
+  int oldDrawTool = scribbleMode->drawTool;
+  ScribblePen oldPen = *app->getPen();
+  scribbleMode->drawTool = ScribbleMode::DRAWTOOL_PEN;
+  app->setPen(ScribblePen(Color::BLUE, 3));
+  scribbleMode->setMode(MODE_STROKE);
+  ie(120, 160, 0, pen, press);  ie(300, 160, 0, pen);  ie(0, 0, 0, pen, release);
+  Element* first = scribbleArea->currPage->strokeCount() == 1 ? *scribbleArea->currPage->children().begin() : NULL;
+  ie(120, 260, 0, pen, press);  ie(300, 260, 0, pen);  ie(0, 0, 0, pen, release);
+  check(first && scribbleArea->currPage->strokeCount() == 2, "two strokes drawn");
+  if(!first)
+    return nbad + 1;
+
+  // the unrelated change (the second stroke) is undone: the first stroke stays selected
+  scribbleArea->selectTapped(first);
+  check(scribbleArea->hasSelection(), "the first stroke is selected");
+  scribbleDoc->doUndoRedo(false);
+  check(scribbleArea->currPage->strokeCount() == 1, "the second stroke was undone");
+  check(scribbleArea->hasSelection() && scribbleArea->selection()->count() == 1
+      && scribbleArea->selection()->strokes.front() == first, "undoing another stroke keeps the selection");
+  scribbleDoc->doUndoRedo(true);
+  check(scribbleArea->currPage->strokeCount() == 2, "redone");
+  check(scribbleArea->hasSelection() && scribbleArea->selection()->count() == 1, "redo keeps it too");
+
+  // both selected, the creation of one undone: only the survivor stays selected
+  scribbleArea->selectAll();
+  check(scribbleArea->selection() && scribbleArea->selection()->count() == 2, "both selected");
+  scribbleDoc->doUndoRedo(false);
+  check(scribbleArea->hasSelection() && scribbleArea->selection()->count() == 1
+      && scribbleArea->selection()->strokes.front() == first, "the removed stroke drops out of the selection");
+
+  // the selected stroke's own creation undone: nothing left, selection cleared
+  scribbleDoc->doUndoRedo(false);
+  check(scribbleArea->currPage->strokeCount() == 0, "the first stroke was undone");
+  check(!scribbleArea->hasSelection(), "undoing the selected stroke's creation clears the selection");
+
+  scribbleDoc->clearSelection();
+  scribbleMode->drawTool = oldDrawTool;
+  app->setPen(oldPen);
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 // A pen's width is written by the width control and by nothing else (pen-and-tools.md, "Pen width is
 //  written in one place").  Each block below is a path that used to write it.
 int ScribbleTest::penWidthWriteTest()
@@ -5413,6 +5464,105 @@ int ScribbleTest::undoCapTest()
   return nbad;
 }
 
+// Tilt the chisel (docs/agent/pen-and-tools.md).  Checked to fail against the code before it: there the
+//  builder ignored tilt and toPenPoints() read every chisel nib as upright, so the turned-nib checks fail;
+//  and the smoothing filter dropped tilt, so the filtered stroke's nib was upright too.
+int ScribbleTest::tiltChiselTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: tilt chisel: %s\n", what); }
+  };
+  // a slanted line of samples, each carrying the same tilt (degrees, as QTabletEvent's xTilt/yTilt)
+  auto build = [](unsigned int flags, Dim tiltX, Dim tiltY, bool smoothed) {
+    StrokeBuilder* builder = StrokeBuilder::create(ScribblePen(Color(255, 127, 255, 127), 12, ScribblePen::TIP_CHISEL | flags));
+    if(smoothed)
+      builder->addFilter(new LowPassIIR(4));
+    for(int ii = 0; ii <= 20; ++ii)
+      builder->addInputPoint(StrokePoint(100.3 + 7.1*ii, 200.7 - 2.6*ii, 1, tiltX, tiltY, Timestamp(ii*8)));
+    Element* stroke = builder->finish();
+    delete builder;
+    return stroke;
+  };
+  auto pathPoints = [](Element* stroke) { return static_cast<SvgPath*>(stroke->node)->path()->points; };
+  auto samePoints = [](const std::vector<Point>& a, const std::vector<Point>& b) {
+    return a.size() == b.size() && (a.empty() || memcmp(a.data(), b.data(), a.size()*sizeof(Point)) == 0);
+  };
+  // every nib read back lies along `axis` (either way round), with the pen's width
+  auto nibsAlong = [](Element* stroke, Point axis, Dim width) {
+    std::vector<PenPoint> pts = stroke->toPenPoints();
+    if(pts.size() < 2)
+      return false;
+    for(const PenPoint& pp : pts) {
+      Dim len = pp.dr.dist();
+      if(std::abs(len - width) > 1E-6 || std::abs(pp.dr.x*axis.y - pp.dr.y*axis.x)/len > 1E-6)
+        return false;
+    }
+    return true;
+  };
+
+  // the fixed nib: one segment against the formula it always had (the old addChiselSubpath, inline)
+  {
+    Path2D drawn;
+    FilledStrokeBuilder::addChiselSubpath(drawn, Point(100.3, 200.7), 12, Point(130.1, 190.2), 9.5);
+    Point pt1(100.3, 200.7), pt2(130.1, 190.2);
+    Dim w1 = 12, w2 = 9.5, h1 = w1/FilledStrokeBuilder::CHISEL_ASPECT_RATIO, h2 = w2/FilledStrokeBuilder::CHISEL_ASPECT_RATIO;
+    Dim sgnx = pt2.x > pt1.x ? 1 : -1, sgny = pt2.y < pt1.y ? 1 : -1;
+    std::vector<Point> expected = {
+      Point(pt1.x - sgny*h1/2, pt1.y - sgnx*w1/2), Point(pt1.x - sgnx*h1/2, pt1.y + sgny*w1/2),
+      Point(pt1.x + sgny*h1/2, pt1.y + sgnx*w1/2), Point(pt2.x + sgny*h2/2, pt2.y + sgnx*w2/2),
+      Point(pt2.x + sgnx*h2/2, pt2.y - sgny*w2/2), Point(pt2.x - sgny*h2/2, pt2.y - sgnx*w2/2) };
+    std::vector<Point> corners(drawn.points.begin(), drawn.points.begin() + std::min(size_t(6), drawn.points.size()));
+    check(samePoints(corners, expected), "the fixed nib's outline is bit for bit the old one");
+  }
+
+  const Point upright(0, 1);
+  // tilted 30, 30: the pen leans right and toward the user, so the nib lies across that, along (-1, 1)
+  const Point across = Point(-1, 1)/std::sqrt(Dim(2));
+  Element* fixedTilted = build(0, 30, 30, false);
+  Element* fixedFlat = build(0, 0, 0, false);
+  check(samePoints(pathPoints(fixedTilted), pathPoints(fixedFlat)), "without Tilt the chisel, tilt changes nothing");
+  check(nibsAlong(fixedFlat, upright, 12), "the fixed nib reads back upright");
+
+  Element* tilted = build(ScribblePen::TIP_TILT, 30, 30, false);
+  check(nibsAlong(tilted, across, 12), "Tilt the chisel: the nib lies across the lean");
+  check(!samePoints(pathPoints(tilted), pathPoints(fixedFlat)), "Tilt the chisel: the outline is not the fixed one");
+  Element* noTiltData = build(ScribblePen::TIP_TILT, 0, 0, false);
+  check(samePoints(pathPoints(noTiltData), pathPoints(fixedFlat)), "Tilt the chisel without tilt data draws the fixed nib");
+  Element* smoothed = build(ScribblePen::TIP_TILT, 30, 30, true);
+  check(nibsAlong(smoothed, across, 12), "the smoothing filter keeps the tilt");
+
+  // a width change goes through toPenPoints()/fromPenPoints(): the nib stays turned and the outline is the
+  //  builder's own at the new width
+  tilted->scaleWidth(1.5, 1.5);
+  check(nibsAlong(tilted, across, 18), "a width change keeps the turned nib");
+  fixedFlat->scaleWidth(1.5, 1.5);
+  check(nibsAlong(fixedFlat, upright, 18), "a width change keeps the fixed nib upright");
+
+  for(Element* stroke : {fixedTilted, fixedFlat, tilted, noTiltData, smoothed})
+    stroke->deleteNode();
+
+  // the first tilted pen sample is remembered (the pen options then offer the option); one without tilt is not
+  ScribbleConfig* upcfg = scribbleArea->cfg->getUpConfig();
+  const bool reportedWas = upcfg->Bool("penReportsTilt");
+  ScribbleInput* input = scribbleArea->scribbleInput.get();
+  auto penSample = [&](inputevent_t type, Dim tiltX, Dim tiltY) {
+    InputEvent event(INPUTSOURCE_PEN, MODEMOD_NONE, 0);
+    event.points.push_back(InputPoint(type, 150, 150, 1, tiltX, tiltY));
+    input->doInputEvent(event);
+  };
+  scribbleDoc->newDocument();
+  scribbleMode->setMode(MODE_STROKE);
+  upcfg->set("penReportsTilt", false);
+  penSample(INPUTEVENT_PRESS, 0, 0);  penSample(INPUTEVENT_MOVE, 0, 0);  penSample(INPUTEVENT_RELEASE, 0, 0);
+  check(!upcfg->Bool("penReportsTilt"), "a pen without tilt does not report tilt");
+  penSample(INPUTEVENT_PRESS, 25, -10);  penSample(INPUTEVENT_MOVE, 25, -10);  penSample(INPUTEVENT_RELEASE, 25, -10);
+  check(upcfg->Bool("penReportsTilt"), "a tilted pen sample sets penReportsTilt");
+  upcfg->set("penReportsTilt", reportedWas);
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 // Pen-up stroke simplification (strokesimplify.h, docs/agent/stroke-input.md).  The geometry itself is
 //  pinned by runSimplifyTests(); this drives the real builders and the real pen-up path:
 //  - every pen kind (flat pressure/direction/speed, round, round pressure, chisel highlighter, dashed),
@@ -8369,6 +8519,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += dashStyleTest();
   nUnitFailed += penWidthPresetTest();
   nUnitFailed += penSelectionTest();
+  nUnitFailed += undoSelectionTest();
   nUnitFailed += penWidthWriteTest();
   nUnitFailed += penToolbarRefreshTest();
   nUnitFailed += penPersistTest();
@@ -8407,6 +8558,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += docStateSyncTest();
   nUnitFailed += curveFitTest();
   nUnitFailed += strokeSimplifyTest();
+  nUnitFailed += tiltChiselTest();
   nUnitFailed += shapeSnapTest();
   nUnitFailed += eraserHitTest();
   nUnitFailed += eraseLikeSelectTest();

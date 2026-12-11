@@ -821,6 +821,10 @@ void ScribbleDoc::resetDocPrefs()
 
 void ScribbleDoc::doUndoRedo(bool redo)
 {
+  // keep each view's selection across the step when its elements survive it (pen-and-tools.md)
+  std::vector<ScribbleArea::HeldSelection> held;
+  for(ScribbleArea* view : views)
+    held.push_back(numSelPages > 0 ? ScribbleArea::HeldSelection() : view->holdSelection());
   clearSelection();
   // clear page's dirty rect so we can jump to what was dirtied by undo
   dirtyPage(activeArea->currPageNum);
@@ -835,6 +839,8 @@ void ScribbleDoc::doUndoRedo(bool redo)
   for(ScribbleArea* view : views)
     view->recentStrokes.clear();
   undoRedoUpdate(pagenum, document->numPages() == prevpages && document->dirtyCount != docdirty ? 0 : prevpages);
+  for(size_t ii = 0; ii < views.size(); ++ii)
+    views[ii]->restoreSelection(held[ii]);
 }
 
 // this is split out as a separate fn because it is also used by SyncScribble (for which viewdirty = false)

@@ -107,7 +107,6 @@
   <string name="pref_filetype">文件类型</string>
   <string name="pref_forcedpi">必要图片DPI</string>
   <string name="pref_swbserver">远程对话服务器</string>
-  <string name="pref_checkforupdates">检查更新（周）</string>
   <string name="pref_showadvprefs">显示高级首选项</string>
   <string name="pref_cleardocconfig">清除文件设置</string>
   <string name="pref_checkforupdate">检查更新</string>

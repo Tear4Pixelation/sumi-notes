@@ -94,6 +94,8 @@ public:
   void hostSetCenterOffset(int percent) { setCenterOffset(percent/Dim(100)); }
   void hostSetSnapToGrid(bool on);
   void hostSetDrawLines(bool on);
+  // Tilt the chisel (ScribblePen::TIP_TILT), offered by the Qt pen options only (no ugui control)
+  void hostSetTiltNib(bool on);
 #endif
   // Repopulates the swatches from the active document's theme (COLORS_SPEC.md §6). Called when the
   //  theme changes and when the document changes; harmless when theming is off.

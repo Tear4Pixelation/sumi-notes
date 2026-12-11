@@ -93,14 +93,28 @@ ToolbarSegment {
             if (pen.centerOffered)
                 penEntries.push({ icon: "ic_menu_toggle_ruled", title: "Center on Line",
                     desc: "Marker and tape: draws a straight line along the middle of the ruled line you start in. Long press to shift it up or down." })
+            if (drawLinesOffered)
+                penEntries.push({ icon: "ic_menu_shape_line", title: "Draw Lines",
+                    desc: "Every stroke becomes a straight line you can adjust afterwards, for diagrams." })
+            if (tapeActive)
+                penEntries.push({ icon: "ic_menu_tape", title: "Solid Tape",
+                    desc: "New strips hide what is under them. Off: new strips are see-through outlines. A tap on a strip flips it either way." })
             if (highlighterActive)
                 penEntries.push({ icon: "ic_menu_highlight", title: "Highlighter Opacity",
                     desc: "How strongly highlighter strokes color the paper. Applies to every highlighter stroke, new and old, and is the same setting as in Settings." })
-            penEntries.push({ icon: "ic_menu_overflow", title: "More Options",
-                desc: "Pen tip, pressure, snap strokes to the grid or draw straight lines, and the pen settings." })
+            if (!laserActive)
+                penEntries.push({ icon: "ic_menu_overflow", title: "More Options",
+                    desc: tapeActive ? "The line offset for Center on Line, and the pen settings."
+                        : "Pen tip, pressure, snap strokes to the grid, and the pen settings." })
             return penEntries
         }
-        const modeEntries = (entriesByMode[mode] || []).filter(entry => !entry.divider)
+        let modeEntries = (entriesByMode[mode] || []).filter(entry => !entry.divider)
+        if (mode === "erase")
+            modeEntries = [{ lineWidth: Tokens.presetLineMax, title: "Eraser Size",
+                desc: "Small, medium or large: how much the free eraser takes at a time." }].concat(modeEntries)
+        if (hasToolSettings)
+            modeEntries = modeEntries.concat([{ icon: "ic_menu_overflow", title: "More Options",
+                desc: "This tool's settings, the same as in Settings > Tools." }])
         if (mode === "shapes")
             return modeEntries.concat([
                 { swatch: canvas.penColor, title: "Color",
@@ -110,8 +124,36 @@ ToolbarSegment {
         return modeEntries
     }
 
+    // the Settings rows each tool's own More button offers (ToolSettingsMenu), and the Settings page it links to
+    readonly property var toolSettingKeys: ({
+        erase: ["eraseOnImage"],
+        select: ["popupToolbar", "simpleLasso"],
+        shapes: ["holdForShape", "straightenLines", "shapeEditAfterDraw"],
+        insertSpace: ["reflow", "insSpaceErase"]
+    })
+    readonly property bool hasToolSettings: !!toolSettingKeys[mode]
+    function openToolMenu(button) { toolMenu.openFor(options, button, toolSettingKeys[mode], "tools") }
+
+    // config values the row shows that are not pen state: re-read after any pref write
+    property int prefRevision: 0
+    Connections {
+        target: options.canvas
+        function onPrefsChanged() { options.prefRevision++ }
+    }
+    // the eraser's three sizes (radii) and the one in use; new tape strips solid or see-through
+    //  (prefRevision in an expression: a bare statement is optimized away and the binding never re-evaluates)
+    readonly property var eraserRadii: prefRevision >= 0 && canvas.ready ? canvas.eraserWidths() : []
+    readonly property int eraserWidthIndex: prefRevision >= 0 && canvas.ready ? canvas.eraserWidth() : 1
+    readonly property bool tapeSolid: prefRevision >= 0 && canvas.ready && !!canvas.prefValue("tapeSolid", "bool")
+    function setTapeSolid(solid) { canvas.setPref("tapeSolid", "bool", solid) }
+
     readonly property var pen: canvas.pen
     readonly property bool stroke: mode === "stroke"
+    // pen.drawTool (ScribbleMode::DRAWTOOL_*): 0 pen, 1 marker, 2 laser, 3 tape
+    readonly property bool laserActive: stroke && pen.drawTool === 2
+    readonly property bool tapeActive: stroke && pen.drawTool === 3
+    // Draw Lines on the row itself for the pen and the marker (students toggle it for diagrams); it was in More
+    readonly property bool drawLinesOffered: stroke && (pen.drawTool === 0 || pen.drawTool === 1)
     readonly property bool highlighterActive: stroke && canvas.tool === SumiCanvas.Highlighter
     // preview bar of a width among the presets (relative to each other, Tokens.penPreviewLine)
     function presetBar(width) {
@@ -219,6 +261,21 @@ ToolbarSegment {
         onClicked: options.canvas.setPenCenterOnLine(!options.pen.centerOnLine)
         onSecondaryClicked: optionsMenu.openUnder(options, moreButton)
     }
+    BarButton {
+        visible: options.drawLinesOffered && options.full
+        icon: "ic_menu_shape_line"
+        tooltip: options.canvas.translate("Draw Lines")
+        selected: !!options.pen.drawLines
+        onClicked: options.canvas.setPenDrawLines(!options.pen.drawLines)
+    }
+    // the tape: new strips solid or see-through (config tapeSolid); a tap on a strip still flips that strip
+    BarButton {
+        visible: options.tapeActive && options.full
+        icon: "ic_menu_tape"
+        tooltip: qsTr("New strips are solid") + "\n" + qsTr("Off: see-through")
+        selected: options.tapeSolid
+        onClicked: options.setTapeSolid(!options.tapeSolid)
+    }
 
     // the highlighter's opacity (the global preference), only with the highlighter in hand
     Divider { visible: options.highlighterActive && options.full }
@@ -229,12 +286,27 @@ ToolbarSegment {
 
     BarButton {
         id: moreButton
-        visible: options.stroke && options.full
+        // the laser has nothing to set beyond colour and width (no pressure, tip or snap on a fading stroke)
+        visible: options.stroke && options.full && !options.laserActive
         icon: "ic_menu_overflow"
         tooltip: options.canvas.translate("More Options")
         selected: optionsMenu.visible
         onClicked: optionsMenu.openUnder(options, moreButton)
     }
+
+    // the eraser's sizes (the ugui row's three, MainWindow::ERASER_RADII), as bars relative to each other
+    Repeater {
+        model: options.mode === "erase" && options.full ? options.eraserRadii : []
+        BarButton {
+            required property real modelData
+            required property int index
+            lineWidth: Tokens.penPreviewLine(modelData, options.eraserRadii)
+            selected: options.eraserWidthIndex === index
+            tooltip: options.canvas.translate("Eraser size: %1").replace("%1", Math.round(2 * modelData))
+            onClicked: options.canvas.setEraserWidth(index)
+        }
+    }
+    Divider { visible: options.mode === "erase" && options.full }
 
     Repeater {
         model: options.full ? options.entriesByMode[options.mode] || [] : []
@@ -283,6 +355,16 @@ ToolbarSegment {
         onClicked: widthMenu.openFor(options, shapeWidthButton, "shapes", -1)
     }
 
+    // the tool's own settings (ToolSettingsMenu): the Settings rows that belong to it
+    BarButton {
+        id: toolMoreButton
+        visible: options.hasToolSettings && options.full
+        icon: "ic_menu_overflow"
+        tooltip: options.canvas.translate("More Options")
+        selected: toolMenu.visible
+        onClicked: options.openToolMenu(toolMoreButton)
+    }
+
     // Help (ugui's createHelpButton): the row's items explained, at the end of every row that has options
     Divider { visible: options.mode !== "" && options.full }
     BarButton {
@@ -300,13 +382,18 @@ ToolbarSegment {
         entries: options.helpEntries
     }
     // the row changing under it (another tool) takes the popup with it
-    onModeChanged: { helpPopup.close(); quickMenu.close() }
-    onVisibleChanged: if (!visible) { helpPopup.close(); quickMenu.close() }
+    onModeChanged: { helpPopup.close(); quickMenu.close(); toolMenu.close() }
+    onVisibleChanged: if (!visible) { helpPopup.close(); quickMenu.close(); toolMenu.close() }
 
     ColorMenu { id: colorMenu; canvas: options.canvas }
     PenWidthMenu { id: widthMenu; canvas: options.canvas }
     PenOptionsMenu {
         id: optionsMenu
+        canvas: options.canvas
+        onSettingsRequested: pageId => options.settingsRequested(pageId)
+    }
+    ToolSettingsMenu {
+        id: toolMenu
         canvas: options.canvas
         onSettingsRequested: pageId => options.settingsRequested(pageId)
     }
