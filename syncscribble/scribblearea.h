@@ -301,6 +301,8 @@ protected:
   void updateCollapsedPages(int anchorPage = -1);
   // show `pagenum` at full height (until it leaves the view), anchored on itself
   void expandPage(int pagenum);
+  // a single finger landing on a page with a collapsed end expands that page, anchored on it
+  void panPressed(const InputEvent& event) override;
   void scheduleFocusExpand();
   bool collapseActive() const { return collapsePageEnds && viewMode == VIEWMODE_VERT; }
   // the page at the middle of the view, which becomes the current page on a scroll or zoom (doPan())

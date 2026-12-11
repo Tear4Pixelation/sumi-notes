@@ -173,6 +173,11 @@ text fragment both fail it.
   over, `gotoPos` keeping its page where the next page is at the middle, and a page drawn on staying current
   until the view moves.
 
+- `ScribbleTest::collapsePressTest()` - collapsed page ends ([paper.md](paper.md#collapsed-page-ends-experimental-collapsepageends-default-off)):
+  a lone finger (touch pans) pressed on a collapsed page expands it with that page, the page above and the
+  point under the finger unmoved to within 1 px; the same press then pans by exactly its travel; a press on a
+  page with nothing collapsed changes nothing.
+
 - `ScribbleTest::fitSnapPageTest()` - a zoom snap (pinch `roundZoom` and Ctrl+wheel `wheelZoomFinish`, both
   layouts) keeps the page at the middle current when the fingers are over the next page, scrolling under
   3 px to do it, and a snap with the fingers past the last page fits the last page
