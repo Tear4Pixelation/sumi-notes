@@ -695,11 +695,33 @@ QtObject {
     readonly property color textOnLinkChoiceSelected: textOnMenuChoiceSelected
 
     // --- pen quick settings (OptionsRow) and their menus (ColorMenu, PenWidthMenu, PenOptionsMenu) ---
-    // a preset's bar: the core's preview fraction (widthPreview over its cap) mapped by its square root from
-    //  presetLineMin to presetLineMax, so a pen's 1 / 1.6 / 3 stay apart and a marker's bars fit the button;
-    //  an edited preset shows its new thickness
+    // a width's preview bar: the widths shown together are drawn relative to each other, not to the page's
+    //  line spacing (a real-size bar would barely differ): the thinnest of the set at presetLineMin, the
+    //  thickest at presetLineMax, the rest between by the logarithm of their width, so equal widths look
+    //  equal and a pen's 1 / 1.6 / 3 and a marker's wide set both stay apart.  Only the preview: the pen
+    //  writes at its real width (relative ones follow the page's line spacing in the core)
     readonly property real presetLineMin: 1.5
-    readonly property real presetLineMax: 12
+    readonly property real presetLineMax: 8
+    function penPreviewLine(width, widths) {
+        var lowest = Infinity, highest = 0
+        for (var i = 0; i < widths.length; ++i) {
+            var entry = Number(widths[i])
+            if (entry > 0) {
+                lowest = Math.min(lowest, entry)
+                highest = Math.max(highest, entry)
+            }
+        }
+        if (!(width > 0) || highest <= lowest)
+            return presetLineMin + (presetLineMax - presetLineMin) / 2
+        var fraction = Math.log(width / lowest) / Math.log(highest / lowest)
+        return presetLineMin + (presetLineMax - presetLineMin) * Math.max(0, Math.min(1, fraction))
+    }
+    function presetWidths(presets) {
+        var widths = []
+        for (var i = 0; i < (presets || []).length; ++i)
+            widths.push(presets[i].width)
+        return widths
+    }
     // the menus' panels: Hiki's ChoicePalette (select/ChoicePalette.kt) at the menu's max width
     readonly property int penMenuWidth: menuMaxWidth
     readonly property int colorCellSize: 40           // Hiki's swatch target

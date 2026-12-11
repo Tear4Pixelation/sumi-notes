@@ -109,8 +109,9 @@ ToolbarSegment {
 
     readonly property var pen: canvas.pen
     readonly property bool stroke: mode === "stroke"
-    function presetBar(preview) {
-        return Tokens.presetLineMin + (Tokens.presetLineMax - Tokens.presetLineMin) * Math.sqrt(Math.max(0, Math.min(1, preview || 0)))
+    // preview bar of a width among the presets (relative to each other, Tokens.penPreviewLine)
+    function presetBar(width) {
+        return Tokens.penPreviewLine(width, Tokens.presetWidths(options.pen.presets))
     }
     signal settingsRequested(string pageId)
 
@@ -155,7 +156,7 @@ ToolbarSegment {
             id: presetButton
             required property var modelData
             required property int index
-            lineWidth: options.presetBar(modelData.preview)
+            lineWidth: options.presetBar(modelData.width)
             selected: options.canvas.penWidthSelected === index
             tooltip: Tooltips.penWidth(options.canvas, modelData.width, !!options.pen.relative)
                 + "\n" + options.canvas.translate("Edit")
@@ -229,7 +230,7 @@ ToolbarSegment {
     BarButton {
         id: shapeWidthButton
         visible: options.mode === "shapes"
-        lineWidth: options.presetBar(options.pen.widthPreview)
+        lineWidth: options.presetBar(options.pen.width)
         dashStyle: options.pen.dashStyle || 0
         tooltip: options.canvas.translate("Width")
         onClicked: widthMenu.openFor(options, shapeWidthButton, "shapes", -1)

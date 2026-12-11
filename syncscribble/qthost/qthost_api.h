@@ -102,8 +102,6 @@ struct PenState {
   char widthLabel[32];     // "Width" or "% of line"
   float presetWidths[8];   // the presets in the pen's unit, penWidthCount() of them
   char presetTexts[8][32]; // ... as the spin box would show each
-  float presetPreviews[8]; // ... each one's preview thickness, 0..1 of the largest the row draws
-  float widthPreview;      // the pen's own, the same way
   int tip;                 // 0 flat, 1 round, 2 chisel
   int pressure;            // percent: how much thinner a light touch draws
   bool centerOffered;      // the marker or the tape: Center on Line applies

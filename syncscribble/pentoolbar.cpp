@@ -1528,16 +1528,6 @@ const char* PenToolbar::hostWidthLabel() const {
   return relativeWidths() ? _("% of line") : _("Width");
 }
 
-Dim PenToolbar::hostPresetPreview(int idx) const {
-  Dim cap = compact ? penWidthPreviewMax*floatUIScale : penWidthPreviewMax;
-  return idx >= 0 && idx < int(activeWidths().size()) ? widthPreview(presetWidth(idx))/cap : 0;
-}
-
-Dim PenToolbar::hostPenPreview() const {
-  Dim cap = compact ? penWidthPreviewMax*floatUIScale : penWidthPreviewMax;
-  return pen.width > 0 ? widthPreview(pen.width)/cap : 0;
-}
-
 int PenToolbar::hostPenTip() const {
   return pen.hasFlag(ScribblePen::TIP_FLAT) ? 0 : (pen.hasFlag(ScribblePen::TIP_CHISEL) ? 2 : 1);
 }

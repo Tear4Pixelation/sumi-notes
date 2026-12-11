@@ -26,8 +26,9 @@ MenuPanel {
         openUnder(toolbar, button)
     }
 
-    function presetBar(preview) {
-        return Tokens.presetLineMin + (Tokens.presetLineMax - Tokens.presetLineMin) * Math.sqrt(Math.max(0, Math.min(1, preview || 0)))
+    // preview bar of a width among the presets (relative to each other, Tokens.penPreviewLine)
+    function presetBar(width) {
+        return Tokens.penPreviewLine(width, Tokens.presetWidths(menu.pen.presets))
     }
 
     // the presets: a tap sets the pen; with the editor on a preset, editing moves to the one tapped
@@ -43,7 +44,7 @@ MenuPanel {
                 BarButton {
                     required property var modelData
                     required property int index
-                    lineWidth: menu.presetBar(modelData.preview)
+                    lineWidth: menu.presetBar(modelData.width)
                     selected: menu.canvas.penWidthSelected === index
                     tooltip: Tooltips.penWidth(menu.canvas, modelData.width, !!menu.pen.relative)
                     onClicked: {

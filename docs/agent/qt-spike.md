@@ -1600,8 +1600,8 @@ The ugui lambdas for pen tip, pressure, Center on Line and the picker's snap bec
   `setPenTip`, `setPenPressure`, `setPenCenterOnLine/Offset`, `setPenSnapToGrid`, `setPenDrawLines`,
   `setPenDashStyle`) ends with `syncFromCore` + a frame.
 - **Row**: a tap picks a swatch; a tap on the selected one, or right click / long press on any
-  (`BarButton.secondaryClicked`), opens the colour menu on it. `+` adds a colour. Presets draw their own
-  width (square root from `presetLineMin` to `presetLineMax`: linear made 1.4 and 3 look the same); a tap on
+  (`BarButton.secondaryClicked`), opens the colour menu on it. `+` adds a colour. Presets draw
+  **relative to each other** (`Tokens.penPreviewLine`, see "Pen width previews"); a tap on
   the selected preset opens the width menu on that preset. The marker and tape get Center on Line; `⋮`
   is More. The shapes row gained a colour swatch and a width button with the same menus.
 - **Menus** are `MenuPanel` (a popup under the toolbar, Escape closes) holding `MenuSegment`s, Hiki's
@@ -2018,6 +2018,24 @@ by accident, the app killed in the background, and after the restart the delete 
   it); the Reset/Clear confirmations; About's version and Check for Update ("You have the latest version
   of Sumi."); the `--library=` warning; a bad PDF import. Not run: the compositor's close button itself
   (the same `onClosing` as Exit).
+
+## Pen width previews (2026-12-11)
+
+The preset bars, the width menu's presets and the shapes row's width button used to be the preset width
+resolved against the page's line spacing (`PenToolbar::widthPreview`, capped), so a relative pen's 0.05 / 0.08
+/ 0.15 of a line all came out nearly the same. Now `Tokens.penPreviewLine(width, widths)` maps the widths shown
+together onto `presetLineMin`..`presetLineMax` (1.5..8 dp): the thinnest preset is 1.5, the thickest 8, the rest
+by the **logarithm** of their width between them (monotonic, equal widths equal; one distinct width draws
+mid-range; a pen width edited outside the preset range clamps). It uses the raw `width` values QML already has
+(`pen.presets[].width`, `pen.width`), in the pen's own unit, so the picture is the same for absolute and
+relative pens. The width a pen writes with is untouched (relative still follows the page's line spacing in the
+core). The selection bar keeps its fixed 2/4/7 bars.
+
+Previews no longer depend on the page, so the host's `presetPreviews`/`widthPreview` fields
+(`hostPresetPreview`/`hostPenPreview`) were removed and `syncFromCore` no longer holds back `refreshPen()` while
+`m_pageSettleTimer` runs (that gate existed only for the page-dependent previews, see "Pan and zoom
+performance"); a page change still re-reads nothing pen-related. The settle timer itself stays for the rest of
+the UI.
 
 ## Not done / limits
 

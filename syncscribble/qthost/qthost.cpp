@@ -343,9 +343,7 @@ bool penState(PenState* out)
   for(int i = 0; i < WidthPresets::COUNT && i < 8; ++i) {
     out->presetWidths[i] = toolbar->hostPresetWidth(i);
     strncpy(out->presetTexts[i], toolbar->hostWidthText(toolbar->hostPresetWidth(i)).c_str(), sizeof(out->presetTexts[i]) - 1);
-    out->presetPreviews[i] = toolbar->hostPresetPreview(i);
   }
-  out->widthPreview = toolbar->hostPenPreview();
   out->tip = toolbar->hostPenTip();
   out->pressure = int(std::lround(100*pen.pressureSensitivity()));
   out->centerOffered = toolbar->hostCenterOffered();

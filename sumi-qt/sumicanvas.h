@@ -46,7 +46,7 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int penWidthCount READ penWidthCount NOTIFY uiChanged)
   Q_PROPERTY(int penWidthSelected READ penWidthSelected WRITE selectPenWidth NOTIFY uiChanged)
   // the pen's quick settings (SumiHost::PenState): penMode, relative, width, widthText, widthLabel, presets
-  //  [{width, text, preview}], widthPreview, tip, pressure, centerOffered, centerOnLine, centerOffset,
+  //  [{width, text}], tip, pressure, centerOffered, centerOnLine, centerOffset,
   //  snapToGrid, drawLines, dashStyle
   Q_PROPERTY(QVariantMap pen READ pen NOTIFY penChanged)
   Q_PROPERTY(QStringList tabs READ tabs NOTIFY uiChanged)

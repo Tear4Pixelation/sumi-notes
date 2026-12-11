@@ -84,9 +84,6 @@ public:
   std::string hostWidthText(Dim width) const;   // as the spin box shows it
   const char* hostWidthLabel() const;           // "Width" or "% of line"
   Dim hostPresetWidth(int idx) const { return idx >= 0 && idx < int(activeWidths().size()) ? presetWidth(idx) : 0; }
-  // a preset's preview thickness as a fraction of the largest the row draws (widthPreview)
-  Dim hostPresetPreview(int idx) const;
-  Dim hostPenPreview() const;
   void hostSetRelative(bool relative) { setRelativeWidth(relative); }
   int hostPenTip() const;   // 0 flat, 1 round, 2 chisel, as comboPenTip
   void hostSetPenTip(int index);

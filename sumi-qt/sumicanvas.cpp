@@ -644,10 +644,9 @@ void SumiCanvas::syncFromCore()
     logSignal("swatches");
     emit swatchesChanged();
   }
-  // relative pen width previews follow the current page's line spacing: while the page is still changing
-  //  (a scroller drag) they wait for it to settle, then the settle timer's re-read brings them up to date
-  if(!m_pageSettleTimer.isActive())
-    refreshPen();
+  // the width previews are drawn relative to each other (Tokens.penPreviewLine), not to the page's line
+  //  spacing, so a page change needs no pen re-read
+  refreshPen();
 }
 
 void SumiCanvas::refreshPen()
@@ -658,11 +657,11 @@ void SumiCanvas::refreshPen()
   QVariantList presets;
   for(int i = 0; i < SumiHost::penWidthCount() && i < 8; ++i)
     presets.append(QVariantMap{{"width", state.presetWidths[i]},
-        {"text", QString::fromUtf8(state.presetTexts[i])}, {"preview", state.presetPreviews[i]}});
+        {"text", QString::fromUtf8(state.presetTexts[i])}});
   const QVariantMap pen{
     {"penMode", state.penMode}, {"relative", state.relative}, {"width", state.width},
     {"widthText", QString::fromUtf8(state.widthText)}, {"widthLabel", QString::fromUtf8(state.widthLabel)},
-    {"presets", presets}, {"widthPreview", state.widthPreview}, {"tip", state.tip},
+    {"presets", presets}, {"tip", state.tip},
     {"pressure", state.pressure}, {"centerOffered", state.centerOffered}, {"centerOnLine", state.centerOnLine},
     {"centerOffset", state.centerOffset}, {"snapToGrid", state.snapToGrid}, {"drawLines", state.drawLines},
     {"dashStyle", state.dashStyle}};
