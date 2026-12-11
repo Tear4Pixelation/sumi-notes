@@ -32,6 +32,8 @@ Window {
     //  modal drawer, never pinned; the toolbar row is three joined toolbars; Undo / Redo are on the
     //  navigation bar; the quick settings are a swatch and a menu
     readonly property bool compact: width < Tokens.compactWidthMax
+    // the dialogs' margins follow it (Tokens.compactWindow)
+    Binding { target: Tokens; property: "windowWidth"; value: window.width }
     readonly property real toolbarEdge: compact ? Tokens.compactToolbarMargin : Tokens.toolbarMargin
     readonly property bool framed: sidebarOpen && sidebarPinned && !compact
     // the drawer follows sidebarOpen while compact; closed by a tap on the scrim, a swipe or a pick, it

@@ -258,7 +258,7 @@ Row {
             [ { text: bar.canvas.translate("Last Page"), icon: "ic_menu_last_page", enabled: !bar.onLastPage,
                 onTriggered: () => bar.canvas.goToLastPage() },
               // the zoom button's tap (fit width), the zoom shown beside it as the readout would
-              { action: "actionZoom_Width", icon: "ic_menu_zoom", trailing: bar.zoomPercent + "%",
+              { text: qsTr("Fit Width"), icon: "ic_menu_zoom", trailing: bar.zoomPercent + "%",
                 onTriggered: () => bar.canvas.zoomFitWidth() } ],
             [ { text: bar.canvas.translate("Time Range"), icon: "ic_menu_clock",
                 checked: bar.canvas.timeRangeMode > 0, onTriggered: () => bar.canvas.toggleTimeRange(false) },

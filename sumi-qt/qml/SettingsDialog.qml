@@ -413,16 +413,19 @@ T.Popup {
             Flickable {
                 id: pageFlick
                 anchors.fill: parent
-                contentHeight: pageColumn.height + Tokens.settingsPagePaddingTop + Tokens.settingsPagePaddingBottom
+                contentHeight: pageColumn.height + pageColumn.paddingTop + Tokens.settingsPagePaddingBottom
                 boundsBehavior: Flickable.StopAtBounds
 
                 Column {
                     id: pageColumn
                     readonly property real paddingH: pane.width < Tokens.settingsSplitWidth
                         ? Tokens.settingsPagePaddingHNarrow : Tokens.settingsPagePaddingH
+                    // narrow (a phone): below the back button, which the title ran into
+                    readonly property real paddingTop: dialog.split ? Tokens.settingsPagePaddingTop
+                        : 2 * Tokens.settingsCloseInset + Tokens.iconButtonSize
                     width: Math.min(Tokens.settingsPageMaxWidth, pane.width - 2 * paddingH)
                     x: (pane.width - width) / 2
-                    y: Tokens.settingsPagePaddingTop
+                    y: paddingTop
                     spacing: Tokens.settingsSectionGap
 
                     Column {

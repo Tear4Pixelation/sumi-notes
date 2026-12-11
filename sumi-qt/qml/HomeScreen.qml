@@ -28,6 +28,9 @@ Rectangle {
     property real safeInsetBottom: 0
     property real safeInsetLeft: 0
     readonly property real panePadding: compact ? Tokens.homePanePaddingCompact : Tokens.homePanePadding
+    // two columns of cards on a 360 phone, which at the wide sizes got one
+    readonly property real cardGap: compact ? Tokens.cardGapCompact : Tokens.cardGap
+    readonly property real cardMinWidth: compact ? Tokens.cardMinWidthCompact : Tokens.cardMinWidth
     // a pick in the drawer (a filter, Settings) closes it; in multi-select tags it stays for the next tick
     function railPicked() {
         if (compact)
@@ -796,7 +799,7 @@ Rectangle {
             anchors.bottom: parent.bottom
             // the gap after each card is in its cell: the padding at the end is short by one gap
             anchors.leftMargin: home.panePadding - Tokens.cardRingWidth
-            anchors.rightMargin: home.panePadding - Tokens.cardGap
+            anchors.rightMargin: home.panePadding - home.cardGap
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
@@ -804,10 +807,10 @@ Rectangle {
             contentHeight: groups.height + Tokens.fabSize + 2 * Tokens.fabMargin
             readonly property int count: home.shownDocs.length
             readonly property real cellsWidth: width - Tokens.cardRingWidth
-            readonly property int columns: Math.max(1, Math.floor(cellsWidth / (Tokens.cardMinWidth + Tokens.cardGap)))
+            readonly property int columns: Math.max(1, Math.floor(cellsWidth / (home.cardMinWidth + home.cardGap)))
             readonly property real cellWidth: Math.floor(cellsWidth / columns)
-            readonly property real cellHeight: Math.round((cellWidth - Tokens.cardGap) * Tokens.cardAspect)
-                + Tokens.cardTextGap + Tokens.cardTextHeight + Tokens.cardGap
+            readonly property real cellHeight: Math.round((cellWidth - home.cardGap) * Tokens.cardAspect)
+                + Tokens.cardTextGap + Tokens.cardTextHeight + home.cardGap
 
             Column {
                 id: groups
@@ -821,7 +824,7 @@ Rectangle {
                 CardGrid { docs: home.shownGroups.all }
                 Rectangle {
                     visible: home.splitGrid
-                    width: parent.width - Tokens.cardGap
+                    width: parent.width - home.cardGap
                     height: 1
                     color: Tokens.cardOutline
                 }
@@ -1112,7 +1115,7 @@ Rectangle {
                 height: grid.cellHeight
                 DocumentCard {
                     id: docCard
-                    width: cell.width - Tokens.cardGap
+                    width: cell.width - home.cardGap
                     title: cell.modelData.title
                     meta: home.docMeta(cell.modelData)
                     path: cell.modelData.path

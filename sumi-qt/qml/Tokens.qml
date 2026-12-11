@@ -365,7 +365,13 @@ QtObject {
     // the core's message boxes (MessageDialog.qml): M3's dialog width range is 280-560, and a dialog keeps
     //  this far from the window's edges (a long message scrolls inside it)
     readonly property int messageDialogMaxWidth: 560
-    readonly property int dialogWindowMargin: 48
+    //  On a phone (compactWindow) 16: at 48 a 360 wide phone left a dialog 264, less than a form column
+    readonly property int dialogWindowMargin: compactWindow ? dialogWindowMarginCompact : 48
+    readonly property int dialogWindowMarginCompact: 16
+    // the window's width, set by Main.qml: what the dialogs' margins and form columns size themselves by on a
+    //  phone (compactWidthMax, "phone layout" below)
+    property real windowWidth: 0
+    readonly property bool compactWindow: windowWidth > 0 && windowWidth < compactWidthMax
     // the core's busy box (ProgressDialog.qml) and page prompt (PageNumberDialog.qml): fixed, so a longer
     //  message ("page 10 of 120") never resizes the box between pages (the ugui box reserves 420)
     readonly property int progressDialogWidth: 400
@@ -893,6 +899,8 @@ QtObject {
     readonly property int homeHeaderHeightCompact: 120 // title row, then the search field under it
     readonly property int homePanePaddingCompact: 16   // the grid and header from the pane's edges on a phone
     readonly property int homeSelectLabelWidthCompact: 96   // the select bar's count on a phone ("12 selected")
+    readonly property int cardMinWidthCompact: 136     // two columns from a 360 phone up (cardMinWidth 160 gave one)
+    readonly property int cardGapCompact: 12
     readonly property int snackbarAboveBar: 8          // the snackbar above the navigation bar on a phone
 
     // --- motion (M3 Expressive fast spatial spring; effects as short tweens) ---

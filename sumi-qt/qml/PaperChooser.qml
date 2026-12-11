@@ -19,8 +19,11 @@ Item {
     property real maxHeight: 100000
     // the room across (a phone): fewer tiles to a row rather than a grid cut off at the screen's edge
     property real maxWidth: 100000
+    //  Too narrow for two tiles beside the category labels, the labels go above their rows instead
+    readonly property bool labelsAbove: maxWidth < Tokens.paperCategoryWidth + 2 * tileWidth + Tokens.paperTileGap
+    readonly property real categoryColumnWidth: labelsAbove ? 0 : Tokens.paperCategoryWidth
     readonly property int tilesPerRow: Math.max(1, Math.min(Tokens.paperTilesPerRow,
-        Math.floor((maxWidth - Tokens.paperCategoryWidth + Tokens.paperTileGap) / (tileWidth + Tokens.paperTileGap))))
+        Math.floor((maxWidth - categoryColumnWidth + Tokens.paperTileGap) / (tileWidth + Tokens.paperTileGap))))
     readonly property int recentColumns: Math.max(1, Math.min(Tokens.paperRecentColumns,
         Math.floor((maxWidth + Tokens.paperTileGap) / (tileWidth + Tokens.paperTileGap))))
     property string title: qsTr("Choose Layout")
@@ -89,7 +92,7 @@ Item {
         return rows
     }
     readonly property real tileWidth: Tokens.paperPreviewWidth + 2 * Tokens.paperTilePadding
-    readonly property real gridWidth: Tokens.paperCategoryWidth
+    readonly property real gridWidth: chooser.categoryColumnWidth
         + chooser.tilesPerRow * tileWidth + (chooser.tilesPerRow - 1) * Tokens.paperTileGap
 
     implicitWidth: gridShown ? gridWidth : recentColumn.implicitWidth
@@ -184,33 +187,47 @@ Item {
             spacing: Tokens.paperTileGap
             Repeater {
                 model: chooser.gridRows
-                Row {
+                Column {
                     id: gridRow
                     required property var modelData
-                    spacing: Tokens.paperTileGap
+                    // narrow: the category over its first row
                     Text {
-                        width: Tokens.paperCategoryWidth - Tokens.paperTileGap
-                        height: chooser.tileWidth > 0 ? Tokens.paperTilePadding + Tokens.paperPreviewHeight : 0
+                        visible: chooser.labelsAbove && gridRow.modelData.category !== ""
+                        topPadding: Tokens.menuGroupPadding
+                        bottomPadding: Tokens.menuGroupPadding
                         leftPadding: Tokens.menuItemPaddingH
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
                         text: gridRow.modelData.category
                         color: Tokens.paperCategoryLabel
                         font.family: Tokens.fontFamily
                         font.pixelSize: Tokens.labelMediumSize
                     }
-                    Repeater {
-                        model: gridRow.modelData.entries
-                        PaperTile {
-                            required property var modelData
-                            more: !!modelData.newLayout
-                            layout: modelData.layout
-                            label: modelData.label
-                            colors: chooser.colors
-                            revision: chooser.revision
-                            selected: !modelData.newLayout && modelData.layout === chooser.selectedLayout
-                            onClicked: modelData.newLayout ? chooser.edit(modelData) : chooser.picked(modelData.layout)
-                            onSecondaryClicked: chooser.edit(modelData)
+                    Row {
+                        spacing: Tokens.paperTileGap
+                        Text {
+                            visible: !chooser.labelsAbove
+                            width: Tokens.paperCategoryWidth - Tokens.paperTileGap
+                            height: chooser.tileWidth > 0 ? Tokens.paperTilePadding + Tokens.paperPreviewHeight : 0
+                            leftPadding: Tokens.menuItemPaddingH
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                            text: gridRow.modelData.category
+                            color: Tokens.paperCategoryLabel
+                            font.family: Tokens.fontFamily
+                            font.pixelSize: Tokens.labelMediumSize
+                        }
+                        Repeater {
+                            model: gridRow.modelData.entries
+                            PaperTile {
+                                required property var modelData
+                                more: !!modelData.newLayout
+                                layout: modelData.layout
+                                label: modelData.label
+                                colors: chooser.colors
+                                revision: chooser.revision
+                                selected: !modelData.newLayout && modelData.layout === chooser.selectedLayout
+                                onClicked: modelData.newLayout ? chooser.edit(modelData) : chooser.picked(modelData.layout)
+                                onSecondaryClicked: chooser.edit(modelData)
+                            }
                         }
                     }
                 }

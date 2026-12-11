@@ -245,7 +245,7 @@ T.Popup {
 
                 // size and ruling
                 Column {
-                    width: Tokens.formColumnWidth
+                    width: Math.min(Tokens.formColumnWidth, body.width)
                     spacing: Tokens.formSectionGap
 
                     Column {
@@ -342,7 +342,7 @@ T.Popup {
                 // where it goes, and the colors behind Advanced (the theme sets them, so they are the exception)
                 Column {
                     visible: !dialog.layoutMode
-                    width: Tokens.formColumnWidth
+                    width: Math.min(Tokens.formColumnWidth, body.width)
                     spacing: Tokens.formSectionGap
 
                     Column {
