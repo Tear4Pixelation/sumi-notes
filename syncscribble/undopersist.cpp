@@ -259,6 +259,10 @@ void RegionChangedItem::persist(UndoPersistWriter& out)
   node.append_attribute("axes") = params.axes ? 1 : 0;
   if(!params.lineMarks.empty())
     node.append_attribute("lines") = serializeRegionValues(params.lineMarks).c_str();
+  if(!params.inactiveMarks.empty()) {
+    node.append_attribute("linesoff") = serializeRegionValues(params.inactiveMarks).c_str();
+    node.append_attribute("linesoffat") = serializeRegionPoints({params.inactiveMarksOrigin}).c_str();
+  }
 }
 
 void StrokeLayerItem::persist(UndoPersistWriter& out)
@@ -519,6 +523,13 @@ UndoHistoryItem* UndoPersist::readItem(const pugi::xml_node& node, ScribbleDoc* 
     params.staff = node.attribute("staff").as_int(0) != 0;
     params.axes = node.attribute("axes").as_int(0) != 0;
     parseRegionValues(node.attribute("lines").as_string(), params.lineMarks);
+    parseRegionValues(node.attribute("linesoff").as_string(), params.inactiveMarks);
+    std::vector<Point> inactiveOrigin;
+    parseRegionPoints(node.attribute("linesoffat").as_string(), inactiveOrigin);
+    if(!inactiveOrigin.empty())
+      params.inactiveMarksOrigin = inactiveOrigin[0];
+    else
+      params.inactiveMarks.clear();
     params.sanitize();
     return new RegionChangedItem(s, pg, params);
   }

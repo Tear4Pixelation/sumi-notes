@@ -709,9 +709,10 @@ void MainWindow::setSelRegionKind(int kind)
   // a pitch the conversion changes is scaled about the red handle, as the spacing slider does
   Point handle = area ? area->pinSelRegionHandle() : Point(NaN, NaN);
   editSelRegion([kind, handle](RulingRegionParams& p){
-    // uneven lines are lined paper only: any other kind is even again, at the lines' median pitch
+    // uneven lines are lined paper only: any other kind is even again, at the lines' median pitch; the
+    //  marks are kept with the patch (as the Uneven toggle's off does), so Uneven on brings them back
     if(kind != REGION_LINED)
-      p.setLineMarks({});
+      p.setUneven(false);
     // a staff's yRuling is a whole band, a line pitch's multiple, so switching to or from music
     //  converts rather than keeping the number
     bool wasStaff = p.staff;
@@ -869,6 +870,25 @@ void MainWindow::setSelRegionMarks(const std::vector<Dim>& fractions)
     return;
   regionMarksStart.reset();
   area->setSelRegionParams(withMarkFractions(region->regionParams(), fractions));
+}
+
+void MainWindow::setSelRegionUneven(bool on)
+{
+  ScribbleArea* area = app->activeArea();
+  if(!area)
+    return;
+  regionMarksStart.reset();
+  area->setSelRegionUneven(on);
+}
+
+int MainWindow::selRegionUnevenState() const
+{
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  if(!region)
+    return 0;
+  const RulingRegionParams& params = region->regionParams();
+  return 1 | (params.lineMarks.empty() ? 0 : 2) | (params.inactiveMarks.empty() ? 0 : 4);
 }
 
 // half a unit per row: a printed line is two or three rows, sharp enough to place a mark within a unit

@@ -786,6 +786,7 @@ void SumiCanvas::syncFromCore()
       m_regionOpaque = region.opaque;
       m_regionOutline = region.outline;
       m_regionAngled = region.angled;
+      m_regionKeptMarks = region.keptMarks;
       float edge[4];
       std::vector<float> marks(1024), lines(4096);
       int lineCount = 0;
@@ -1721,6 +1722,15 @@ void SumiCanvas::setRegionMarks(const QVariantList& fractions)
     return;
   std::vector<float> values = toFractions(fractions);
   SumiHost::setRegionLineMarks(values.data(), int(values.size()));
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::setRegionUneven(bool on)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setRegionUneven(on);
   syncFromCore();
   requestFrame();
 }

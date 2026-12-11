@@ -284,6 +284,12 @@ public:
   void endSelRegionMarks();
   void setSelRegionMarks(const std::vector<Dim>& fractions);
   int detectSelRegionLines(std::string* report = NULL);
+  // The panel's Uneven toggle: off keeps the marks with the patch (RulingRegionParams::inactiveMarks) and
+  //  rules it evenly at the median pitch; on brings the kept marks back where they were.  One undo step
+  //  each, none when there is nothing to move.  selRegionUnevenState: 0 when no patch is selected, else 1,
+  //  plus 2 when it has active marks and 4 when it has kept (inactive) ones.
+  void setSelRegionUneven(bool on);
+  int selRegionUnevenState() const;
   std::unique_ptr<RulingRegionParams> regionMarksStart;
   // the panel's readouts: kind of a region's ruling, its title, the slider position of a spacing
   static int regionKindOf(const RulingRegionParams& params);

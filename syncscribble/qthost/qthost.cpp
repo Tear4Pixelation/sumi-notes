@@ -752,7 +752,8 @@ unsigned long long uiStateHash()
       mix(hash, std::hash<float>()(value));
     for(float value : region.view)
       mix(hash, std::hash<float>()(value));
-    mix(hash, region.kind | (region.opaque << 4) | (region.outline << 5) | (region.angled << 6) | (region.sliding << 7));
+    mix(hash, region.kind | (region.opaque << 4) | (region.outline << 5) | (region.angled << 6) | (region.sliding << 7)
+        | (region.keptMarks << 8));
     mix(hash, std::hash<float>()(region.spacing));
     // uneven lines: the marks move with every drag step, and the dot strip shows them
     Point top, bottom;
@@ -1260,6 +1261,7 @@ bool selectedRegion(RegionState* stateOut)
   stateOut->outline = params.outline;
   stateOut->angled = params.angle != 0;
   stateOut->sliding = ScribbleApp::win->selRegionSliding();
+  stateOut->keptMarks = !params.inactiveMarks.empty();
   return true;
 }
 
@@ -1361,6 +1363,12 @@ void setRegionLineMarks(const float* fractions, int count)
 {
   if(ScribbleApp::win)
     ScribbleApp::win->setSelRegionMarks(std::vector<Dim>(fractions, fractions + std::max(0, count)));
+}
+
+void setRegionUneven(bool on)
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->setSelRegionUneven(on);
 }
 
 int detectRegionLines()

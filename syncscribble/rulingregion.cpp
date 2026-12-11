@@ -491,6 +491,54 @@ void RulingRegionParams::sanitize()
     setLineMarks(lineMarks);
   else
     lineTable.reset();
+  // the kept (inactive) marks: the same cleaning as setLineMarks, rebased onto their first; dropped when
+  //  marks are active (only one set at a time) or their point is not finite
+  inactiveMarks.erase(std::remove_if(inactiveMarks.begin(), inactiveMarks.end(),
+      [](Dim m) { return !std::isfinite(m); }), inactiveMarks.end());
+  if(!lineMarks.empty() || !finite(inactiveMarksOrigin.x) || !finite(inactiveMarksOrigin.y))
+    inactiveMarks.clear();
+  std::sort(inactiveMarks.begin(), inactiveMarks.end());
+  std::vector<Dim> kept;
+  for(Dim mark : inactiveMarks) {
+    if(kept.empty() || mark - kept.back() >= MIN_PITCH)
+      kept.push_back(mark);
+  }
+  if(kept.size() > size_t(MAX_REGION_LINES))
+    kept.resize(MAX_REGION_LINES);
+  if(!kept.empty() && kept.front() != 0) {
+    RulingFrame affine(inactiveMarksOrigin, angle, 0, 0);
+    inactiveMarksOrigin = affine.toPageAffine(Point(0, kept.front()));
+    Dim first = kept.front();
+    for(Dim& mark : kept)
+      mark -= first;
+  }
+  inactiveMarks = kept;
+  if(inactiveMarks.empty())
+    inactiveMarksOrigin = Point(0, 0);
+}
+
+void RulingRegionParams::setUneven(bool on)
+{
+  if(!on) {
+    if(lineMarks.empty())
+      return;
+    inactiveMarks = lineMarks;
+    inactiveMarksOrigin = origin;   // the origin sits on the first mark
+    // even lines at the current yRuling (the median spacing), from the first mark
+    setLineMarks({});
+    return;
+  }
+  if(inactiveMarks.empty())
+    return;
+  // the kept marks as local y from the current origin (which the even lines may have moved)
+  RulingFrame affine(origin, angle, 0, 0);
+  Dim offset = affine.toLocalAffine(inactiveMarksOrigin).y;
+  std::vector<Dim> marks;
+  for(Dim mark : inactiveMarks)
+    marks.push_back(offset + mark);
+  inactiveMarks.clear();
+  inactiveMarksOrigin = Point(0, 0);
+  setLineMarks(marks);
 }
 
 void RulingRegionParams::transform(const Transform2D& tf)
@@ -518,6 +566,12 @@ void RulingRegionParams::transform(const Transform2D& tf)
     for(Dim& mark : lineMarks)
       mark *= uy.dist();
     updateLineTable();
+  }
+  // kept marks: their own point moves with the patch, their spacings scale like the active ones
+  if(!inactiveMarks.empty()) {
+    inactiveMarksOrigin = tf.map(inactiveMarksOrigin);
+    for(Dim& mark : inactiveMarks)
+      mark *= uy.dist();
   }
 }
 

@@ -131,6 +131,9 @@ public:
   //  place, one undo step
   int subpageTest();
   int unevenRegionTest();
+  // the Uneven toggle (off keeps the marks, on restores them; undo, sync, persistence, file) and every ruled
+  //  tool on an uneven patch and on the same patch turned off
+  int unevenToolsTest();
   int reflowIndentTest();
   int smartScaleTest();
   int skippedLinesTest();

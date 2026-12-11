@@ -678,6 +678,14 @@ void ScribbleSync::processItem(pugi::xml_node& node)
       params.axes = node.attribute("axes").as_int(0) != 0;
       // uneven lines; a peer too old to send them clears them, as its own region has none
       parseRegionValues(node.attribute("lines").as_string(), params.lineMarks);
+      // uneven turned off: the kept marks (an older peer sends none and so drops them, as for lines)
+      parseRegionValues(node.attribute("linesoff").as_string(), params.inactiveMarks);
+      std::vector<Point> inactiveOrigin;
+      parseRegionPoints(node.attribute("linesoffat").as_string(), inactiveOrigin);
+      if(!inactiveOrigin.empty())
+        params.inactiveMarksOrigin = inactiveOrigin[0];
+      else
+        params.inactiveMarks.clear();
       params.sanitize();
       if(params.isValid()) {
         item = new RegionChangedItem(mstroke, mpage, params);

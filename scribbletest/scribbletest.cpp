@@ -7845,6 +7845,497 @@ int ScribbleTest::unevenRegionTest()
   return nbad;
 }
 
+// The Uneven toggle (RulingRegionParams::setUneven, MainWindow::setSelRegionUneven) and every ruled tool on
+//  an uneven patch and on the same patch with Uneven turned off.  An unrotated patch over (20, 120)-(748,
+//  1000) on a page lined at 30; marks 30, 70, 110 | 410, 470, 530 below its top edge, i.e. lines 150 +
+//  0, 40, 80, 120, 164, 212, 264, 320, 380, 440, 500 (the gap between 40 and 60 filled 40, 44, ... 60) and
+//  60 apart after that; median pitch 52.  Off, the patch is even at 52 from the first mark (y 150): what an
+//  older build draws, and what every tool must then act on.
+int ScribbleTest::unevenToolsTest()
+{
+  int nbad = 0;
+  std::string state = "uneven";
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: uneven tools (%s): %s\n", state.c_str(), what); }
+  };
+  auto at = [&](Point pagept, int ev) {
+    Point scr = scribbleArea->dimToScreen(scribbleArea->pageDimToDim(pagept));
+    ie(scr.x, scr.y, 0, pen, ev);
+  };
+  auto lastElement = [&]() -> Element* {
+    Element* last = NULL;
+    for(Element* s : scribbleArea->currPage->children()) last = s;
+    return last;
+  };
+  auto stroke = [&](const std::vector<Point>& pts) -> Element* {
+    scribbleMode->setMode(MODE_STROKE);
+    at(pts.front(), press);
+    for(size_t ii = 1; ii < pts.size(); ++ii) at(pts[ii], INPUTEVENT_MOVE);
+    at(pts.back(), release);
+    return lastElement();
+  };
+  auto findRegion = [&]() -> Element* {
+    Element* found = NULL;
+    for(Element* s : scribbleArea->currPage->children()) { if(s->isRulingRegion()) found = s; }
+    return found;
+  };
+  auto near = [](const std::vector<Dim>& a, const std::vector<Dim>& b) {
+    bool same = a.size() == b.size();
+    for(size_t ii = 0; same && ii < a.size(); ++ii) same = std::abs(a[ii] - b[ii]) < 1E-4;
+    return same;
+  };
+  const Dim firstLine = 150, evenPitch = 52;
+  const std::vector<Dim> unevenYs = {0, 40, 80, 120, 164, 212, 264, 320, 380, 440, 500};
+  const std::vector<Dim> markYs = {0, 40, 80, 380, 440, 500};
+  bool uneven = true;
+  // page y of the top rule of band k, as the state under test draws it
+  auto lineTop = [&](int k) -> Dim {
+    if(!uneven) return firstLine + evenPitch*k;
+    if(k < 0) return firstLine + 40*k;
+    if(k < int(unevenYs.size())) return firstLine + unevenYs[k];
+    return firstLine + 500 + 60*(k - 10);
+  };
+  auto bandOf = [&](Dim y) {
+    int k = -1;
+    while(k < 40 && lineTop(k + 1) <= y) ++k;
+    return k;
+  };
+  // the panel's MainWindow functions act on the app's active area, so they are used only when that is this
+  //  one; the toggle itself goes through ScribbleArea::setSelRegionUneven, which MainWindow calls
+  MainWindow* win = ScribbleApp::win && scribbleDoc->app->activeArea() == scribbleArea ? ScribbleApp::win : NULL;
+  auto setUneven = [&](Element* region, bool on) {
+    scribbleArea->selectRegion(region);
+    scribbleArea->setSelRegionUneven(on);
+    scribbleDoc->clearSelection();
+  };
+  auto makePatch = [&]() -> Element* {
+    scribbleDoc->newDocument();
+    doCommand(ID_RESETZOOM);
+    scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+    PageProperties props(768, 1024, 0, 30, 0, Color::WHITE, Color::BLUE, 1.5);
+    scribbleDoc->setPageProperties(&props, true, false, false, false);
+    Element* region = scribbleArea->addRulingRegion(Rect::ltrb(20, 120, 748, 1000));
+    if(!region) return NULL;
+    RulingRegionParams params = region->regionParams();
+    params.setLineMarks({30, 70, 110, 410, 470, 530});
+    scribbleArea->setSelRegionParams(params);
+    scribbleDoc->clearSelection();
+    if(!uneven)
+      setUneven(region, false);
+    return region;
+  };
+  // a word of n zigzag letters in band k from x, in the lower part of the band as handwriting sits
+  auto word = [&](Dim x, int k, int n) {
+    std::vector<Element*> letters;
+    Dim top = lineTop(k), height = lineTop(k + 1) - top;
+    for(int ii = 0; ii < n; ++ii) {
+      Dim lx = x + ii*14;
+      letters.push_back(stroke({Point(lx, top + 0.35*height), Point(lx + 4, top + 0.85*height),
+          Point(lx + 8, top + 0.35*height), Point(lx + 11, top + 0.85*height)}));
+    }
+    return letters;
+  };
+
+  // --- the toggle itself, on the uneven patch
+  {
+    uneven = true;
+    Element* region = makePatch();
+    check(region && region->regionParams().isUneven(), "a patch with marks is uneven");
+    if(!region) return nbad;
+    RulingRegionParams before = region->regionParams();
+    size_t steps = scribbleDoc->history->undoSteps();
+    setUneven(region, false);
+    const RulingRegionParams& off = region->regionParams();
+    check(scribbleDoc->history->undoSteps() == steps + 1, "turning Uneven off is one undo step");
+    check(!off.isUneven() && off.lineMarks.empty(), "off, the patch is even (no active marks)");
+    check(near(off.inactiveMarks, markYs), "off, the marks are kept with the patch");
+    check(std::abs(off.yRuling - evenPitch) < 1E-6 && approxEq(off.origin, before.origin, 1E-6),
+        "off, the lines are even at the median pitch from the first mark");
+    RulingFrame frame = scribbleArea->currPage->rulingAt(Point(300, 400));
+    check(frame.region == region && !frame.isUneven() && std::abs(frame.yRuling - evenPitch) < 1E-6,
+        "rulingAt() then gives the even frame");
+    if(win) {
+      scribbleArea->selectRegion(region);
+      Point edgeTop, edgeBottom;
+      std::vector<Dim> marks;
+      check(win->selRegionMarks(edgeTop, edgeBottom, &marks, NULL) && marks.empty(),
+          "the panel sees no marks, so it shows the even controls");
+      check(win->selRegionUnevenState() == (1 | 4), "the panel sees kept marks");
+      scribbleDoc->clearSelection();
+    }
+    setUneven(region, false);
+    check(scribbleDoc->history->undoSteps() == steps + 1, "turning it off again adds no undo step");
+
+    scribbleDoc->doUndoRedo(false);
+    check(region->regionParams().isUneven() && near(region->regionParams().lineMarks, markYs)
+        && region->regionParams().inactiveMarks.empty(), "undo makes it uneven again");
+    scribbleDoc->doUndoRedo(true);
+    check(!region->regionParams().isUneven() && near(region->regionParams().inactiveMarks, markYs), "redo turns it off");
+
+    // the even lines slid and rescaled while off (spacing slider about a handle at y 400): the origin
+    //  moves, the pattern must not
+    {
+      RulingRegionParams params = region->regionParams();
+      params.setPitchesAbout(Point(300, 400), 0, 30);
+      scribbleArea->selectRegion(region);
+      scribbleArea->setSelRegionParams(params);
+      scribbleDoc->clearSelection();
+      check(std::abs(region->regionParams().yRuling - 30) < 1E-6
+          && !approxEq(region->regionParams().origin, before.origin, 1), "the even lines rescale while off");
+    }
+    steps = scribbleDoc->history->undoSteps();
+    setUneven(region, true);
+    check(scribbleDoc->history->undoSteps() == steps + 1, "turning Uneven on is one undo step");
+    {
+      const RulingRegionParams& on = region->regionParams();
+      check(on.isUneven() && on.inactiveMarks.empty() && near(on.lineMarks, markYs)
+          && approxEq(on.origin, before.origin, 1E-4), "on, the same marks are back where they were on the page");
+      check(near(on.unevenLineYs(), unevenYs) && std::abs(on.yRuling - before.yRuling) < 1E-6,
+          "on, the same lines");
+    }
+    setUneven(region, true);
+    check(scribbleDoc->history->undoSteps() == steps + 1, "turning it on again adds no undo step");
+    scribbleDoc->doUndoRedo(false);
+    check(!region->regionParams().isUneven() && std::abs(region->regionParams().yRuling - 30) < 1E-6,
+        "undo of on: even at the slid spacing again");
+    scribbleDoc->doUndoRedo(true);
+
+    // a move of the patch (transform) while off carries the kept marks along
+    setUneven(region, false);
+    {
+      RulingRegionParams params = region->regionParams();
+      params.transform(Transform2D::translating(0, 37));
+      scribbleArea->selectRegion(region);
+      scribbleArea->setSelRegionParams(params);
+      scribbleDoc->clearSelection();
+    }
+    setUneven(region, true);
+    check(approxEq(region->regionParams().origin, before.origin + Point(0, 37), 1E-4)
+        && near(region->regionParams().lineMarks, markYs), "a patch moved while off brings its marks along");
+    {
+      RulingRegionParams params = region->regionParams();
+      params.transform(Transform2D::translating(0, -37));
+      scribbleArea->selectRegion(region);
+      scribbleArea->setSelRegionParams(params);
+      scribbleDoc->clearSelection();
+    }
+
+    // another kind keeps the marks too, and Uneven on makes it lined with them again
+    if(win) {
+      scribbleArea->selectRegion(region);
+      win->setSelRegionKind(1);  // REGION_SQUARED
+      check(!region->regionParams().isUneven() && region->regionParams().xRuling > 0
+          && near(region->regionParams().inactiveMarks, markYs), "Squared keeps the marks, unused");
+      win->setSelRegionUneven(true);
+      check(region->regionParams().isUneven() && region->regionParams().xRuling == 0
+          && near(region->regionParams().lineMarks, markYs), "Uneven on is lined with the same marks");
+      scribbleDoc->clearSelection();
+    }
+
+    // the sync wire carries the kept marks
+    {
+      setUneven(region, false);
+      region->uuid = 434343;
+      std::unique_ptr<ScribbleSync> sync(new ScribbleSync(scribbleDoc));
+      sync->strokemap[region->uuid] = region;
+      MemStream strm;
+      RegionChangedItem(region, scribbleArea->currPage).serialize(strm);
+      std::string wire(strm.data(), strm.size());
+      scribbleDoc->doUndoRedo(false);
+      check(region->regionParams().isUneven(), "the local off is undone");
+      std::string xml = "<undo uuid='79' user='peer'>" + wire + "</undo>";
+      pugi::xml_document doc;
+      check(doc.load_buffer(xml.data(), xml.size()), "the region item is well-formed XML");
+      pugi::xml_node itemNode = doc.child("undo").first_child();
+      sync->processItem(itemNode);
+      check(!region->regionParams().isUneven() && near(region->regionParams().inactiveMarks, markYs)
+          && approxEq(region->regionParams().inactiveMarksOrigin, before.origin, 1E-3), "a peer's Uneven off keeps the marks");
+      scribbleDoc->doUndoRedo(true);  // the local history's redo, so it ends in the off state too
+    }
+
+    // save while off: __rrlines gone, the kept marks in their own attributes, even fallback; reload, on
+    std::string file = outPath + "/uneven_off_out.html";
+    check(scribbleDoc->saveDocument(file.c_str()), "saving succeeds");
+    {
+      Element* reg = findRegion();
+      const char* active = reg ? reg->node->getStringAttr("__rrlines") : NULL;
+      const char* kept = reg ? reg->node->getStringAttr("__rrlinesoff") : NULL;
+      const char* keptAt = reg ? reg->node->getStringAttr("__rrlinesoffat") : NULL;
+      check(!active || !active[0], "off, the file has no __rrlines (an older build sees an even patch)");
+      check(kept && std::string(kept) == "0 40 80 380 440 500" && keptAt && keptAt[0],
+          "off, the file keeps the marks in __rrlinesoff / __rrlinesoffat");
+      check(reg && std::abs(reg->node->getFloatAttr("__rryruling", 0) - evenPitch) < 1E-6, "__rryruling is the even pitch");
+    }
+    scribbleDoc->newDocument();
+    check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reloading succeeds");
+    removeFile(file.c_str());
+    {
+      Element* reg = findRegion();
+      check(reg && !reg->regionParams().isUneven() && near(reg->regionParams().inactiveMarks, markYs),
+          "reloaded, still off with the marks kept");
+      if(reg) {
+        setUneven(reg, true);
+        check(reg->regionParams().isUneven() && near(reg->regionParams().unevenLineYs(), unevenYs)
+            && approxEq(reg->regionParams().origin, before.origin, 1E-3), "reloaded, Uneven on restores the lines");
+      }
+    }
+  }
+
+  // --- undo persistence of both steps
+  {
+    std::string prevDir = UndoPersist::dir;
+    bool prevEnabled = UndoPersist::enabled;
+    UndoPersist::dir = outPath + "/undo-history/";
+    UndoPersist::enabled = true;
+    std::string file = outPath + "/uneven_persist_out.html";
+    removeFile(UndoPersist::sidecarPath(file));
+    uneven = true;
+    Element* region = makePatch();
+    if(region) {
+      setUneven(region, false);
+      setUneven(region, true);
+      setUneven(region, false);
+      size_t nUndo = scribbleDoc->history->undoSteps();
+      check(scribbleDoc->saveDocument(file.c_str()), "saving with history succeeds");
+      scribbleDoc->newDocument();
+      check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening with history succeeds");
+      check(scribbleDoc->history->undoSteps() == nUndo, "the toggle steps are restored");
+      Element* reg = findRegion();
+      if(reg && scribbleDoc->history->undoSteps() == nUndo) {
+        check(!reg->regionParams().isUneven() && near(reg->regionParams().inactiveMarks, markYs), "reopened: off");
+        scribbleDoc->doUndoRedo(false);
+        check(reg->regionParams().isUneven() && near(reg->regionParams().lineMarks, markYs), "persisted undo: on again");
+        scribbleDoc->doUndoRedo(false);
+        check(!reg->regionParams().isUneven() && near(reg->regionParams().inactiveMarks, markYs),
+            "persisted undo: off with the kept marks");
+      }
+    }
+    scribbleDoc->newDocument();
+    removeFile(file);
+    removeFile(UndoPersist::sidecarPath(file));
+    UndoPersist::dir = prevDir;
+    UndoPersist::enabled = prevEnabled;
+  }
+
+  // --- every ruled tool, on the uneven patch and with Uneven turned off
+  for(int pass = 0; pass < 2; ++pass) {
+    uneven = pass == 0;
+    state = uneven ? "uneven" : "turned off";
+    Element* region = makePatch();
+    if(!region) { check(false, "no patch"); continue; }
+    Page* page = scribbleArea->currPage;
+    RulingFrame frame = page->rulingAt(Point(300, 400));
+    check(frame.region == region && frame.isUneven() == uneven, "rulingAt() is the patch's frame in this state");
+    bool bandsOk = true;
+    for(int k = 0; k < 12; ++k) {
+      Point mid(300, (lineTop(k) + lineTop(k + 1))/2);
+      bandsOk = bandsOk && frame.line(mid, Page::BLANK_Y_RULING) == k
+          && std::abs(frame.lineHeightAt(mid, 40) - (lineTop(k + 1) - lineTop(k))) < 1E-6;
+    }
+    check(bandsOk, "line numbers and band heights");
+
+    // marker centre on line: the middle of the band pressed in (band 4: 164..212 uneven, 358..410 even)
+    scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND | ScribblePen::CENTER_ON_LINE));
+    {
+      Dim top = lineTop(4), mid = (lineTop(4) + lineTop(5))/2;
+      Element* s = stroke({Point(100, top + 6), Point(200, top + 9), Point(300, top + 4)});
+      Path2D path = *static_cast<SvgPath*>(s->node)->path();
+      bool ok = path.size() >= 2;
+      for(int ii = 0; ii < path.size(); ++ii) ok = ok && std::abs(path.point(ii).y - mid) < 1E-3;
+      check(ok, "the marker runs along the middle of its band");
+      scribbleDoc->doUndoRedo(false);
+    }
+    // tape centre on line: the strip's middle is the band's middle, band 6 (264..320 / 462..514)
+    {
+      scribbleDoc->app->setPen(ScribblePen(Color::BLUE, 12,
+          ScribblePen::TIP_FLAT | ScribblePen::TAPE | ScribblePen::CENTER_ON_LINE));
+      Dim top = lineTop(6), mid = (lineTop(6) + lineTop(7))/2;
+      Element* tape = stroke({Point(100, top + 5), Point(250, top + 12), Point(400, top + 8)});
+      check(tape && std::abs(tape->bbox().center().y - mid) < 0.5, "the tape is centred on its band");
+      if(tape) scribbleDoc->doUndoRedo(false);
+    }
+    scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+
+    // ink: a line of words in band 4, one word in band 5 and one in band 3
+    std::vector<Element*> band4, band5, band3;
+    for(Dim x = 40; x + 60 < 720; x += 72) {
+      std::vector<Element*> letters = word(x, 4, 4);
+      band4.insert(band4.end(), letters.begin(), letters.end());
+    }
+    band5 = word(40, 5, 3);
+    band3 = word(40, 3, 3);
+    auto allInBand = [&](const std::vector<Element*>& letters, int k) {
+      return std::all_of(letters.begin(), letters.end(), [&](Element* s) { return bandOf(s->com().y) == k; });
+    };
+    check(allInBand(band4, 4) && allInBand(band5, 5) && allInBand(band3, 3), "the words are written in their bands");
+
+    // ruled select of band 4 takes that line only
+    scribbleMode->setMode(MODE_SELECTRULED);
+    Dim mid4 = (lineTop(4) + lineTop(5))/2;
+    at(Point(30, mid4), press);
+    at(Point(400, mid4), INPUTEVENT_MOVE);
+    at(Point(740, mid4), INPUTEVENT_MOVE);
+    at(Point(740, mid4), release);
+    {
+      Selection* sel = scribbleArea->currSelection;
+      bool ok = sel && sel->count() == int(band4.size());
+      for(Element* s : band4) ok = ok && s->isSelected(sel);
+      check(ok, "ruled select takes the ink of one line");
+    }
+    scribbleDoc->clearSelection();
+
+    // ruled eraser's filter: band 4 ink belongs to line 4, band 3 and 5 ink does not
+    check(inkBelongsToLines(frame, 4, 4, band4.front()) && !inkBelongsToLines(frame, 4, 4, band5.front())
+        && !inkBelongsToLines(frame, 4, 4, band3.front()), "the ruled eraser's line filter");
+
+    // insert space one line down by Selection::insertSpace: band 5's word moves into band 6
+    {
+      Selection* sel = new Selection(page, Selection::STROKEDRAW_NONE);
+      sel->ruling = frame;
+      sel->strokes.assign(band5.begin(), band5.end());
+      sel->insertSpace(0, 1);
+      check(allInBand(band5, 6), "insert space moves a word one line down");
+      sel->insertSpace(0, -1);
+      check(allInBand(band5, 5), "...and back");
+      sel->strokes.clear();
+      delete sel;
+    }
+
+    // Insert Lines (whole lines down) pressed on band 3's top rule, the line above blank: band 3 and all
+    //  below move one line
+    {
+      scribbleMode->setMode(MODE_INSSPACEDOWN);
+      Dim rule = lineTop(3), drag = (lineTop(4) - lineTop(3))*1.1;
+      at(Point(300, rule + 1), press);
+      for(int ii = 1; ii <= 8; ++ii) at(Point(300, rule + 1 + drag*ii/8), INPUTEVENT_MOVE);
+      at(Point(300, rule + 1 + drag), release);
+      check(allInBand(band3, 4) && allInBand(band4, 5) && allInBand(band5, 6), "Insert Lines opens one line at the rule");
+      scribbleDoc->clearSelection();
+      scribbleDoc->doUndoRedo(false);
+      check(allInBand(band3, 3) && allInBand(band4, 4) && allInBand(band5, 5), "...and undoes");
+    }
+
+    // reflow: ruled insert space after the first word of band 4, 160 right - the overflow wraps onto band 5
+    {
+      scribbleMode->setMode(MODE_INSSPACERULED);
+      Dim px = 40 + 4*14 + 8;
+      at(Point(px, mid4), press);
+      for(int ii = 1; ii <= 16; ++ii) at(Point(px + 10*ii, mid4), INPUTEVENT_MOVE);
+      at(Point(px + 160, mid4), release);
+      scribbleDoc->clearSelection();
+      int wrapped = 0, lost = 0;
+      for(Element* s : band4) {
+        int k = bandOf(s->com().y);
+        if(k == 5) ++wrapped;
+        else if(k != 4) ++lost;
+      }
+      check(wrapped > 0 && lost == 0, "reflow wraps words onto the next line, none off the lines");
+      // a wrapped letter sits in band 5 as it sat in band 4: same fraction of the band from its top rule
+      bool onRule = true;
+      for(Element* s : band4) {
+        if(bandOf(s->com().y) != 5) continue;
+        Dim fraction = (s->bbox().bottom - lineTop(5))/(lineTop(6) - lineTop(5));
+        onRule = onRule && fraction > 0.7 && fraction < 1.0;
+      }
+      check(onRule, "wrapped letters sit on their new rule");
+      scribbleDoc->doUndoRedo(false);
+      check(allInBand(band4, 4), "...and undoes");
+    }
+
+    // ruled move: a selection dragged down a little over one line steps one line
+    {
+      scribbleMode->setMode(MODE_SELECTRULED);
+      Dim mid3 = (lineTop(3) + lineTop(4))/2;
+      at(Point(30, mid3), press);
+      at(Point(200, mid3), INPUTEVENT_MOVE);
+      at(Point(200, mid3), release);
+      Selection* ruledSel = scribbleArea->currSelection;
+      check(ruledSel && ruledSel->count() == int(band3.size()), "band 3's word is selected");
+      if(ruledSel && ruledSel->count() > 0) {
+        Point grab = band3[1]->com();
+        Dim step = (lineTop(4) - lineTop(3))*1.3;
+        scribbleMode->setMode(MODE_SELECTRULED);
+        at(grab, press);
+        for(int ii = 1; ii <= 6; ++ii) at(grab + Point(0, step*ii/6), INPUTEVENT_MOVE);
+        at(grab + Point(0, step), release);
+        check(allInBand(band3, 4), "a ruled move steps the word one line down");
+        scribbleDoc->clearSelection();
+        scribbleDoc->doUndoRedo(false);
+        check(allInBand(band3, 3), "...and undoes");
+      }
+      scribbleDoc->clearSelection();
+    }
+
+    // Resize Handwriting: band 4 and 5 selected by rect, shrunk to half: every letter stays inside one band
+    {
+      scribbleMode->setMode(MODE_SELECTRECT);
+      at(Point(25, lineTop(4) + 2), press);
+      at(Point(400, lineTop(5)), INPUTEVENT_MOVE);
+      at(Point(745, lineTop(6) - 2), INPUTEVENT_MOVE);
+      at(Point(745, lineTop(6) - 2), release);
+      Selection* sel = scribbleArea->currSelection;
+      check(sel && sel->count() == int(band4.size() + band5.size()), "the two lines are selected");
+      if(sel && scribbleArea->canSmartScale()) {
+        if(!scribbleArea->smartScaleOn()) doCommand(ID_SMARTSCALE);
+        RectSelector* selector = sel->selector && sel->selector->offersSmartScale() ?
+            static_cast<RectSelector*>(sel->selector) : NULL;
+        if(selector) {
+          Rect r = selector->rect();
+          const Point corner = sel->getBBox().origin(), grip(r.right, r.bottom);
+          size_t steps = scribbleDoc->history->undoSteps();
+          at(grip, press);
+          for(int ii = 1; ii <= 10; ++ii) at(grip + (corner - grip)*(0.05*ii), INPUTEVENT_MOVE);
+          at(grip + (corner - grip)*0.5, release);
+          int strayed = 0;
+          for(Element* s : sel->strokes) {
+            int k = bandOf(s->com().y);
+            if(s->bbox().top < lineTop(k) - 0.5 || s->bbox().bottom > lineTop(k + 1) + 0.5) ++strayed;
+          }
+          check(strayed == 0, "resized letters each stay within one band");
+          check(scribbleDoc->history->undoSteps() == steps + 1, "resize is one undo step");
+          if(scribbleArea->smartScaleOn()) doCommand(ID_SMARTSCALE);
+          scribbleDoc->clearSelection();
+          scribbleDoc->doUndoRedo(false);
+          check(allInBand(band4, 4) && allInBand(band5, 5), "...and undoes");
+        }
+        else
+          check(false, "a rect selector offering resize");
+      }
+      else
+        check(false, "Resize Handwriting is offered");
+      scribbleDoc->clearSelection();
+    }
+
+    // Convert to Subpage: the patch comes along with its (active or kept) marks, moved with the page
+    {
+      RulingRegionParams was = region->regionParams();
+      PageProperties props = page->getProperties();
+      props.xRuling = 0;
+      props.yRuling = 40;
+      props.marginLeft = 0;
+      SubpagePlacement place = subpagePlacement(page->width(), page->height(), props.width, props.height, 0, 40);
+      check(scribbleDoc->convertToSubpage(0, props), "Convert to Subpage succeeds");
+      Page* newPage = scribbleDoc->document->pages[0];
+      Element* carried = NULL;
+      for(Element* s : newPage->children()) {
+        if(s->isRulingRegion() && (!s->regionParams().lineMarks.empty() || !s->regionParams().inactiveMarks.empty()))
+          carried = s;
+      }
+      check(carried != NULL, "the patch with its marks is on the new page");
+      if(carried) {
+        const RulingRegionParams& now = carried->regionParams();
+        check(now.isUneven() == uneven && near(uneven ? now.lineMarks : now.inactiveMarks, markYs)
+            && approxEq(now.origin, was.origin + place.offset, 1E-3)
+            && (uneven || approxEq(now.inactiveMarksOrigin, was.inactiveMarksOrigin + place.offset, 1E-3)),
+            "its marks moved with the page, in the same state");
+      }
+      scribbleDoc->doCommand(ID_UNDO);
+    }
+  }
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 int ScribbleTest::subpageTest()
 {
   int nbad = 0;
@@ -8200,6 +8691,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += rulingRegionTest();
   nUnitFailed += subpageTest();
   nUnitFailed += unevenRegionTest();
+  nUnitFailed += unevenToolsTest();
   nUnitFailed += reflowIndentTest();
   nUnitFailed += smartScaleTest();
   nUnitFailed += skippedLinesTest();

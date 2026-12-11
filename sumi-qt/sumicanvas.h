@@ -89,6 +89,8 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(bool regionOpaque READ regionOpaque NOTIFY uiChanged)
   Q_PROPERTY(bool regionOutline READ regionOutline NOTIFY uiChanged)
   Q_PROPERTY(bool regionAngled READ regionAngled NOTIFY uiChanged)
+  // Uneven off with the marks kept for turning it on again (SumiHost::RegionState::keptMarks)
+  Q_PROPERTY(bool regionKeptMarks READ regionKeptMarks NOTIFY uiChanged)
   // uneven lines (RegionLineMarks.qml): the patch's left edge in canvas px, its marks and all its lines as
   //  fractions down that edge (SumiHost::regionLineMarks)
   Q_PROPERTY(QPointF regionEdgeTop READ regionEdgeTop NOTIFY uiChanged)
@@ -238,6 +240,7 @@ public:
   bool regionOpaque() const { return m_regionOpaque; }
   bool regionOutline() const { return m_regionOutline; }
   bool regionAngled() const { return m_regionAngled; }
+  bool regionKeptMarks() const { return m_regionKeptMarks; }
   QPointF regionEdgeTop() const { return m_regionEdgeTop; }
   QPointF regionEdgeBottom() const { return m_regionEdgeBottom; }
   QVariantList regionMarks() const { return m_regionMarks; }
@@ -330,6 +333,7 @@ public:
   Q_INVOKABLE void endRegionMarks();
   Q_INVOKABLE void setRegionMarks(const QVariantList& fractions);
   Q_INVOKABLE int detectRegionLines();
+  Q_INVOKABLE void setRegionUneven(bool on);
   // the History panel (HistoryPanel.qml): undo steps behind and ahead of now, read once per gesture, and a
   //  step in either lane; each step returns the part of delta that could not be applied (qthost_api.h)
   Q_INVOKABLE int historyStepsBack() const;
@@ -759,6 +763,7 @@ private:
   bool m_regionOpaque = false;
   bool m_regionOutline = false;
   bool m_regionAngled = false;
+  bool m_regionKeptMarks = false;
   QPointF m_regionEdgeTop, m_regionEdgeBottom;
   QVariantList m_regionMarks, m_regionLines;
   bool m_listsWanted = false;

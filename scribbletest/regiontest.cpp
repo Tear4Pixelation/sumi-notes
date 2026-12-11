@@ -198,6 +198,45 @@ static void runUnevenTests()
     regionCheck(detectRuleLines(syntheticProfile(twoLines, 400, 600, false), 1).empty(),
         "detect: two lines are not a ruling");
   }
+  // Uneven off and on (setUneven): off keeps the marks and rules evenly at the median from the first mark;
+  //  a slid/rescaled even ruling and a moved patch leave the kept pattern where it was relative to the patch
+  {
+    RulingRegionParams params = RulingRegionParams::fromRect(Rect::ltrb(0, 100, 400, 700), 0, 30);
+    params.angle = 0.1;
+    params.setLineMarks({10, 30, 50, 200, 230, 260});
+    params.sanitize();
+    const Point firstMark = params.origin;
+    const std::vector<Dim> marks = params.lineMarks, lines = params.unevenLineYs();
+    const Dim median = params.yRuling;
+    params.setUneven(false);
+    regionCheck(!params.isUneven() && params.lineMarks.empty() && params.inactiveMarks == marks,
+        "uneven off: even, the marks kept");
+    regionCheck(nearPt(params.origin, firstMark) && params.yRuling == median && !params.frame().isUneven(),
+        "uneven off: even at the median from the first mark");
+    params.setPitchesAbout(Point(200, 400), 0, 17);
+    regionCheck(!nearPt(params.origin, firstMark, 1), "uneven off: the slider moves the even origin");
+    params.sanitize();
+    params.setUneven(true);
+    regionCheck(params.isUneven() && params.inactiveMarks.empty() && nearPt(params.origin, firstMark, 1E-6)
+        && params.unevenLineYs() == lines, "uneven on: the same lines in the same place");
+    params.setUneven(false);
+    params.transform(Transform2D().rotate(0.3, Point(50, 50)).translate(20, -15));
+    Point movedMark = Transform2D().rotate(0.3, Point(50, 50)).translate(20, -15).map(firstMark);
+    params.setUneven(true);
+    regionCheck(nearPt(params.origin, movedMark, 1E-6) && params.unevenLineYs().size() == lines.size(),
+        "uneven: a patch moved while off brings its marks along");
+    // only one set at a time; a stray non-finite point drops the kept set
+    RulingRegionParams both = params;
+    both.inactiveMarks = {0, 20};
+    both.inactiveMarksOrigin = Point(1, 2);
+    both.sanitize();
+    regionCheck(both.inactiveMarks.empty() && !both.lineMarks.empty(), "uneven: active marks win over kept ones");
+    RulingRegionParams broken = params;
+    broken.setUneven(false);
+    broken.inactiveMarksOrigin = Point(NAN, 0);
+    broken.sanitize();
+    regionCheck(broken.inactiveMarks.empty(), "uneven: kept marks at a non-finite point are dropped");
+  }
 }
 
 int runRegionTests()
