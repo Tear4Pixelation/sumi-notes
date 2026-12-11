@@ -178,7 +178,15 @@ the undo history, saving, export, sync, thumbnails and the sidebar see the full 
   has not moved for `FOCUS_EXPAND_DWELL_MS` (700 ms; every pan restarts the timer, and it waits while a
   finger is down, a fling runs or any edit is in progress) that page joins `expandedPages`. A press that
   starts any tool other than pan expands the pressed page at once (anchored on itself, so the press stays
-  where it was on the page). An expanded page collapses again only once **no part of it is in the view**
+  where it was on the page). **A lone finger pressed on a collapsed page** expands that page at once too,
+  whether the press goes on to pan, tap or become the first finger of a pinch (`ScribbleArea::panPressed()`,
+  a hook `ScribbleView::panZoomStart()` calls *before* it records the pan's starting origin, so the pan that
+  follows starts from the expanded layout and never jumps). Only the pressed page (not every collapsed one):
+  anchored on itself, the content under the finger and everything above stay put and only what is below
+  its shown end moves down; expanding pages above the finger would move it. A press in the gap below a
+  page's shown end, on a page with nothing collapsed, a pen or mouse pan, or two fingers landing
+  at once changes nothing here (a finger that draws goes through the tool path above). Pinned by
+  `collapsePressTest`. An expanded page collapses again only once **no part of it is in the view**
   (and it is not the page being edited) - a visible page never shrinks.
 - **Never moving the viewport**: `updateCollapsedPages(anchor)` records the anchor page's origin (the
   page in focus, or the page being expanded), rebuilds the map, and pans by the anchor's origin change, so

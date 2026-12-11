@@ -56,6 +56,9 @@ public:
   virtual bool doTimerEvent(Timestamp t);
   virtual void doRefresh() { reqRepaint(); }
 
+  // called by panZoomStart() before it records where the pan starts, so a layout change made here (a
+  //  collapsed page end expanded under a finger, ScribbleArea) is part of the starting point, not a jump
+  virtual void panPressed(const InputEvent& event) {}
   void panZoomStart(const InputEvent& event);
   void panZoomMove(const InputEvent& event, int prevpoints, int nextpoints);
   void panZoomFinish(const InputEvent& event);

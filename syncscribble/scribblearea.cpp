@@ -763,6 +763,28 @@ void ScribbleArea::expandPage(int pagenum)
   }
 }
 
+// A finger pressed on a page whose end is collapsed shows that page whole at once, whether the press
+//  becomes a pan, a tap or the first finger of a pinch - only the pressed page, anchored on itself (as a
+//  press that writes does), so what is under the finger and everything above stays put; only what is
+//  below that page's shown end moves down.  Runs before panZoomStart() records the pan's start, so the
+//  pan that follows starts from the expanded layout and nothing jumps.  A press on a page with nothing
+//  collapsed changes nothing.  The pen and the mouse never get here for this: only a lone finger does.
+void ScribbleArea::panPressed(const InputEvent& event)
+{
+  if(event.source != INPUTSOURCE_TOUCH || event.points.size() != 1 || !collapseActive()
+      || collapsedHeights.empty())
+    return;
+  Point pressDim = screenToDim(Point(event.points[0].x, event.points[0].y));
+  int pressedPage = dimToPageNum(pressDim);
+  if(pressedPage < 0 || pressedPage >= numPages() || !collapsedHeights.count(page(pressedPage)->uid))
+    return;
+  // only a press on the page itself (not in the gap past its shown end)
+  Dim pageTop = getPageOrigin(pressedPage).y;
+  if(pressDim.y < pageTop || pressDim.y > pageTop + pageLayoutHeight(page(pressedPage)))
+    return;
+  expandPage(pressedPage);
+}
+
 // the page in focus - the one at the middle of the view, the current page (dominantPageNum()) - expands
 //  once the view has stayed put for FOCUS_EXPAND_DWELL_MS; every pan restarts the wait
 void ScribbleArea::scheduleFocusExpand()

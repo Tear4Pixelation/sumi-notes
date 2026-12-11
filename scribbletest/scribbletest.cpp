@@ -3242,6 +3242,78 @@ int ScribbleTest::zoomSnapTest()
   return nbad;
 }
 
+int ScribbleTest::collapsePressTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: collapse press: %s\n", what); }
+  };
+  ScribbleArea* area = scribbleArea;
+  ScribbleInput* input = area->scribbleInput.get();
+  const Rect wasScreenRect = area->screenRect;
+  const inputmode_t wasSingle = input->singleTouchMode;
+  // collapsing needs the area to be shown (ScribbleArea::updateCollapsedPages()); the test area has no
+  //  widget of its own, so it gets one, with its scroller, outside any window.  Left allocated: the area
+  //  holds no other reference, and the few nodes are freed with the process
+  Widget* testContainer = new Widget(new SvgG());
+  ScribbleWidget::create(testContainer, area);
+  area->screenRect = Rect::ltwh(0, 0, 800, 600);
+  scribbleDoc->newDocument();
+  scribbleDoc->newPage();
+  scribbleDoc->newPage();
+  scribbleDoc->cfg->set("viewMode", int(ScribbleArea::VIEWMODE_VERT));
+  scribbleDoc->cfg->set("collapsePageEnds", 1);
+  area->loadConfig(scribbleDoc->cfg);
+  input->singleTouchMode = INPUTMODE_PAN;  // a pen in use: one finger pans (after loadConfig, which resets it)
+  area->pageSizeChanged();
+  Point center(area->getViewWidth()/2, area->getViewHeight()/2);
+  area->zoomTo(area->fitWidthZoom(0), center.x, center.y);
+  area->gotoPage(0);
+  // the second page starts 200 px into the view, below the end of the first; the second is empty and
+  //  collapsed (and is the page in focus, which would expand only after FOCUS_EXPAND_DWELL_MS at rest)
+  Page* second = area->page(1);
+  auto screenTop = [&](int pagenum) { return area->dimToScreen(area->getPageOrigin(pagenum)).y; };
+  area->doPan(0, 200 - screenTop(1));
+  const Dim collapsedHeight = area->pageLayoutHeight(second);
+  check(collapsedHeight < second->height(), "(setup) the second page is collapsed");
+  const Dim pressY = screenTop(1) + 20;
+  const Point pressOnPage = area->dimToPageDim(area->screenToDim(Point(400, pressY)));
+  const Dim firstTop = screenTop(0), secondTop = screenTop(1);
+
+  // a finger pressed on the collapsed page: whole at once, nothing on screen moved
+  mtinput(INPUTEVENT_PRESS, 400, pressY, INPUTEVENT_NONE, 0, 0);
+  check(area->pageLayoutHeight(second) == second->height(), "a finger press expands the pressed page");
+  check(std::abs(screenTop(1) - secondTop) <= 1, "the pressed page did not move");
+  check(std::abs(screenTop(0) - firstTop) <= 1, "the page above did not move");
+  Point underFinger = area->dimToScreen(area->pageDimToDim(pressOnPage));
+  check(std::abs(underFinger.y - pressY) <= 1, "the content under the finger did not move");
+  // the same press then pans as before, by exactly the finger's travel
+  mtinput(INPUTEVENT_MOVE, 400, pressY - 25, INPUTEVENT_NONE, 0, 0);
+  mtinput(INPUTEVENT_MOVE, 400, pressY - 50, INPUTEVENT_NONE, 0, 0);
+  mtinput(INPUTEVENT_RELEASE, 400, pressY - 50, INPUTEVENT_NONE, 0, 0);
+  area->cancelScrolling();
+  check(std::abs(screenTop(1) - (secondTop - 50)) <= 1, "the press still pans, without a jump");
+  check(area->pageLayoutHeight(second) == second->height(), "the page stays whole while in view");
+
+  // a press on a page with nothing collapsed changes nothing
+  area->updateCollapsedPages();
+  auto heightsBefore = area->collapsedHeights;
+  const Dim topBefore = screenTop(1);
+  mtinput(INPUTEVENT_PRESS, 400, topBefore + 20, INPUTEVENT_NONE, 0, 0);
+  check(area->collapsedHeights == heightsBefore && std::abs(screenTop(1) - topBefore) <= 1,
+      "a press on a whole page changes nothing");
+  mtinput(INPUTEVENT_RELEASE, 400, topBefore + 20, INPUTEVENT_NONE, 0, 0);
+
+  input->cancelAction();
+  scribbleDoc->cfg->set("collapsePageEnds", 0);
+  area->loadConfig(scribbleDoc->cfg);
+  area->pageSizeChanged();
+  input->singleTouchMode = wasSingle;
+  area->widget = NULL;
+  area->screenRect = wasScreenRect;
+  return nbad;
+}
+
 int ScribbleTest::currentPageTest()
 {
   int nbad = 0;
@@ -9040,6 +9112,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += tapPasteTest();
   nUnitFailed += zoomSnapTest();
   nUnitFailed += currentPageTest();
+  nUnitFailed += collapsePressTest();
   nUnitFailed += fitSnapPageTest();
   nUnitFailed += arrowPopupTest();
   nUnitFailed += spinBoxTest();

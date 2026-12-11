@@ -368,6 +368,7 @@ Dim ScribbleView::pointerDist(const std::vector<InputPoint>& points)
 
 void ScribbleView::panZoomStart(const InputEvent& event)
 {
+  panPressed(event);
   pinchZooming = false;
   initPanOrigin = screenToDim(Point(0,0));
   initPanZoom = mZoom;
