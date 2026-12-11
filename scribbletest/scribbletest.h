@@ -143,6 +143,7 @@ public:
   //  entry and a page deletion undo back step by step after save and reopen, redo survives too, and a
   //  file changed behind the sidecar's back opens with no history at all
   int undoPersistTest();
+  int crashJournalTest();
   // atomic save (docs/agent/document-library.md, "Atomic save"): a save whose writes fail halfway leaves
   //  the file byte for byte as it was, no temp file behind, and the document still loading its unloaded
   //  pages from it; Save As over the file is the same; permissions survive the replace

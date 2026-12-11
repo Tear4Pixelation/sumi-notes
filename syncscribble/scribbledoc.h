@@ -3,6 +3,7 @@
 
 #include "scribblearea.h"
 #include "syncundo.h"
+#include "crashjournal.h"
 #include <functional>
 
 class ScribbleApp;
@@ -257,6 +258,7 @@ public:
   std::unique_ptr<Page> ghostPage;
   Timestamp fileLastMod = 0;
   bool autoSaveReq = false;
+  JournalState journal;  // crash journal of this document (crashjournal.h)
   Palette themePalette;
   // the recipe themePalette was generated from: invalidation is frequent (every cfg swap, loadConfig()
   //  runs twice at startup) but the recipe rarely changes, and generatePalette() is a pure function of it

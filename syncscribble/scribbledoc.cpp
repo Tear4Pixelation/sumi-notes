@@ -501,6 +501,11 @@ void ScribbleDoc::closeDocument()
   //  ScribbleArea::reset(), since ScribbleArea handling events when in an invalid state can cause crash
   exitPageSelMode();
   jumpHistory.clear();  // its locations belong to the document being closed
+  // closed in the saved state: a journal left from before an undo back to it must not bring the undone
+  //  edits back on the next open.  A document closed *modified* keeps its journal - that is a discard,
+  //  which removes it itself (ScribbleApp::maybeSave), or a save that failed, whose edits it still holds
+  if(document && history && !isModified() && journal.written)
+    CrashJournal::documentSaved(this);
   if(scribbleSync)
     delete scribbleSync;
   for(unsigned int ii = 0; ii < views.size(); ii++)
@@ -673,6 +678,11 @@ Document::loadresult_t ScribbleDoc::openDocument(IOStream* strm, bool delayload)
     page->pageTagIds = entry.tagIds;
     page->pageTagTitle = entry.title;
   }
+  // unsaved edits a crash or kill cut off (docs/agent/crash-journal.md): after the summary above, which
+  //  describes the file's pages by their index in the file, and before anything reads the config
+  bool journalReplayed = res == Document::LOAD_OK && scribbleMode && CrashJournal::replay(this);
+  if(!journalReplayed)
+    CrashJournal::documentOpened(this);
   loadConfig(false);
   if(res == Document::LOAD_EMPTYDOC)
     document->insertPage(generatePage(0), 0);
@@ -691,8 +701,11 @@ Document::loadresult_t ScribbleDoc::openDocument(IOStream* strm, bool delayload)
     ghostPage.reset(generatePage(INT_MAX));
   // the undo history saved with this exact file, if any; here rather than in a UI path so that every
   //  open - the browser, a tab reloading an idle document, the command line - gets it back
-  if(res == Document::LOAD_OK && scribbleMode)
+  //  (a replayed journal brought its own, which is the history of the document as it is now)
+  if(res == Document::LOAD_OK && scribbleMode && !journalReplayed)
     UndoPersist::restore(this);
+  if(journalReplayed)
+    app->journalRecovered(this);
   uiChanged(UIState::SetDoc);
   doRefresh();
 #if !PLATFORM_IOS
@@ -751,6 +764,9 @@ bool ScribbleDoc::saveDocument(IOStream* strm, Document::saveflags_t flags)
     // after the document is safely written, and fingerprinting the file as written
     if(scribbleMode)
       UndoPersist::save(this);
+    // everything the journal held is in the file now (a copy elsewhere leaves the file and journal as they were)
+    if(!(flags & Document::SAVE_COPY))
+      CrashJournal::documentSaved(this);
     app->refreshUI(this, (1 << UIState::SaveDoc));
   }
   else

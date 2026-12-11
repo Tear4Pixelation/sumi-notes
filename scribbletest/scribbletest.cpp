@@ -13,6 +13,7 @@
 #include "sidebar.h"  // thumbRendererTest
 #include "notefulimport.h"
 #include "undopersist.h"
+#include "crashjournal.h"
 #include "atomicfile.h"  // atomicSaveTest
 #if !PLATFORM_WIN
 #include <sys/stat.h>  // atomicSaveTest: permissions
@@ -4929,6 +4930,210 @@ int ScribbleTest::undoPersistTest()
   return nbad;
 }
 
+// Crash journal (docs/agent/crash-journal.md): edits made after the last save survive the app dying - here
+//  the document is dropped without a save, as a kill or crash would leave it, and opened again.  Against the
+//  code before the journal the reopened document is the last saved one and the first checks fail.
+int ScribbleTest::crashJournalTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: crash journal: %s\n", what); }
+  };
+  auto docState = [&]() {
+    Document* doc = scribbleDoc->document;
+    std::string state = fstring("%d pages;", doc->numPages());
+    for(Page* page : doc->pages) {
+      page->ensureLoaded(false);
+      state += fstring("[%.0fx%.0f:", page->width(), page->height());
+      for(Element* s : page->children()) {
+        Rect bbox = s->bbox();
+        state += fstring("(%d L%d %.0f %.0f %.0f %.0f)", int(s->node->type()), s->layer(),
+            bbox.left, bbox.top, bbox.right, bbox.bottom);
+      }
+      state += "]";
+    }
+    for(const LayerInfo& info : scribbleDoc->layers().layers)
+      state += fstring("{%d %s %d %d}", info.id, info.name.c_str(), info.locked, info.hidden);
+    return state;
+  };
+  auto drawStroke = [&](Dim y, Dim x1 = 300) {
+    scribbleMode->setMode(MODE_STROKE);
+    ie(120, y, 0, pen, press);  ie((120 + x1)/2, y + 7, 0, pen);  ie(x1, y, 0, pen);  ie(0, 0, 0, pen, release);
+  };
+  // what a kill leaves: the in-memory document gone without a save.  newDocument() closes it the way a
+  //  crash cannot, but a modified document keeps its journal when closed (only a discard removes it)
+  auto kill = [&]() { scribbleDoc->newDocument(); };
+  auto snapshotFiles = [&](const std::string& dirPath) {
+    std::set<std::string> names;
+    for(const std::string& name : lsDirectory(FSPath(dirPath))) {
+      if(FSPath(name).extension() == "svg")
+        names.insert(name);
+    }
+    return names;
+  };
+
+  std::string prevDir = UndoPersist::dir;
+  bool prevEnabled = UndoPersist::enabled;
+  UndoPersist::dir = outPath + "/journal-test/";
+  UndoPersist::enabled = true;
+  removeDir(FSPath(UndoPersist::dir));
+  // .svgz: pages load lazily from their own blocks, and unchanged ones are copied, not rewritten, on save -
+  //  the journal must keep both working
+  std::string file = outPath + "/crash_journal_out.svgz";
+  removeFile(file);
+  std::string journalDir = CrashJournal::journalDir(file);
+  std::string manifest = FSPath(journalDir, "manifest.xml").path;
+
+  // the saved base: three pages with a stroke each
+  scribbleDoc->newDocument();
+  scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+  drawStroke(160);
+  scribbleDoc->newPage();
+  drawStroke(170);
+  scribbleDoc->newPage();
+  drawStroke(180);
+  check(scribbleDoc->saveDocument(file.c_str()), "saving the base succeeds");
+  std::string baseState = docState();
+  std::string baseFingerprint = UndoPersist::fingerprint(file);
+  kill();
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "opening the base succeeds");
+  check(!FSPath(journalDir).exists(), "a saved document has no journal");
+
+  // edits after the save: a stroke on the current (last) page, the middle page deleted, a new page with ink
+  drawStroke(260);
+  scribbleDoc->deletePage(1);
+  scribbleDoc->newPage();
+  drawStroke(200, 340);
+  check(scribbleDoc->isModified(), "the edits leave the document modified");
+  check(scribbleDoc->document->pages[0]->loadStatus == Page::NOT_LOADED,
+      "the untouched first page is not even loaded (the journal must not need it)");
+  check(CrashJournal::write(scribbleDoc), "the journal is written");
+  check(FSPath(manifest).exists(), "beside the undo history, not in the document");
+  check(UndoPersist::fingerprint(file) == baseFingerprint, "writing the journal leaves the document file alone");
+  check(scribbleDoc->document->pages[0]->loadStatus == Page::NOT_LOADED, "and the untouched page unloaded");
+  std::set<std::string> firstFiles = snapshotFiles(journalDir);
+  check(firstFiles.size() == 2, "a snapshot for each changed or new page, none for the unchanged one");
+  printf("crash journal: first write %.2f ms, %d bytes\n", CrashJournal::lastWriteMs, int(CrashJournal::lastWriteBytes));
+
+  // incremental: nothing changed -> no snapshot written; one page changed -> only its snapshot replaced
+  check(CrashJournal::write(scribbleDoc), "writing again succeeds");
+  check(snapshotFiles(journalDir) == firstFiles, "an unchanged page's snapshot is not written again");
+  drawStroke(300, 340);
+  check(CrashJournal::write(scribbleDoc), "writing after one more stroke succeeds");
+  std::set<std::string> secondFiles = snapshotFiles(journalDir);
+  std::vector<std::string> common;
+  std::set_intersection(firstFiles.begin(), firstFiles.end(), secondFiles.begin(), secondFiles.end(),
+      std::back_inserter(common));
+  check(secondFiles.size() == 2 && common.size() == 1, "only the page drawn on gets a new snapshot");
+  std::string editedState = docState();
+  size_t editSteps = scribbleDoc->history->undoSteps();
+
+  // the app dies; the next open brings every edit back, still unsaved, with its undo history
+  kill();
+  check(FSPath(manifest).exists(), "a kill leaves the journal");
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening after the kill succeeds");
+  check(docState() == editedState, "the reopened document has the edits made after the last save");
+  check(scribbleDoc->isModified(), "and is modified, so the next save writes them into the file");
+  check(scribbleDoc->history->undoSteps() == editSteps, "the undo history comes back with them");
+  // undo the whole session: back to the saved file, the deleted page included
+  while(scribbleDoc->history->canUndo())
+    scribbleDoc->doUndoRedo(false);
+  check(docState() == baseState, "undo after the recovery goes back to the saved document, deleted page and all");
+  check(!scribbleDoc->isModified(), "which is the saved state exactly (dirty counts carried over)");
+  while(scribbleDoc->history->canRedo())
+    scribbleDoc->doUndoRedo(true);
+  check(docState() == editedState, "and redo comes forward to the recovered edits");
+
+  // killed again before saving: the journal still holds the recovered edits
+  check(CrashJournal::write(scribbleDoc), "the journal is written after the recovery");
+  kill();
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening after a second kill succeeds");
+  check(docState() == editedState, "a second kill loses nothing either");
+
+  // a full save writes the edits into the file and removes the journal
+  check(scribbleDoc->saveDocument(), "saving the recovered document succeeds");
+  check(!FSPath(journalDir).exists(), "a full save removes the journal");
+  kill();
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reopening the saved file succeeds");
+  check(docState() == editedState, "the file now has the edits (the base pages were copied into it correctly)");
+  check(!scribbleDoc->isModified(), "and opens unmodified");
+
+  // undone back to the saved state: the journal goes, so the undone edit does not come back
+  drawStroke(330);
+  check(CrashJournal::write(scribbleDoc) && FSPath(manifest).exists(), "a journal for one more stroke");
+  scribbleDoc->doUndoRedo(false);
+  check(CrashJournal::write(scribbleDoc), "writing in the saved state succeeds");
+  check(!FSPath(journalDir).exists(), "an undo back to the saved state removes the journal");
+
+  // discarded edits are not recovered
+  drawStroke(330);
+  check(CrashJournal::write(scribbleDoc), "a journal for a stroke to discard");
+  CrashJournal::discard(scribbleDoc);
+  kill();
+  check(!FSPath(journalDir).exists(), "Discard removes the journal");
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK && docState() == editedState,
+      "and the discarded stroke stays discarded");
+
+  // a file changed by something else: the journal does not apply to it, and is set aside, not applied
+  drawStroke(330);
+  check(CrashJournal::write(scribbleDoc), "a journal before the file changes elsewhere");
+  kill();
+  {
+    FileStream external(file.c_str(), "ab");
+    external << "edited on another device";
+  }
+  scribbleDoc->openDocument(file.c_str());
+  check(!FSPath(journalDir).exists(), "a journal for another version of the file is not replayed");
+  bool setAside = false;
+  for(const std::string& name : lsDirectory(FSPath(UndoPersist::dir)))
+    setAside = setAside || name.find(".unused-") != std::string::npos;
+  check(setAside, "but kept aside, not deleted");
+
+  // timing on a large document: 120 pages with ink, then one stroke on one page - what writing the journal
+  //  after that costs (only that page and the manifest) next to a full save
+  {
+    std::string bigFile = outPath + "/crash_journal_big_out.svgz";
+    scribbleDoc->newDocument();
+    for(int pageNum = 0; pageNum < 120; ++pageNum) {
+      if(pageNum > 0)
+        scribbleDoc->newPage();
+      for(int line = 0; line < 12; ++line) {
+        scribbleMode->setMode(MODE_STROKE);
+        ie(120, 150 + 25*line, 0, pen, press);
+        for(int jj = 1; jj < 30; ++jj)
+          ie(120 + 10*jj, 150 + 25*line + (jj % 4), 0, pen);
+        ie(0, 0, 0, pen, release);
+      }
+    }
+    check(scribbleDoc->saveDocument(bigFile.c_str()), "saving the large document succeeds");
+    kill();
+    scribbleDoc->openDocument(bigFile.c_str());
+    drawStroke(400);
+    auto start = std::chrono::steady_clock::now();
+    check(CrashJournal::write(scribbleDoc), "journal of the large document");
+    double journalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    size_t journalBytes = CrashJournal::lastWriteBytes;
+    drawStroke(420);
+    CrashJournal::write(scribbleDoc);
+    double secondMs = CrashJournal::lastWriteMs;
+    start = std::chrono::steady_clock::now();
+    check(scribbleDoc->saveDocument(), "full save of the large document");
+    double saveMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    printf("crash journal: 120 pages, one page changed: journal %.2f ms (%d bytes), next %.2f ms; full save %.2f ms\n",
+        journalMs, int(journalBytes), secondMs, saveMs);
+    kill();
+    removeFile(bigFile);
+    removeFile(UndoPersist::sidecarPath(bigFile));
+  }
+
+  scribbleDoc->newDocument();
+  removeFile(file);
+  removeDir(FSPath(UndoPersist::dir));
+  UndoPersist::dir = prevDir;
+  UndoPersist::enabled = prevEnabled;
+  return nbad;
+}
+
 int ScribbleTest::atomicSaveTest()
 {
   int nbad = 0;
@@ -8206,6 +8411,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += insSpaceAxisTest();
   nUnitFailed += separatorTest();
   nUnitFailed += undoPersistTest();
+  nUnitFailed += crashJournalTest();
   nUnitFailed += atomicSaveTest();
   nUnitFailed += backgroundTabTagsTest();
   nUnitFailed += undoCapTest();

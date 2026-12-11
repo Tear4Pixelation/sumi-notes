@@ -151,6 +151,7 @@ relevant file before changing that area.
 - [agent-display.md](docs/agent/agent-display.md) - two displays (Wayland pointer vs Xwayland keys) and the traps when driving the app
 - [profiling.md](docs/agent/profiling.md) - `PROFILE=1 BUILDDIR=Profile` build, `perf record` on the agent display's app, flame graph; sanitizer runs and suppressions are in [tests.md](docs/agent/tests.md#sanitizers-and-valgrind)
 - [undo-persistence.md](docs/agent/undo-persistence.md) - last N undo/redo steps saved beside `saved/` (never in the document), keyed by path + file fingerprint, `persist()` writes held not live state, ownership contiguity, base for the crash journal
+- [crash-journal.md](docs/agent/crash-journal.md) - unsaved edits journaled 2 s after each change (changed pages as snapshots + manifest with page order, config and the undo history), replayed on the next open after a crash/kill, removed by a full save; fingerprint-keyed like the undo sidecar
 - [ios-build.md](docs/agent/ios-build.md) - manual iOS workflow, ad hoc signing secrets set up from Linux, installing on the iPad
 - [qt-spike.md](docs/agent/qt-spike.md) - Qt Quick frontend spike (`sumi-qt/`): core built as `libsumicore.a` (`make QT_HOST=1 corelib`), drawn into Qt's GL frame, plain-type `qthost_api.h` boundary, M3E toolbar in QML with Material color roles (`MaterialColors`), skipped modal dialogs, run with `QT_QPA_PLATFORM=xcb` in the agent display
 

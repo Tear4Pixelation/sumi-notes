@@ -168,6 +168,9 @@ void ScribbleConfig::init()
   //  bounds a step that deletes pages full of images.  0 for either disables it.
   cfg["undoPersistSteps"] = 50;
   cfg["undoPersistMaxKB"] = 4096;
+  // crash journal (docs/agent/crash-journal.md): unsaved edits written a few seconds after each change and
+  //  replayed after a crash or kill; 0 turns it off
+  cfg["crashJournal"] = 1;
   // in-memory undo cap (same doc, "In-memory cap"): the oldest steps are dropped once a document's history
   //  has more than undoMaxSteps steps or holds more than about undoMaxKB, whichever comes first; deleted
   //  strokes and pages are what the KB estimate is for.  0 for either removes that limit.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -82,8 +84,20 @@ public:
   static std::string fingerprint(const std::string& docPath);
   static constexpr int FORMAT_VERSION = 1;
 
-private:
+  // --- shared with the crash journal (crashjournal.h), which embeds the same records ---
+  enum HistoryResult { HISTORY_WRITTEN, HISTORY_EMPTY, HISTORY_REFUSED, HISTORY_BUSY };
+  // the records (header, verify, steps) of sd's history as it is now, references resolved against the
+  //  document as it is now; `fileFingerprint` is asked only if there is something to write.  REFUSED: must
+  //  not be kept (a shared session, persistence off); BUSY: inside an action, try again later
+  static HistoryResult writeHistory(ScribbleDoc* sd, const std::function<std::string()>& fileFingerprint,
+      std::string& text);
+  // rebuild the records in xml into sd's empty history; the caller has checked they belong to this file.
+  //  Returns the steps restored, or -1 (history left empty) if they do not apply
+  static int restoreHistory(ScribbleDoc* sd, const pugi::xml_document& xml);
   static std::string docKey(const std::string& docPath);
+  static uint64_t keyHash(const std::string& key);
+
+private:
   static void cleanup();
   static UndoHistoryItem* readItem(const pugi::xml_node& node, ScribbleDoc* sd, class UndoPersistReader& rd);
 };

@@ -1,5 +1,6 @@
 #include "undopersist.h"
 #include "atomicfile.h"
+#include "crashjournal.h"
 #include <sstream>
 #include <algorithm>
 #include "syncundo.h"
@@ -629,8 +630,12 @@ std::string UndoPersist::sidecarPath(const std::string& docPath)
 {
   if(dir.empty() || docPath.empty())
     return "";
-  std::string key = docKey(docPath);
-  return FSPath(dir).childPath(fstring("%016llx.undo", (unsigned long long)fnv1a(key.data(), key.size())));
+  return FSPath(dir).childPath(fstring("%016llx.undo", (unsigned long long)keyHash(docKey(docPath))));
+}
+
+uint64_t UndoPersist::keyHash(const std::string& key)
+{
+  return fnv1a(key.data(), key.size());
 }
 
 // size, mtime and a hash of the first and last 64KB.  The tail is where every save of either format
@@ -664,23 +669,48 @@ bool UndoPersist::save(ScribbleDoc* sd)
   std::string sidecar = sidecarPath(docPath);
   if(sidecar.empty())
     return false;
+  std::string text;
+  HistoryResult result = writeHistory(sd, [&docPath]() { return fingerprint(docPath); }, text);
+  if(result != HISTORY_WRITTEN) {
+    // nothing to keep, or nothing that may be kept: an older sidecar would no longer match either way
+    removeFile(sidecar);
+    return result == HISTORY_EMPTY;
+  }
+
+  // temp file then rename (atomicfile.h), so a crash mid-write leaves the old sidecar or none, never half of one
+  // logged: a history that silently fails to write is only noticed when an undo the user needs is missing
+  //  (on iOS the folder was once a relative path that could never be created)
+  if(!createPath(FSPath(dir))) {
+    PLATFORM_LOG("Cannot create undo history folder %s\n", dir.c_str());
+    return false;
+  }
+  bool ok = AtomicFileStream::writeFile(sidecar.c_str(), text);
+  if(!ok)
+    PLATFORM_LOG("Writing undo history %s failed\n", sidecar.c_str());
+  cleanup();
+  return ok;
+}
+
+UndoPersist::HistoryResult UndoPersist::writeHistory(ScribbleDoc* sd,
+    const std::function<std::string()>& fileFingerprint, std::string& text)
+{
+  text.clear();
+  if(!sd->document || !sd->history)
+    return HISTORY_REFUSED;
   int maxSteps = sd->cfg->Int("undoPersistSteps", 50);
   size_t maxBytes = size_t(std::max(0, sd->cfg->Int("undoPersistMaxKB", 4096))) << 10;
   // A shared session: the peers' items are in this history too, and a session already re-sends the whole
   //  history when it starts, so a persisted copy would make a later session send them back as ours.
-  if(sd->scribbleSync || maxSteps <= 0 || maxBytes == 0) {
-    removeFile(sidecar);
-    return false;
-  }
+  if(sd->scribbleSync || maxSteps <= 0 || maxBytes == 0)
+    return HISTORY_REFUSED;
 
   UndoHistory* history = sd->history;
   std::vector<UndoHistoryItem*>& hist = history->hist;
   size_t histPos = history->pos;
-  // pos is always on a group's header (or at the end) outside an action, which a save is
-  if(histPos < hist.size() && !hist[histPos]->isA(UndoHistoryItem::HEADER)) {
-    removeFile(sidecar);
-    return false;
-  }
+  // pos is always on a group's header (or at the end) outside an action, which a save is; the journal
+  //  only writes outside one too, but says "not now" rather than "never" if it is ever asked inside one
+  if(histPos < hist.size() && !hist[histPos]->isA(UndoHistoryItem::HEADER))
+    return HISTORY_BUSY;
   std::vector<size_t> headers;
   for(size_t ii = 0; ii < hist.size(); ++ii) {
     if(hist[ii]->isA(UndoHistoryItem::HEADER))
@@ -756,13 +786,11 @@ bool UndoPersist::save(ScribbleDoc* sd)
   while(nRedo < redoSteps.size() && total + stepCost(redoSteps[nRedo]) <= maxBytes)
     admit(redoSteps[nRedo++]);
 
-  if(nUndo + nRedo == 0) {
-    removeFile(sidecar);
-    return true;
-  }
-  std::string fp = fingerprint(docPath);
+  if(nUndo + nRedo == 0)
+    return HISTORY_EMPTY;
+  std::string fp = fileFingerprint();
   if(fp.empty())
-    return false;
+    return HISTORY_REFUSED;
 
   // oldest to newest; each definition goes in the first step that uses it, so a step only ever refers
   //  back, never forward - what lets a journal append steps one at a time later
@@ -776,7 +804,7 @@ bool UndoPersist::save(ScribbleDoc* sd)
   pugi::xml_document headerDoc;
   pugi::xml_node header = headerDoc.append_child("undohistory");
   header.append_attribute("version") = FORMAT_VERSION;
-  header.append_attribute("doc") = docKey(docPath).c_str();
+  header.append_attribute("doc") = docKey(sd->fileName()).c_str();
   header.append_attribute("fingerprint") = fp.c_str();
   header.append_attribute("pages") = int(sd->document->numPages());
   header.append_attribute("undo") = int(nUndo);
@@ -800,19 +828,8 @@ bool UndoPersist::save(ScribbleDoc* sd)
     }
     out << record->text << "</step>\n";
   }
-
-  // temp file then rename (atomicfile.h), so a crash mid-write leaves the old sidecar or none, never half of one
-  // logged: a history that silently fails to write is only noticed when an undo the user needs is missing
-  //  (on iOS the folder was once a relative path that could never be created)
-  if(!createPath(FSPath(dir))) {
-    PLATFORM_LOG("Cannot create undo history folder %s\n", dir.c_str());
-    return false;
-  }
-  bool ok = AtomicFileStream::writeFile(sidecar.c_str(), out.str());
-  if(!ok)
-    PLATFORM_LOG("Writing undo history %s failed\n", sidecar.c_str());
-  cleanup();
-  return ok;
+  text = out.str();
+  return HISTORY_WRITTEN;
 }
 
 int UndoPersist::restore(ScribbleDoc* sd)
@@ -848,7 +865,22 @@ int UndoPersist::restore(ScribbleDoc* sd)
     removeFile(sidecar);
     return 0;
   }
+  int nSteps = restoreHistory(sd, xml);
+  if(nSteps < 0) {
+    removeFile(sidecar);
+    return 0;
+  }
+  return nSteps;
+}
 
+int UndoPersist::restoreHistory(ScribbleDoc* sd, const pugi::xml_document& xml)
+{
+  UndoHistory* history = sd->history;
+  Document* document = sd->document;
+  pugi::xml_node header = xml.child("undohistory");
+  if(!header || !history->hist.empty() || header.attribute("version").as_int() != FORMAT_VERSION
+      || header.attribute("pages").as_int() != document->numPages())
+    return -1;
   UndoPersistReader reader(document);
   for(pugi::xml_node vnode : xml.child("verify").children("v"))
     reader.verify[vnode.attribute("r").as_string()] = vnode.attribute("sig").as_string();
@@ -896,8 +928,7 @@ int UndoPersist::restore(ScribbleDoc* sd)
     for(UndoHistoryItem* item : items)
       delete item;
     reader.freeDefinitions();
-    removeFile(sidecar);
-    return 0;
+    return -1;
   }
 
   history->hist = std::move(items);
@@ -917,6 +948,7 @@ int UndoPersist::restore(ScribbleDoc* sd)
 void UndoPersist::documentMoved(const std::string& from, const std::string& to)
 {
   // the target's own history (if any) is for a file that no longer exists there
+  CrashJournal::documentMoved(from, to);
   std::string src = sidecarPath(from), dest = sidecarPath(to);
   if(src.empty() || dest.empty() || src == dest)
     return;
@@ -927,6 +959,7 @@ void UndoPersist::documentMoved(const std::string& from, const std::string& to)
 
 void UndoPersist::documentDeleted(const std::string& path)
 {
+  CrashJournal::documentDeleted(path);
   std::string sidecar = sidecarPath(path);
   if(!sidecar.empty())
     removeFile(sidecar);

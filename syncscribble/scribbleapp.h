@@ -149,6 +149,9 @@ public:
   void showNotify(const std::string& msg, int level = 1);
   void dismissNotify();
   void appSuspending();
+  // crash journal (docs/agent/crash-journal.md): every loaded document, once a second
+  void journalTick();
+  void journalRecovered(ScribbleDoc* doc);
   void insertDocument();
   bool closeDocs(const FSPath& path, bool discardChanges = false);
   void maybeQuit();
@@ -499,6 +502,7 @@ private:
   TextBox* notifyText = NULL;
   Timer* notifyTimer = NULL;
   Timer* autoSaveTimer = NULL;
+  Timer* journalTimer = NULL;
   Timer* penSaveTimer = NULL;  // debounced config write after a pen or width preset change
   std::string syncSession;  // session cookie
 

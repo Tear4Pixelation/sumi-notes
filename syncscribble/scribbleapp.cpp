@@ -602,6 +602,8 @@ std::string ScribbleApp::messageBox(MessageType type,
 /// config ///
 
 static int tabUnloadCheckMs(int timeoutSecs);
+// how often the crash journal looks for documents to write (each waits CrashJournal::WRITE_DELAY_MS after a change)
+static constexpr int JOURNAL_TICK_MS = 1000;
 
 void ScribbleApp::loadConfig()
 {
@@ -645,16 +647,21 @@ void ScribbleApp::loadConfig()
     });
   }
 
-  // If we want to retain discard changes, we should make copy of doc before autosave
+  // The full save on a timer; between two of them the crash journal below keeps the edits.  Discard Changes
+  //  only drops what came after the last save, autosave included.
   // reasonable not to disable this when losing focus (on desktop), unless we save immediately
   int autoSaveInterval = cfg->Int("autoSaveInterval");
+  if(autoSaveTimer) {
+    gui->removeTimer(autoSaveTimer);
+    autoSaveTimer = NULL;
+  }
   if(autoSaveInterval > 0) {
     autoSaveInterval = std::max(autoSaveInterval, 30)*1000;  // sec to ms
-    autoSaveTimer = gui->setTimer(autoSaveInterval, win, autoSaveTimer, [this, autoSaveInterval]() {
+    autoSaveTimer = gui->setTimer(autoSaveInterval, win, [this, autoSaveInterval]() {
       for(ScribbleDoc* d : scribbleDocs) {
         if(d->isModified() && d->fileName()[0]) {
           // delay autosave until pen is lifted
-          if(activeDoc()->getActiveMode() == MODE_NONE)
+          if(d->getActiveMode() == MODE_NONE)
             d->saveDocument();
           else
             d->autoSaveReq = true;
@@ -663,6 +670,33 @@ void ScribbleApp::loadConfig()
       return autoSaveInterval;
     });
   }
+  // the crash journal: a few seconds after each change, only what changed (crashjournal.h)
+  if(!journalTimer) {
+    journalTimer = gui->setTimer(JOURNAL_TICK_MS, win, [this]() {
+      journalTick();
+      return JOURNAL_TICK_MS;
+    });
+  }
+}
+
+// every loaded document: the shown ones and the background tabs (a whiteboard peer can edit those)
+void ScribbleApp::journalTick()
+{
+  int64_t nowMs = mSecSinceEpoch();
+  for(ScribbleDoc* doc : scribbleDocs) {
+    if(doc->document)
+      CrashJournal::tick(doc, nowMs);
+  }
+  for(EditorTab& tab : tabs.tabs) {
+    if(tab.doc && tab.doc->document && tab.doc->nViews == 0)
+      CrashJournal::tick(tab.doc, nowMs);
+  }
+}
+
+void ScribbleApp::journalRecovered(ScribbleDoc* doc)
+{
+  // the edits are back, unsaved: the next save point (or autosave) writes them into the file
+  showNotify(_("Recovered unsaved changes"));
 }
 
 // started from loadConfig(), so a changed tabUnloadSecs takes effect without a restart
@@ -1395,6 +1429,12 @@ void ScribbleApp::appSuspending()
 {
   if(!activeDoc())  // app may not be initialized yet
     return;
+  // the journal first: it is quick, and it is what is left if the full save below does not finish before
+  //  the app is suspended or killed (a large document, a slow disk)
+  for(ScribbleDoc* doc : scribbleDocs) {
+    if(doc->document && doc->getActiveMode() == MODE_NONE)
+      CrashJournal::flush(doc);
+  }
   // save if modified or multiple file doc (to save view position)
   for(ScribbleDoc* doc : scribbleDocs) {
     if(doc->nViews > 0 && (doc->isModified() || doc->cfg->Bool("saveUnmodified") || doc->document->isEmptyFile())) {
@@ -2839,6 +2879,8 @@ bool ScribbleApp::maybeSave(bool prompt)
     auto ret = messageBox(Warning, _("Modified document"),
         fstring(_("Save changes to \"%s\"?"), docDisplayName(doc->fileName()).c_str()),
         {_("Save"), _("Discard"), _("Cancel")});
+    if(ret == _("Discard"))
+      CrashJournal::discard(doc);  // or the next open would bring the discarded edits back
     if(ret != _("Save"))
       return (ret == _("Discard"));
   }

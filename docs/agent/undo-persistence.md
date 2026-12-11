@@ -224,17 +224,10 @@ accidental page delete became un-undoable (it happened to the user). The rule si
   reopen); with only the in-memory half of the fix, the after-reopen check still fails, so it pins the
   `UndoPersist` half on its own.
 
-## Building the crash journal on this
+## Crash journal
 
-The journal (append each step on pen-up, replay after a crash) can reuse the record format as is:
-open the stream with the same header (fingerprint of the last saved file), then append one `<step>` per
-`UndoHistory::addItem` group as it closes. Because references resolve against the document *at the time
-the record is written*, a step appended right after it happened resolves correctly when replayed in order
-on top of the saved file plus the earlier journal steps. Two differences from the sidecar:
-
-- **Replay is forward** (`redo()`), so a step must carry what redo needs that is not yet in the
-  document: an `addstroke`/`addpage` refers to its content as a *live* ref at write time, which does not
-  exist yet at replay - the journal has to write that content as an `edef`/`pdef` instead (a writer
-  flag forcing definitions for the item's own subject).
-- The `<verify>` record is written once, up front, for the sidecar; a journal would put per-step
-  verification in each step, or rely on replay order alone.
+Built: [crash-journal.md](crash-journal.md). It did not take the append-a-step route sketched here before
+(forward replay would need every item type to write its *new* state as well); it writes the changed pages as
+snapshots and embeds these records, written against the document as it is at that moment, so replay rebuilds
+that document and restores the history on top. `UndoPersist::writeHistory()` / `restoreHistory()` are the
+shared halves of `save()` / `restore()`.
