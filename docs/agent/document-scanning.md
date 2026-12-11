@@ -19,9 +19,8 @@ commit) in its widget-free `ScanModel`, which the ugui `ScanDialog` and the Qt h
   downscaling (grid from the source/dest area ratio, capped 4x4), or fine text aliases badly. CPU rather
   than GL because nanovg paints are affine, so a GL path would need a custom shader plus FBO readback.
 - `imageenhance.h`/`.cpp` - what makes a photo read as a scan is even lighting, not resolution, so the
-  core step divides the image by a heavily blurred copy of itself (the blurred copy *is* the
-  illumination). A summed-area table makes the blur radius free - 183 px costs the same as 5 px. Then a
-  percentile level stretch, and for `SCAN_MONO` a local threshold. 72-119 ms at 2200x1509, unthreaded.
+  core step divides the image by the paper's own color at every point. See "Enhancement" below for how that
+  paper estimate is made (Dec 2026 rework; it replaced dividing by a blurred copy of the photo).
 - `quaddetect.h`/`.cpp` - finds the page outline: downscale to ~480 px, Sobel with non-maximum
   suppression, gradient-directed Hough, then **score every left/top/right/bottom combination** of the
   strongest candidate lines and refit the winner. ~35 ms on a 4032x3024 photo. What is load bearing:
@@ -46,6 +45,17 @@ commit) in its widget-free `ScanModel`, which the ugui `ScanDialog` and the Qt h
     corner error. Each side is refit by total least squares over the edge pixels **between its corners**
     (so a collinear table edge cannot pull it), **iterated three times** - one pass only sees pixels inside
     its own window and is biased toward the middle of the edge.
+  - **Full resolution refit** (`refineQuadFullResolution()`). After that, the corners are only as good as
+    the ~480 px working image. Each side is refit in the source photo:
+    - 12-96 luma profiles across it, each averaged over 3 parallel lines;
+    - the strongest dark-to-bright step toward the page, to sub-pixel by a parabola (a drop shadow has
+      the opposite polarity and cannot win);
+    - a total least squares line with outliers past 2.5 robust sigmas dropped, three passes, so a finger
+      or a shadow crossing the edge cannot pull it.
+
+    A side keeps its coarse line if the refit drifts more than the working resolution could have been off.
+    On the randomized sweep (below), the median worst corner error went from 1.13 px to 0.14 px, p90 from
+    2.15 to 0.28, at about 1 ms per photo.
 
   `scribbletest/scantest.cpp` draws realistic photos procedurally (`makeScenePhoto()`: wood with seams,
   gingham, light and white desks, dark fabric; table edge, laptop, pen, second sheet, hand shadow, drop
@@ -55,6 +65,115 @@ commit) in its widget-free `ScanModel`, which the ugui `ScanDialog` and the Qt h
   and 38 missed (every light/white desk missed); this one 97 right, 3 wrong (gingham stripes almost
   parallel to a page edge that borders a white square, and a pen touching a corner). Synthetic photos are
   not real ones: if real iPad photos still fail, save one and add it as a fixture.
+
+### Enhancement (Dec 2026 rework)
+
+The first version divided by a box blur of radius 1/12 of the page, then applied a percentile level stretch,
+and for mono a "darker than the local mean minus 10" threshold. Measured on a semi-synthetic set, that
+failed in four ways:
+
+- **Ink went into the background.** The blur averages ink into the background estimate, so dense text and
+  highlighter came out grey: paper std 5.9 and 2% grey residue on paper.
+- **Hard shadows.** A radius wide enough to ignore text cannot follow the hard edge of a hand's shadow. It
+  left a grey band on the dark side and a bleached band on the bright side, each as wide as the radius.
+  Mono turned that band into black blotches.
+- **Colors drifted.** The per-channel blur division plus the stretch shifted ink colors: swatch dE about 19
+  on average, 30 for blue, 23 for pink highlighter.
+- **Highlighter in mono.** Mono blackened highlighter (17% of highlighted pixels) and fattened every
+  stroke.
+
+The set is real glyph shapes from a scanned worksheet, recolored into black, blue, red and green ink,
+pencil, and yellow and pink highlighter. It adds solid swatches and a printed grey photo, and is degraded by
+falloff, a hard hand shadow, a warm lamp cast, faded ink, blur, noise and JPEG.
+
+What it does now (`enhanceDocument()`):
+
+1. **Paper estimate** (`estimatePaperBackground()`), on a grid of ~512 cells along the long side:
+   - **Brightness is the cell's brightest channel**, not luma. A highlighter leaves one channel at paper
+     level, so it is never taken for a shadow and bleached.
+   - **A morphological closing removes the ink**: max, then min, over a window 1/8 of the page wide.
+     Unlike a blur, a closing keeps every dark area larger than its window, such as a shadow, *with its
+     edge exactly where it was*. That is why the window can be large. At 11 cells (~45 px) a marker blob
+     or printed photo survived as "paper" and was bleached; at 1/8 of the page they are removed.
+     The closing is done in two steps:
+     - a small closing removes the text;
+     - the result is extended past the image edges by linear extrapolation, capped at the edge value,
+       before the large closing. A window clipped at the edge biased a falloff by up to 27 levels.
+   - **Anything darker than 0.4 of the lit paper within a quarter page is filled in from the paper
+     around it**: a printed photo, a filled box, a strip of desk. It keeps its own darkness instead of
+     being brightened as if it were a deep shadow.
+   - **The paper's color** is each channel's ratio to the brightest, from cells whose ratios are near the
+     page's *median* paper color, smoothed widely. A fixed saturation limit failed here: a warm lamp makes
+     the paper itself as saturated as pink highlighter.
+
+   The sliding max/min is van Herk/Gil-Werman, O(1) per cell for any radius, with the vertical pass run
+   row-wise.
+2. **Divide** (`flattenIllumination()`): the per-cell *gain* (255/paper) is interpolated bilinearly, so the
+   per-pixel work is a multiply.
+3. **Color and greyscale**:
+   - `sharpenLuma()` (unsharp mask on luma, binomial sigma ~1, amount 1.0; the same offset on all three
+     channels, so no color fringes);
+   - `whitenPaper()`, which works on each pixel's darkness (255 minus its darkest channel). It applies a
+     smoothstep knee, so darkness under 10 becomes white and darkness over 40 is untouched (pencil at ~70
+     is kept). It also applies an ink gain that stretches the 95th percentile of clear ink to 235,
+     bounded to 1.8x so a blank page stays blank. All three channels scale together, so hue is kept.
+4. **Mono** (`binarizeDocument()`, after a luma-only flatten):
+   - **Darkness**: darkness = 255 - luma, smoothed and sharpened in one step (2·[1 2 1] blur − [1 4 6 4 1]
+     blur). Thin blurred strokes lose peak darkness and broke up without the sharpening.
+   - **Highlighter is removed by width, not color**: a morphological opening (radius 1/300 of the page)
+     keeps only marks wider than any pen line. It is subtracted where that wide mark is light (darkness
+     under 80, tapering to nothing at 100). Judging by color instead lost red ink, which is as bright as
+     paper in its red channel. Subtracting from darker wide marks too broke up a red "TIPP" box and its
+     text.
+   - **The threshold is half the darkest ink within ~3 cells** (1/140 of the page each), so a stroke is cut
+     at its half-contrast edge whatever its darkness. It is capped at 85, so a thin colored line beside
+     black text still counts.
+   - **The floor is noise-adaptive**: the cell's median paper darkness plus 4.5 sigma, between 20 and 60.
+     Sigma comes from the median |step| between horizontal neighbours on paper. The spread of levels was
+     inflated by soft stroke edges and lifted the floor over pencil.
+   - **Despeckle**: lone pixels are dropped.
+
+Results on the set (old → new, mean of 6 cases):
+
+| | old | new |
+|---|---|---|
+| color: paper std / grey residue | 5.9 / 2.0% | 1.7 / 0.25% |
+| color: swatch dE (7 inks and highlighters) | 19.3 | 5.8 |
+| color: printed grey photo dE | 3.6 | 4.0 (kept, not bleached) |
+| color / grey crispness (edge gradient vs ideal) | 0.735 / 0.746 | 0.772 / 0.798 |
+| mono: F-measure vs true ink | 0.707 | 0.814 |
+| mono: paper turned black | 0.34% (1.25% in hard shadow) | 0.01% |
+| mono: highlighter turned black | 17% | 0.01% |
+| mono: pencil text recall | 0.89 (by fattening everything) | 0.46 |
+
+Known trade-offs:
+- Mono keeps light pencil less than the old fattening threshold did. Pencil next to dark ink is cut at
+  half the *dark* ink's darkness.
+- A wide light pencil-shaded area, wider than 1/150 of the page, counts as highlighter and goes white in
+  mono.
+- Very light saturated pens fade in mono.
+
+Timing (CPU ms, 1550x2200 page, best of 3 on a loaded desktop):
+- color: 163 → 173;
+- grey: 92 → 145;
+- mono: 110 → 244.
+
+Mono costs most because of the full-resolution opening and the two blurs. Everything is still single
+threaded: rows could be tiled across `ThreadPool` as `imagewarp` does, if the iPad needs it.
+
+The real photos in the library (worksheets photographed close up, book pages) have no page outline in frame.
+Both detectors return "not found" on them, which is correct. On enhancement they show the same as the set:
+- old color bleached an orange band of a book cover to pale yellow;
+- old mono turned grey shading into speckle;
+- new mono is thinner but faithful.
+
+Detection on the 200-photo randomized sweep: 196 right, 3 wrong, 1 missed, the same for old and new.
+- The 3 wrong are finger scenes: one picks a ruled line as the bottom edge, one the tablecloth beside the
+  finger, and in one a second sheet overlaps the page's corner.
+- The miss is a page on a desk of nearly the paper's color.
+
+The sweep generator lives outside the repo; the fixed scenes in `testQuadDetectRealistic()` gained "finger"
+and "cream".
 
 Corner editing (`ScanCornerWidget`) is **relative, not absolute**: a touch anywhere on the photo grabs
 the nearest corner (no hit radius), and the corner then moves `DRAG_RATIO` (0.4) of the finger's travel

@@ -504,18 +504,34 @@ static void testBinarize()
     checkTrue(pixelBytes(page, width, 10, 5)[0] == 255, "blank paper on the dim side should be white");
     checkTrue(pixelBytes(page, width, 200, 5)[0] == 255, "blank paper on the bright side should be white");
   }
-  // pencil and colored pens are ink, highlighter is not (the old luma threshold blackened pink highlighter)
+  // pencil and colored pens are ink, highlighter is not (the old mean-minus-offset threshold blackened
+  //  pink highlighter, and the text on it disappeared into the black)
   {
-    std::vector<unsigned int> page = makePlainPage(width, height, 255, 255, 255);
-    multiplyRect(page, width, 20, 20, 220, 23, 175, 175, 180);  // pencil
-    multiplyRect(page, width, 20, 50, 220, 54, 195, 35, 45);    // red pen
-    multiplyRect(page, width, 20, 80, 220, 110, 255, 160, 205); // pink highlighter
-    multiplyRect(page, width, 20, 130, 220, 160, 255, 238, 80); // yellow highlighter
-    binarizeDocument(page.data(), width, height);
-    checkTrue(pixelBytes(page, width, 120, 21)[0] == 0, "pencil should be ink in mono");
-    checkTrue(pixelBytes(page, width, 120, 52)[0] == 0, "red pen should be ink in mono");
-    checkTrue(pixelBytes(page, width, 120, 95)[0] == 255, "pink highlighter should not be ink in mono");
-    checkTrue(pixelBytes(page, width, 120, 145)[0] == 255, "yellow highlighter should not be ink in mono");
+    const int pageWidth = 600, pageHeight = 400;  // a highlighter stroke is ~1/30 of the page tall
+    std::vector<unsigned int> page = makePlainPage(pageWidth, pageHeight, 255, 255, 255);
+    multiplyRect(page, pageWidth, 40, 40, 560, 43, 175, 175, 180);    // pencil
+    multiplyRect(page, pageWidth, 40, 80, 560, 84, 195, 35, 45);      // red pen
+    multiplyRect(page, pageWidth, 40, 140, 560, 160, 255, 160, 205);  // pink highlighter
+    multiplyRect(page, pageWidth, 40, 220, 560, 240, 255, 238, 80);   // yellow highlighter
+    multiplyRect(page, pageWidth, 100, 148, 400, 151, 30, 30, 30);    // a pen line written over the pink
+    binarizeDocument(page.data(), pageWidth, pageHeight);
+    checkTrue(pixelBytes(page, pageWidth, 300, 41)[0] == 0, "pencil should be ink in mono");
+    checkTrue(pixelBytes(page, pageWidth, 300, 82)[0] == 0, "red pen should be ink in mono");
+    int highlighterInk = 0;
+    for(int y = 140; y < 160; ++y) {
+      for(int x = 40; x < 560; ++x) {
+        if(y < 146 || y > 153 || x < 95 || x > 405)  // away from the pen line on it
+          highlighterInk += pixelBytes(page, pageWidth, x, y)[0] == 0 ? 1 : 0;
+      }
+    }
+    for(int y = 220; y < 240; ++y) {
+      for(int x = 40; x < 560; ++x)
+        highlighterInk += pixelBytes(page, pageWidth, x, y)[0] == 0 ? 1 : 0;
+    }
+    checkTrue(highlighterInk == 0, "highlighter should not be ink in mono");
+    if(highlighterInk)
+      printf("   %d highlighter pixels came out black\n", highlighterInk);
+    checkTrue(pixelBytes(page, pageWidth, 250, 149)[0] == 0, "a pen line over highlighter should be ink");
   }
   // a soft-edged dark stroke is cut at its half-contrast edge, not fattened: 6 px wide in, 6 +-1 out
   {
@@ -1131,9 +1147,9 @@ static void testQuadDetectRealistic()
   }
 }
 
-// Corner precision on a full size photo.  Detection runs on a ~480 px copy, so without the full resolution
-//  refit a corner can only be as good as one working pixel - about 7 px here, which shows as a sliver of
-//  desk along the edge of the scan.
+// Corner precision on a full size photo.  Detection runs on a ~480 px copy; its line refit there is already
+//  sub-pixel in working pixels (0.39 px here), and the full resolution refit takes it to ~0.06 px.  On noisy
+//  or low contrast photos the gap is larger (see document-scanning.md).
 static void testQuadDetectPrecision()
 {
   const int width = 2400, height = 3200;
@@ -1154,7 +1170,7 @@ static void testQuadDetectPrecision()
 #ifdef SCANTEST_MAIN
   printf("   full size  worst corner off by %.2f px\n", double(worstError));
 #endif
-  checkTrue(detected && worstError <= 2, "full size corners should be within 2 px");
+  checkTrue(detected && worstError <= 0.25, "full size corners should be within a quarter pixel");
 }
 
 // --- curved sides (warpBentQuadRGBA; document-scanning.md "Curved pages")

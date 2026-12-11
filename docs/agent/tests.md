@@ -8,7 +8,22 @@ code. The dialog itself has no automated coverage. Quad detection is checked twi
 images (`testQuadDetect()`) and on procedurally drawn realistic photos (`testQuadDetectRealistic()` -
 clutter, shadows, low-contrast desks, noise, JPEG), the latter added because the plain images passed
 while detection failed on real iPad photos. The old outermost-line detector fails 5 of the realistic
-checks; see [document-scanning.md](document-scanning.md) for the tuning env vars.
+checks; see [document-scanning.md](document-scanning.md) for the tuning env vars. Scenes added in Dec 2026:
+a finger over the page's edge, and a desk the color of the paper. `testQuadDetectPrecision()` pins the
+full resolution corner refit: the old detector is 0.39 px off and the new one 0.06 px, against a 0.25 px
+tolerance. The enhancement checks pin the Dec 2026 rework, and each one was run against the old code:
+9 checks fail there. They cover:
+- paper beside a hard shadow edge;
+- a highlighter kept yellow;
+- a dark printed area kept dark;
+- paper noise to white;
+- a blank page staying white;
+- sharpening;
+- highlighter not turning black in mono;
+- the precision check above.
+
+The checks for lamp cast, pencil and red pen in mono, and stroke width pass on the old code too. They are
+guards, not regression tests.
 
 The ruling-region geometry, music staves included (band of 5 lines, phase, sanitize, clipping, tilt), spacing
 changes keeping the red handle's phase (`setPitchesAbout`) and the coordinate system's ticks and numbers
