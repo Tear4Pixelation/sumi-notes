@@ -658,6 +658,83 @@ void SumiCanvas::syncFromCore()
   // the width previews are drawn relative to each other (Tokens.penPreviewLine), not to the page's line
   //  spacing, so a page change needs no pen re-read
   refreshPen();
+  refreshShapeProgress();
+}
+
+// the shape bar's state: compared on its own after every input and pump, a handful of fields and no point
+//  positions, so dragging the last point of a polyline emits nothing
+void SumiCanvas::refreshShapeProgress()
+{
+  SumiHost::ShapeProgressState state;
+  QVariantMap progress{{"active", false}};
+  if(SumiHost::shapeProgress(&state)) {
+    progress = QVariantMap{
+      {"active", true}, {"shapeId", state.shapeId}, {"curve", state.hasTightness},
+      {"pointCount", state.pointCount}, {"closed", state.closed}, {"headStart", state.headStart},
+      {"headEnd", state.headEnd}, {"rounded", state.rounded}, {"allowsHeads", state.allowsHeads},
+      {"allowsRounding", state.allowsRounding}, {"hasTightness", state.hasTightness},
+      // whole hundredths, the slider's steps: a float that round-trips differently is no change
+      {"tightness", qRound(state.tightness * 100) / 100.0}};
+  }
+  if(progress != m_shapeProgress) {
+    m_shapeProgress = progress;
+    logSignal("shapeProgress");
+    emit shapeProgressChanged();
+  }
+}
+
+void SumiCanvas::afterShapeEdit()
+{
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::setShapeHead(bool start, bool on)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressHead(start, on);
+  afterShapeEdit();
+}
+
+void SumiCanvas::setShapeRounded(bool on)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressRounded(on);
+  afterShapeEdit();
+}
+
+void SumiCanvas::setShapeClosed(bool on)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressClosed(on);
+  afterShapeEdit();
+}
+
+void SumiCanvas::setShapeTightness(qreal tightness)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressTightness(float(tightness));
+  afterShapeEdit();
+}
+
+void SumiCanvas::finishShape()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::finishShapeProgress();
+  afterShapeEdit();
+}
+
+void SumiCanvas::cancelShape()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::cancelShapeProgress();
+  afterShapeEdit();
 }
 
 void SumiCanvas::refreshPen()

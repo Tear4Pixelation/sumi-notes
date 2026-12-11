@@ -948,6 +948,83 @@ void hapticTick() { ++hapticTickCount; }
 
 unsigned long long hapticTicks() { return hapticTickCount; }
 
+// --- the shape bar
+
+bool shapeProgress(ShapeProgressState* out)
+{
+  ScribbleArea* area = activeArea();
+  const Element* shape = area ? area->shapeBeingPlaced() : NULL;
+  const ShapeDef* def = shape ? shapeDef(shape->shapeParams().id) : NULL;
+  if(!def)
+    return false;
+  const ShapeParams& params = shape->shapeParams();
+  out->shapeId = params.id;
+  out->pointCount = int(params.points.size());
+  out->closed = params.flags & SHAPEFLAG_CLOSED;
+  out->headStart = params.flags & SHAPEFLAG_HEADSTART;
+  out->headEnd = params.flags & SHAPEFLAG_HEADEND;
+  out->rounded = params.flags & SHAPEFLAG_ROUNDED;
+  out->allowsHeads = def->allowsHeads;
+  out->allowsRounding = def->allowsRounding;
+  out->hasTightness = params.id == SHAPE_CURVE;
+  out->tightness = float(params.tightness);
+  return true;
+}
+
+// one shape bar edit: the shape's options, and for heads and rounding the options row's toggles too (they
+//  arm the next shape, MainWindow::setShapeOptions), so the two never disagree
+static void editShapeProgress(int flags, int mask, float tightness)
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  const int modeMask = mask & (SHAPEFLAG_HEADSTART | SHAPEFLAG_HEADEND | SHAPEFLAG_ROUNDED);
+  if(modeMask && ScribbleApp::app) {
+    int& modeFlags = ScribbleApp::app->scribbleMode->shapeFlags;
+    modeFlags = (modeFlags & ~modeMask) | (flags & modeMask);
+    if(ScribbleApp::win)
+      ScribbleApp::win->updateMode();
+  }
+  area->editShapeInProgress(flags, mask, tightness, ScribbleApp::cfg->Float("shapeCornerRadius"));
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
+void setShapeProgressHead(bool start, bool on)
+{
+  const int flag = start ? SHAPEFLAG_HEADSTART : SHAPEFLAG_HEADEND;
+  editShapeProgress(on ? flag : 0, flag, -1);
+}
+
+void setShapeProgressRounded(bool on) { editShapeProgress(on ? SHAPEFLAG_ROUNDED : 0, SHAPEFLAG_ROUNDED, -1); }
+
+void setShapeProgressClosed(bool on) { editShapeProgress(on ? SHAPEFLAG_CLOSED : 0, SHAPEFLAG_CLOSED, -1); }
+
+void setShapeProgressTightness(float tightness) { editShapeProgress(0, 0, std::max(0.0f, tightness)); }
+
+void finishShapeProgress()
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  area->finishShapeInProgress();  // what tapping the last point does
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
+void cancelShapeProgress()
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  area->discardShapeInProgress();
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
 bool fitHint()
 {
   ScribbleArea* area = activeArea();

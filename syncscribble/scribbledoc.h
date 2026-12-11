@@ -164,8 +164,15 @@ public:
   // some support fns for whiteboarding
   void strokesUpdated(const std::vector<Element*>& strokes);
   void invalidateStroke(Element* s) { for(ScribbleArea* view : views) view->invalidateStroke(s); }
-  // commit any in-progress multi-point shape in every view (called when the tool changes)
-  void finishShapes() { for(ScribbleArea* view : views) view->finishShape(); }
+  // commits every multi-point shape being placed in this document's views; true if there was one
+  bool finishShapes() {
+    bool any = false;
+    for(ScribbleArea* view : views) {
+      any = any || view->shapeBeingPlaced();
+      view->finishShape();
+    }
+    return any;
+  }
   bool setSelShapeOptions(int flags, Dim radius)
       { return activeArea && activeArea->setSelShapeOptions(flags, radius); }
   void invalidatePage(Page* p) { for(ScribbleArea* view : views) view->invalidatePage(p); }

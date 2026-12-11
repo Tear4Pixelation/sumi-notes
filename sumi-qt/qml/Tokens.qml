@@ -621,6 +621,12 @@ QtObject {
     readonly property int cropRadiusSliderWidth: 120
     readonly property int highlighterSliderWidth: 120    // the highlighter opacity slider, quick settings
     readonly property int highlighterLabelWidth: 48      // its percent label, with the toolbar padding
+
+    // --- shape bar (ShapeBar.qml): while a polyline or curve is being placed, docked at the bottom ---
+    readonly property int shapeBarDetachedGap: 8        // Cancel and Done from the options, apart rather than joined
+    readonly property int shapeBarFitSliderWidth: 120   // the curve's fit, the crop dialog's radius slider width
+    readonly property int shapeBarAboveNavigation: 8    // lifted above the navigation bar where the two would meet
+    readonly property color shapeBarDoneContainer: selectedContainer   // Done: the primary action, filled (icon iconOnSelected)
     readonly property real cropShadeOpacity: 0.7       // the backdrop over what the shape cuts away
     readonly property real cropHandleRestOpacity: 0.75
     // the image area (its own surface on the dialog), and the shade over the cut-away part

@@ -212,6 +212,36 @@ bool fitHint();
 // how many haptic-worthy core events (a shape snapping, an angle snap) have happened; the host ticks once for
 //  each increase.  Counts whether or not haptics are enabled - that is the host's setting
 unsigned long long hapticTicks();
+// --- the shape bar (docs/agent/shapes.md "Shape bar"; qt-spike.md "Shape bar"): a multi-point shape
+//  (polyline, curve: ShapeDef gesture SHAPEGESTURE_MULTIPOINT) being placed in the active pane, which
+//  outlives one press (ScribbleArea::shapeInProgress).  Not in uiStateHash: the host compares this alone
+//  (SumiCanvas::shapeProgressChanged).  Nothing here changes while the pointer moves - the points' positions
+//  are left out - so a drag of the last point re-reads nothing.
+struct ShapeProgressState {
+  int shapeId;           // ShapeId (shape.h): 3 polyline, 4 curve
+  int pointCount;        // points placed so far (a closed shape needs 3)
+  bool closed;           // SHAPEFLAG_CLOSED: closed shapes draw no arrowheads
+  bool headStart;
+  bool headEnd;
+  bool rounded;
+  bool allowsHeads;      // ShapeDef::allowsHeads / allowsRounding, as the options row's toggles
+  bool allowsRounding;
+  bool hasTightness;     // the curve's fit (ShapeParams::tightness)
+  float tightness;       // 0 loosest (B-spline) .. 1 through every point
+};
+bool shapeProgress(ShapeProgressState* out);  // false when no shape is being placed
+// heads and rounding also arm the next shape, as the options row's toggles do (ScribbleMode::shapeFlags);
+//  closing and the fit are this shape's only (the fit's default for new curves is the shapeCurveTightness
+//  setting)
+void setShapeProgressHead(bool start, bool on);
+void setShapeProgressRounded(bool on);
+void setShapeProgressClosed(bool on);
+void setShapeProgressTightness(float tightness);
+// Done: commits the shape as tapping its last point does (finishShape(true): one undo step, left selected
+//  for editing with shapeEditAfterDraw).  Cancel: the shape goes, no undo step
+void finishShapeProgress();
+void cancelShapeProgress();
+
 // the zoom button's tap: ScribbleArea::zoomFitWidth, the same fit width the snap gives
 void zoomFitWidth();
 // cfg MIN_ZOOM / MAX_ZOOM, which the zoom field clamps to

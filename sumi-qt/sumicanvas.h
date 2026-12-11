@@ -49,6 +49,11 @@ class SumiCanvas : public QQuickItem
   //  [{width, text}], tip, pressure, centerOffered, centerOnLine, centerOffset,
   //  snapToGrid, drawLines, dashStyle
   Q_PROPERTY(QVariantMap pen READ pen NOTIFY penChanged)
+  // the multi-point shape being placed in the active pane (SumiHost::ShapeProgressState), for the shape bar
+  //  (ShapeBar.qml): active, shapeId, curve, pointCount, closed, headStart, headEnd, rounded, allowsHeads,
+  //  allowsRounding, hasTightness, tightness.  Its own signal, not uiChanged: placing points must not re-read
+  //  the whole UI, and nothing in it changes while the last point is dragged
+  Q_PROPERTY(QVariantMap shapeProgress READ shapeProgress NOTIFY shapeProgressChanged)
   Q_PROPERTY(QStringList tabs READ tabs NOTIFY uiChanged)
   Q_PROPERTY(int activeTab READ activeTab NOTIFY uiChanged)
   Q_PROPERTY(int currentPage READ currentPage NOTIFY pageChanged)
@@ -167,6 +172,7 @@ public:
   int penWidthSelected() const;
   void selectPenWidth(int idx);
   QVariantMap pen() const { return m_pen; }
+  QVariantMap shapeProgress() const { return m_shapeProgress; }
   // the pen quick settings' edits (qthost_api.h, "the pen's quick settings"); presetIdx >= 0 redefines it
   Q_INVOKABLE void pickSwatch(int idx);
   Q_INVOKABLE int addSwatch(const QColor& color);
@@ -272,6 +278,13 @@ public:
   Q_INVOKABLE void closeSelectionPopup();
   Q_INVOKABLE void setSelectionColor(const QColor& color);
   Q_INVOKABLE void setSelectionDashStyle(int style);
+  // the shape bar (SumiHost::setShapeProgress*, finishShapeProgress, cancelShapeProgress)
+  Q_INVOKABLE void setShapeHead(bool start, bool on);
+  Q_INVOKABLE void setShapeRounded(bool on);
+  Q_INVOKABLE void setShapeClosed(bool on);
+  Q_INVOKABLE void setShapeTightness(qreal tightness);
+  Q_INVOKABLE void finishShape();
+  Q_INVOKABLE void cancelShape();
   // the selection's width typed or stepped in its width menu (only while the pen toolbar is on the selection)
   Q_INVOKABLE void setSelectionWidthText(const QString& text);
   Q_INVOKABLE void stepSelectionWidth(int steps);
@@ -523,6 +536,7 @@ signals:
   void penColorChanged();
   void swatchesChanged();
   void penChanged();
+  void shapeProgressChanged();  // not uiChanged: see shapeProgress
   void listsWantedChanged();
   void listsChanged();
   void prefsChanged();
@@ -657,7 +671,10 @@ private:
   QColor m_penColor;
   QVariantList m_swatches;
   QVariantMap m_pen;
+  QVariantMap m_shapeProgress;
   void refreshPen();
+  void refreshShapeProgress();
+  void afterShapeEdit();
   // after a pen edit: read everything back, redraw (a width or colour change shows in the canvas' cursor)
   void afterPenEdit();
   QStringList m_tabs;
