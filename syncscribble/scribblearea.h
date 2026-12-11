@@ -158,6 +158,12 @@ public:
   void updateUIState(UIState* state);
   bool hasSelection() const { return currSelection != NULL; }
   const Selection* selection() const { return currSelection; }
+  // Undo/redo keeps the selection (pen-and-tools.md, "Selection across undo"): hold the selected elements
+  //  before the step, restore whichever are still in their page afterwards.  Only pointers are compared
+  //  until an element is found among the page's children, so one the step freed is never touched.
+  struct HeldSelection { Page* page = NULL; std::vector<Element*> strokes; };
+  HeldSelection holdSelection() const;
+  bool restoreSelection(const HeldSelection& held);
   // The Qt host's selection bar (docs/agent/qt-spike.md, "Selection popup") is derived, not opened and closed:
   //  shown whenever this area has a selection (strokes, or pages) and no gesture is manipulating it.
   //  hostSelBarPlace says whether one exists (*exists) and returns whether the bar shows, at *globalPos (kept

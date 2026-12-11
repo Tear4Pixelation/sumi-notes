@@ -1118,6 +1118,57 @@ int ScribbleTest::penSelectionTest()
   return nbad;
 }
 
+// Undo and redo keep the selection when its elements survive the step (pen-and-tools.md, "Selection across undo")
+int ScribbleTest::undoSelectionTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: undo selection: %s\n", what); }
+  };
+  ScribbleApp* app = scribbleDoc->app;
+  scribbleDoc->newDocument();
+  int oldDrawTool = scribbleMode->drawTool;
+  ScribblePen oldPen = *app->getPen();
+  scribbleMode->drawTool = ScribbleMode::DRAWTOOL_PEN;
+  app->setPen(ScribblePen(Color::BLUE, 3));
+  scribbleMode->setMode(MODE_STROKE);
+  ie(120, 160, 0, pen, press);  ie(300, 160, 0, pen);  ie(0, 0, 0, pen, release);
+  Element* first = scribbleArea->currPage->strokeCount() == 1 ? *scribbleArea->currPage->children().begin() : NULL;
+  ie(120, 260, 0, pen, press);  ie(300, 260, 0, pen);  ie(0, 0, 0, pen, release);
+  check(first && scribbleArea->currPage->strokeCount() == 2, "two strokes drawn");
+  if(!first)
+    return nbad + 1;
+
+  // the unrelated change (the second stroke) is undone: the first stroke stays selected
+  scribbleArea->selectTapped(first);
+  check(scribbleArea->hasSelection(), "the first stroke is selected");
+  scribbleDoc->doUndoRedo(false);
+  check(scribbleArea->currPage->strokeCount() == 1, "the second stroke was undone");
+  check(scribbleArea->hasSelection() && scribbleArea->selection()->count() == 1
+      && scribbleArea->selection()->strokes.front() == first, "undoing another stroke keeps the selection");
+  scribbleDoc->doUndoRedo(true);
+  check(scribbleArea->currPage->strokeCount() == 2, "redone");
+  check(scribbleArea->hasSelection() && scribbleArea->selection()->count() == 1, "redo keeps it too");
+
+  // both selected, the creation of one undone: only the survivor stays selected
+  scribbleArea->selectAll();
+  check(scribbleArea->selection() && scribbleArea->selection()->count() == 2, "both selected");
+  scribbleDoc->doUndoRedo(false);
+  check(scribbleArea->hasSelection() && scribbleArea->selection()->count() == 1
+      && scribbleArea->selection()->strokes.front() == first, "the removed stroke drops out of the selection");
+
+  // the selected stroke's own creation undone: nothing left, selection cleared
+  scribbleDoc->doUndoRedo(false);
+  check(scribbleArea->currPage->strokeCount() == 0, "the first stroke was undone");
+  check(!scribbleArea->hasSelection(), "undoing the selected stroke's creation clears the selection");
+
+  scribbleDoc->clearSelection();
+  scribbleMode->drawTool = oldDrawTool;
+  app->setPen(oldPen);
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 // A pen's width is written by the width control and by nothing else (pen-and-tools.md, "Pen width is
 //  written in one place").  Each block below is a path that used to write it.
 int ScribbleTest::penWidthWriteTest()
@@ -8153,6 +8204,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += dashStyleTest();
   nUnitFailed += penWidthPresetTest();
   nUnitFailed += penSelectionTest();
+  nUnitFailed += undoSelectionTest();
   nUnitFailed += penWidthWriteTest();
   nUnitFailed += penToolbarRefreshTest();
   nUnitFailed += penPersistTest();

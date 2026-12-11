@@ -950,6 +950,40 @@ bool ScribbleArea::clearTempSelection()
   return false;
 }
 
+ScribbleArea::HeldSelection ScribbleArea::holdSelection() const
+{
+  HeldSelection held;
+  // a ruling region or a passive selection is not ink the user picked; those clear as before
+  if(!currSelection || regionSelector || currSelection->selMode == Selection::SELMODE_PASSIVE)
+    return held;
+  held.page = currSelection->page;
+  held.strokes.assign(currSelection->strokes.begin(), currSelection->strokes.end());
+  return held;
+}
+
+bool ScribbleArea::restoreSelection(const HeldSelection& held)
+{
+  if(held.strokes.empty() || currSelection || page(currPageNum) != held.page)
+    return false;
+  // pointer comparison only: an element the step removed may already be freed
+  std::vector<Element*> present;
+  for(Element* child : static_cast<Element*>(held.page->contentNode->ext())->children()) {
+    if(std::find(held.strokes.begin(), held.strokes.end(), child) != held.strokes.end())
+      present.push_back(child);
+  }
+  if(present.empty())
+    return false;
+  currSelection = new Selection(currPage);
+  currSelPageNum = currPageNum;
+  new RectSelector(currSelection, mZoom, true);
+  for(Element* element : present)
+    currSelection->addStroke(element);
+  currSelection->shrink();
+  dirtyScreen(currSelection->getBGBBox());
+  uiChanged(UIState::SelChange);
+  return true;
+}
+
 void ScribbleArea::selectAll(Selection::StrokeDrawType drawtype)
 {
   clearSelection();

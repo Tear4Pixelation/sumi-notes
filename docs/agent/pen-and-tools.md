@@ -1070,3 +1070,16 @@ timer tick (16 ms).
 - Known limits: the list lives on the `ScribbleArea` that drew it, so a second view of the same document shows
   the stroke vanish at the lift; strokes are in one page's coordinates, so lifting on another page clears
   the earlier ones; the timer has no owning widget (like `flashTimer`).
+
+# Selection across undo
+
+`ScribbleDoc::doUndoRedo()` no longer just clears the selection. Each view's `holdSelection()` records the
+selected elements (and their page) first; the selection is cleared as before (resetting transforms), the step
+runs, and `restoreSelection()` rebuilds a rect-selector selection from the held elements that are still
+children of that page, then `uiChanged(SelChange)` so the selection bbox and the Qt popup follow. An element the
+step removed (undoing its creation) or replaced (a property edit swaps the element) drops out; if none remain
+the selection stays cleared. Only pointers are compared until an element is found among the page's children -
+a removed one may already be freed. Region and passive selections, page selection, and a selection on another
+page than the current one still clear. Sync's `undoRedoUpdate()` path is untouched. Tested by
+`ScribbleTest::undoSelectionTest()` (unrelated undo keeps it, redo keeps it, the removed stroke drops out, undoing
+the selected stroke's creation clears).
