@@ -533,6 +533,8 @@ bool renderPageThumbnail(unsigned int uid, int widthPx, ThumbnailSink sink, void
 // ScribbleDoc::movePages: the pages follow page `after` (-1: to the front) in document order, one undo step;
 //  false when refused (after is one of them, out of range, or nothing moves).  destOut: the block's first page
 bool movePages(const int* pages, int count, int after, int* destOut);
+// ScribbleDoc::duplicatePages: a full copy of each page right after it, one undo step; destOut: the first copy
+bool duplicatePages(const int* pages, int count, int* destOut);
 // ScribbleDoc::deletePageList: one undo step; a document losing every page keeps one blank page
 bool deletePages(const int* pages, int count);
 // the exports of the Pages view's bar, written to a path the host picked (ScribbleApp::writePDF,

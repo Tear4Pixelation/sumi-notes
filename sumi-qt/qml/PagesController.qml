@@ -87,6 +87,24 @@ Item {
         return true
     }
 
+    // a full copy of each page right after it (one undo step); the selection moves to the copies, by position
+    function duplicatePages(pageNums) {
+        if (pageNums.length === 0)
+            return
+        const sorted = pageNums.slice().sort((a, b) => a - b)
+        const dest = canvas.duplicatePages(sorted)
+        if (dest < 0 || !active)
+            return
+        // the copy of sorted[i] sits at sorted[i] + 1 + i
+        const next = {}
+        for (let i = 0; i < sorted.length; ++i) {
+            const copy = canvas.pages[sorted[i] + 1 + i]
+            if (copy)
+                next[copy.uid] = true
+        }
+        selected = next
+    }
+
     function deletePages(pageNums) {
         if (pageNums.length > 0 && canvas.deletePages(pageNums))
             selected = {}

@@ -1591,6 +1591,39 @@ bool ScribbleDoc::movePages(std::vector<int> pages, int after, int* destOut)
   return true;
 }
 
+bool ScribbleDoc::duplicatePages(std::vector<int> pages, int* destOut)
+{
+  int npages = document->numPages();
+  std::sort(pages.begin(), pages.end());
+  pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+  pages.erase(std::remove_if(pages.begin(), pages.end(), [npages](int pagenum){ return pagenum < 0 || pagenum >= npages; }),
+      pages.end());
+  if(pages.empty())
+    return false;
+  clearSelection();
+  std::vector<Page*> copies;
+  for(int pagenum : pages) {
+    Page* copy = clonePage(document->pages[pagenum]);
+    // the clone is not in the document yet, so clearing the anchor records nothing; two pages must never
+    //  answer to one `#pg-` link (docs/agent/links.md)
+    copy->setAnchorId("");
+    copies.push_back(copy);
+  }
+  startAction(pages.front() | UndoHistory::MULTIPAGE);
+  // back to front, so the page numbers still to insert at stay valid; the copy of page N lands at N + 1
+  for(size_t ii = pages.size(); ii-- > 0;)
+    document->insertPage(copies[ii], pages[ii] + 1);
+  endAction();
+  updateGhostPage();
+  int dest = pages.front() + 1;
+  if(destOut)
+    *destOut = dest;
+  pageCountChanged(pages.front(), npages);
+  activeArea->gotoPage(dest);
+  uiChanged(UIState::InsertPage);
+  return true;
+}
+
 void ScribbleDoc::deletePageList(const std::vector<int>& pages)
 {
   clearSelection();
@@ -1784,6 +1817,9 @@ void ScribbleDoc::doCommand(int itemid)
     break;
   case ID_DELPAGE:
     deletePage(activeArea->currPageNum);
+    break;
+  case ID_DUPPAGE:
+    duplicatePages({activeArea->currPageNum});
     break;
   default:
     activeArea->doCommand(itemid);

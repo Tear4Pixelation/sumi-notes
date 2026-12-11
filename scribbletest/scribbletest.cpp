@@ -2269,6 +2269,70 @@ int ScribbleTest::outlineNestTest()
 //  straight *after* the page they were dropped on, or at the front for after = -1, in their original
 //  relative order whatever order they were picked in; deletePageList removes a set of pages.  Each is one
 //  undo step.  Pages are told apart by their widths, since a page has no name of its own.
+// Duplicate Page (docs/agent/page-management.md): a full copy right after the original, one undo step, fresh
+//  identity (Page::uid, link anchor).  A PDF-style image background is what the feature exists for.
+int ScribbleTest::duplicatePageTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: duplicate page: %s\n", what); }
+  };
+  scribbleDoc->newDocument();
+  scribbleDoc->newPage();
+  scribbleDoc->newPage();  // 3 pages
+  Document* doc = scribbleDoc->document;
+  Page* original = doc->pages[1];
+  // page 1: an image background as pdfimport.cpp makes one, an outline entry, a stroke, an anchor
+  Image pixels(8, 8, Image::PNG);
+  memset(pixels.data, 0x80, size_t(pixels.width)*pixels.height*4);
+  SvgImage* background = new SvgImage(std::move(pixels), Rect::ltwh(0, 0, original->width(), original->height()));
+  background->addClass("write-pdf-background");
+  original->ruleNode->addChild(background);
+  original->ruleNode->removeClass("write-std-ruling");
+  original->isCustomRuling = true;
+  scribbleDoc->setPageOutline(1, "Section", 1);
+  scribbleArea->gotoPage(1);
+  s2(100, 100);
+  original->setAnchorId("pg-original");
+  int strokes = original->strokeCount();
+  check(strokes == 1 && original->hasImageBackground(), "page 1 set up with a stroke and an image background");
+
+  check(!scribbleDoc->duplicatePages({}) && !scribbleDoc->duplicatePages({7, -1}), "nothing valid listed is refused");
+  check(doc->numPages() == 3, "a refused duplicate adds nothing");
+  int dest = -1;
+  check(scribbleDoc->duplicatePages({1}, &dest), "duplicating page 1 succeeds");
+  check(doc->numPages() == 4 && dest == 2, "the copy is page 2, right after the original");
+  Page* copy = doc->pages[2];
+  check(doc->pages[1] == original, "the original stays where it was");
+  check(copy != original && copy->uid != original->uid, "the copy has a fresh uid");
+  check(copy->strokeCount() == strokes, "the copy has the ink");
+  check(copy->hasImageBackground(), "the copy has the image background");
+  check(copy->ruleNode->hasClass("write-no-dup") == original->ruleNode->hasClass("write-no-dup")
+      && copy->isCustomRuling, "the copy keeps the custom ruling");
+  check(copy->width() == original->width() && copy->height() == original->height(), "the copy has the same size");
+  check(copy->outlineTitle == "Section" && copy->outlineLevel == 1, "the copy has the outline entry");
+  check(copy->anchorId.empty(), "the copy has no link anchor of its own yet");
+  check(original->anchorId == "pg-original" && doc->findPageTarget("#pg-original") == 1,
+      "the anchor still names the original");
+  check(doc->pages[3] != copy && doc->pages[0] != copy, "the other pages are untouched");
+
+  scribbleDoc->doCommand(ID_UNDO);
+  check(doc->numPages() == 3 && doc->pages[1] == original, "one undo removes the copy");
+  scribbleDoc->doCommand(ID_REDO);
+  check(doc->numPages() == 4 && doc->pages[2]->strokeCount() == strokes, "redo brings it back");
+  scribbleDoc->doCommand(ID_UNDO);
+
+  // several pages: each copy follows its own original, in one undo step
+  check(scribbleDoc->duplicatePages({2, 0}), "duplicating pages 0 and 2 succeeds");
+  check(doc->numPages() == 5 && doc->pages[1]->uid != doc->pages[0]->uid
+      && doc->pages[3] != original && doc->pages[2] == original, "each copy lands after its own original");
+  scribbleDoc->doCommand(ID_UNDO);
+  check(doc->numPages() == 3, "duplicating several pages is one undo step");
+
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 int ScribbleTest::pageMoveTest()
 {
   int nbad = 0;
@@ -7719,6 +7783,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += imageCropTest();
   nUnitFailed += outlineNestTest();
   nUnitFailed += pageMoveTest();
+  nUnitFailed += duplicatePageTest();
   nUnitFailed += notefulImportTest();
   nUnitFailed += notefulArchiveTest();
   nUnitFailed += pdfImportTest();

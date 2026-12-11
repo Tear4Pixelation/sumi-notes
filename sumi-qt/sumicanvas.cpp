@@ -2231,6 +2231,15 @@ bool SumiCanvas::deletePages(const QVariantList& pages)
   return m_ready && !numbers.empty() && afterCore(SumiHost::deletePages(numbers.data(), int(numbers.size())));
 }
 
+int SumiCanvas::duplicatePages(const QVariantList& pages)
+{
+  const std::vector<int> numbers = pageNumbers(pages);
+  int dest = -1;
+  if(!m_ready || numbers.empty() || !SumiHost::duplicatePages(numbers.data(), int(numbers.size()), &dest))
+    return -1;
+  return afterCore(dest);
+}
+
 bool SumiCanvas::exportPages(int kind, const QVariantList& pages, const QUrl& file)
 {
   const std::vector<int> numbers = pageNumbers(pages);

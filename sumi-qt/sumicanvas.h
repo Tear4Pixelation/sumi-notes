@@ -320,6 +320,8 @@ public:
   //  the file a FileDialog picked.  pagesExportName: the suggested name, no extension
   Q_INVOKABLE int movePages(const QVariantList& pages, int after);
   Q_INVOKABLE bool deletePages(const QVariantList& pages);
+  //  duplicatePages: a full copy of each page right after it, one undo step; returns the first copy's number or -1
+  Q_INVOKABLE int duplicatePages(const QVariantList& pages);
   Q_INVOKABLE bool exportPages(int kind, const QVariantList& pages, const QUrl& file);
   Q_INVOKABLE QString pagesExportName(const QVariantList& pages) const;
   // a thumbnail already drawn at this size (PageProvider's cache), so a delegate shows it without waiting
