@@ -619,6 +619,12 @@ QtObject {
     readonly property int cropEdgeTouchRadius: 14      // this close to a polygon edge inserts a point there
     readonly property int cropHintWidth: 190           // fixed, so the shape bar never changes width
     readonly property int cropRadiusSliderWidth: 120
+
+    // --- shape bar (ShapeBar.qml): while a polyline or curve is being placed, docked at the bottom ---
+    readonly property int shapeBarDetachedGap: 8        // Cancel and Done from the options, apart rather than joined
+    readonly property int shapeBarFitSliderWidth: 120   // the curve's fit, the crop dialog's radius slider width
+    readonly property int shapeBarAboveNavigation: 8    // lifted above the navigation bar where the two would meet
+    readonly property color shapeBarDoneContainer: selectedContainer   // Done: the primary action, filled (icon iconOnSelected)
     readonly property real cropShadeOpacity: 0.7       // the backdrop over what the shape cuts away
     readonly property real cropHandleRestOpacity: 0.75
     // the image area (its own surface on the dialog), and the shade over the cut-away part

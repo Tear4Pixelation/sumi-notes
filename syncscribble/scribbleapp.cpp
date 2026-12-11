@@ -1862,8 +1862,12 @@ void ScribbleApp::setMode(int mode)
     }
   }
   // a multi-point shape has to be committed before the tool that created it goes away (spec 4)
-  for(ScribbleDoc* doc : scribbleDocs)
-    doc->finishShapes();
+  //  Its undo step is new history, so the UI is refreshed for it: no press or release follows a tool
+  //  switch to do that, and Undo stayed disabled (in the Qt host so did Ctrl+Z, which follows it)
+  for(ScribbleDoc* doc : scribbleDocs) {
+    if(doc->finishShapes())
+      doc->doRefresh();
+  }
   // ruling regions show their "..." button only while the select tool is in hand, so taking it up or
   //  putting it down has to repaint the pages
   bool wasSelect = ScribbleMode::getModeType(scribbleMode->getMode()) == MODE_SELECT;
