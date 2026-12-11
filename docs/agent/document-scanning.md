@@ -128,9 +128,19 @@ What it does now (`enhanceDocument()`):
    - **The threshold is half the darkest ink within ~3 cells** (1/140 of the page each), so a stroke is cut
      at its half-contrast edge whatever its darkness. It is capped at 85, so a thin colored line beside
      black text still counts.
-   - **The floor is noise-adaptive**: the cell's median paper darkness plus 4.5 sigma, between 20 and 60.
+   - **The floor is noise-adaptive**: the cell's median paper darkness plus 3 sigma, between 12 and 60
+     (Dec 2026 light-pencil retune; was 4.5 sigma and 20).
      Sigma comes from the median |step| between horizontal neighbours on paper. The spread of levels was
      inflated by soft stroke edges and lifted the floor over pencil.
+   - **Weak ink next to dark ink** (Dec 2026): pencil beside a pen line sat under the pen's threshold (half
+     its darkness, capped at 85) and was lost. The threshold cannot just drop there, because it is what
+     keeps a pen stroke at its true width (the "mono should keep a stroke's width" check: a 30-cap made
+     6 px come out 9). So a second map, anything above the noise floor, counts as ink *unless* it is within
+     `WEAK_REACH` (4 px) of ink found by the full threshold, i.e. not part of a stroke's soft edge.
+   - **Highlighter mask grows 2 px and is subtracted 1.3x** (`EDGE_GROW`, `HIGHLIGHTER_OVERSHOOT`): the
+     sharpening leaves a ridge ~25% above the band along a highlighter's edge, which the opening drops.
+     It was under the old floor of 20; with the floor at 12 it became a black outline round highlighted
+     lines (the scantest highlighter check caught it).
    - **Despeckle**: lone pixels are dropped.
 
 Results on the set (old → new, mean of 6 cases):
@@ -147,8 +157,14 @@ Results on the set (old → new, mean of 6 cases):
 | mono: pencil text recall | 0.89 (by fattening everything) | 0.46 |
 
 Known trade-offs:
-- Mono keeps light pencil less than the old fattening threshold did. Pencil next to dark ink is cut at
-  half the *dark* ink's darkness.
+- Mono keeps light pencil less than the old fattening threshold did. Dec 2026 retune: on a synthetic
+  pencil photo (`tools/agent-output/pencil-bench.cpp`: textured paper, shadow, noise, lens blur, pencil
+  rows of peak darkness 45/70/100, some with a black pen line 16 px away) the share of pencil pixels kept
+  went 0.19 -> 0.45 (peak 45), 0.45 -> 0.75 (peak 70), 0.98 -> 0.97 (peak 100); pen 1.00; paper speckle
+  0.0000% -> 0.010%; pen stroke width unchanged. Pencil with peak under ~45 (after blur) is still half
+  lost, and pencil beside pen breaks into dashes. Before/after crops (photo, old mono, new mono):
+  `docs/agent/images/mono-pencil-before-after.png`. Mono timing is a little higher (extra map and
+  dilation), no cheap speedup found.
 - A wide light pencil-shaded area, wider than 1/150 of the page, counts as highlighter and goes white in
   mono.
 - Very light saturated pens fade in mono.
