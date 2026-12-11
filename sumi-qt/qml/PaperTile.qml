@@ -126,6 +126,11 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => mouse.button === Qt.RightButton ? tile.secondaryClicked() : tile.clicked()
-        onPressAndHold: mouse => { if (mouse.button === Qt.LeftButton) tile.secondaryClicked() }
+        onPressAndHold: mouse => {
+            if (mouse.button === Qt.LeftButton) {
+                Haptics.tick("long press")
+                tile.secondaryClicked()
+            }
+        }
     }
 }

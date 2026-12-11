@@ -164,7 +164,12 @@ Item {
             else if (event.button === Qt.LeftButton)
                 card.clicked()
         }
-        onPressAndHold: event => { if (!card.selectMode) card.menuRequested(event.x, event.y) }
+        onPressAndHold: event => {
+            if (!card.selectMode) {
+                Haptics.tick("long press")
+                card.menuRequested(event.x, event.y)
+            }
+        }
     }
     // above the card's own area, so the button takes its presses
     MouseArea {

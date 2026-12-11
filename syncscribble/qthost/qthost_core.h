@@ -26,4 +26,8 @@ void receiveScanPhoto(Image photo, bool asPage);
 //  hands the frame to ScribbleApp::finishScan, Choose File runs pickImage
 void openCamera(std::vector<CameraInfo> cameras);
 
+// Haptics (qt-spike.md "Haptic feedback"): the core calls this once per transition into a snapped state (a
+//  recognized shape, a 45 degree angle snap); the host reads the running count (hapticTicks) and ticks when it grew
+void hapticTick();
+
 }  // namespace SumiHost

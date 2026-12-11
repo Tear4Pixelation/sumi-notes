@@ -211,6 +211,9 @@ void goToLastPage();
 float zoomLevel();
 // the "Fit" hint: a pinch is in progress and releasing now would snap to fit width (ScribbleView::fitHintShown)
 bool fitHint();
+// how many haptic-worthy core events (a shape snapping, an angle snap) have happened; the host ticks once for
+//  each increase.  Counts whether or not haptics are enabled - that is the host's setting
+unsigned long long hapticTicks();
 // the zoom button's tap: ScribbleArea::zoomFitWidth, the same fit width the snap gives
 void zoomFitWidth();
 // cfg MIN_ZOOM / MAX_ZOOM, which the zoom field clamps to

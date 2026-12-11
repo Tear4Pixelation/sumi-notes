@@ -125,6 +125,7 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int whiteboardState READ whiteboardState NOTIFY uiChanged)
   // Settings > Advanced > Input diagnostics (InputDiagnostics.qml): every pointer event the window filter sees,
   //  with its device and the path it took (pen, touch, Qt) - for reports from devices nothing here can run on
+  Q_PROPERTY(bool haptics READ haptics WRITE setHaptics NOTIFY hapticsChanged)
   Q_PROPERTY(bool inputDiagnostics READ inputDiagnostics WRITE setInputDiagnostics NOTIFY inputDiagnosticsChanged)
   Q_PROPERTY(QStringList inputLog READ inputLog NOTIFY inputLogChanged)
   // the readout's first line: frame rate and times, once a second while it is shown (QtFrameStats)
@@ -143,6 +144,8 @@ public:
 
   bool ready() const { return m_ready; }
   bool inputDiagnostics() const { return m_inputDiagnostics; }
+  bool haptics() const;
+  void setHaptics(bool enabled);
   void setInputDiagnostics(bool enabled);
   QStringList inputLog() const { return m_inputLog; }
   QString frameStats() const { return m_frameStatsText; }
@@ -501,6 +504,7 @@ public:
 signals:
   void readyChanged();
   void inputDiagnosticsChanged();
+  void hapticsChanged();
   void inputLogChanged();
   void frameStatsChanged();
   void windowInsetsChanged();
@@ -638,6 +642,7 @@ private:
   unsigned long long m_stateHash = 0;
   int m_zoomPercent = -1;
   bool m_fitHint = false;
+  unsigned long long m_hapticTicks = 0;
   unsigned long long m_pageHash = 0;  // SumiHost::pageStateHash() last seen
   QTimer m_settleFrameTimer;  // a sharp frame after a pinch preview (SumiHost::canvasFrameDelay)
   QTimer m_pageSettleTimer;  // the whole UI re-read after the current page settles  // the zoom last announced (zoomChanged), in whole percent as the readout shows it

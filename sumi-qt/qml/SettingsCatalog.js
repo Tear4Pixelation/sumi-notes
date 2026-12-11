@@ -44,7 +44,7 @@ var categories = [
       sections: [
           { title: "Appearance", settings: ["uiTheme", "topTabBar", "drawCursor"] },
           { title: "Tools", settings: ["popupToolbar", "simpleLasso", "autoHideScroller"] },
-          { title: "Device", settings: ["keepScreenOn", "backKeyEnabled", "volButtonMode"] } ] },
+          { title: "Device", settings: ["haptics", "keepScreenOn", "backKeyEnabled", "volButtonMode"] } ] },
     { id: "library", label: "Library", icon: "ic_menu_folder", navGroup: "App",
       subtitle: "Where documents are kept and how they open",
       keywords: "library documents files folder notebooks browser list",
@@ -167,6 +167,10 @@ var settings = {
     configEdit: { kind: "action", title: "Edit a config value",
         description: "Set any setting by its config key, including ones not listed here",
         keywords: "config key value raw expert hidden edit xml" },
+    // the host's own switch (SettingRow reads and writes SumiCanvas.haptics, config `haptics`); only a phone has a motor
+    haptics: { kind: "switch", title: "Haptic feedback",
+        description: "A light tick when something snaps or a long press opens a menu (iPhone and Android phones)",
+        keywords: "haptic haptics vibration vibrate feedback tick taptic" },
     // the host's own switch, not a core pref (SettingRow reads and writes SumiCanvas.inputDiagnostics)
     inputDiagnostics: { kind: "switch", title: "Input diagnostics",
         description: "Show every pen, touch and mouse event the canvas receives, with its device and where it went",

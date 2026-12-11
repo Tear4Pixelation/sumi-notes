@@ -57,6 +57,7 @@ Item {
         hintUsed = false
         showHint = canvas.configInt("historyHintDone", 0) === 0
         previousX = scenePos.x
+        endTicked = 0
         open = true
     }
 
@@ -83,6 +84,8 @@ Item {
         updateEdgeRepeat(scenePos.x)
     }
 
+    property int endTicked: 0   // which end (the sign of the refused steps) already ticked this gesture
+
     function end() {
         if (!open)
             return
@@ -100,6 +103,13 @@ Item {
         const target = laneItem(lane)
         const rejected = lane === laneSelect ? canvas.recentSelectStep(delta) : canvas.historyStep(delta)
         target.offset += delta - rejected
+        // one tick on reaching the end of the history (each end once until a step lands again)
+        if (rejected !== 0 && Math.sign(rejected) !== endTicked) {
+            endTicked = Math.sign(rejected)
+            Haptics.tick("history end")
+        }
+        else if (delta !== rejected)
+            endTicked = 0
         if (showHint && delta !== rejected)
             hintUsed = true
         if (rejected > 0)

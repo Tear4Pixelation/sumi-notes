@@ -2062,3 +2062,34 @@ reads `folded` from a map (`foldedTags`, `foldedEntries`), shrinking its height 
 critically damped spatial spring (`Tokens.foldDamping`), while the chevron turns 180 on the same spring. A
 filtered model reset the ListView on every fold and so could not animate. `MotionSpring.snapTo` assigns
 `target` and breaks a bound target; a row starts settled with `value = target` instead.
+
+## Haptic feedback (`haptics.h/.cpp`, config `haptics`)
+
+One **light tick** on a device with a vibration motor (iPhone, Android phone; an iPad has none, so it does nothing
+there), never on a normal tap. `Haptics` (QML singleton + `Haptics::fire()` for C++) is the one entry: it checks the
+setting, logs, then calls the platform. iOS: `iosHapticTick()` in `ios/iosplatform.mm`
+(`UIImpactFeedbackGenerator`, light; not compiled here, kept to four lines). Android: stub with a TODO in
+`haptics.cpp` (no Android Qt build yet; `performHapticFeedback(CLOCK_TICK)` via `QJniObject` when there is one).
+Desktop: no-op.
+
+Triggers (each once per transition into the state, never per frame):
+- **Fit**: `SumiCanvas::syncFromCore` ticks when the core's `fitHint()` goes false -> true (a pinch came within
+  reach of fit width).
+- **Shape snap / 45 degree snap**: the core calls `SumiHost::hapticTick()` (`qthost_core.h`), which counts; the
+  host reads `SumiHost::hapticTicks()` in `syncFromCore` and fires once per increase. Core sites in
+  `scribblearea.cpp` (`HAPTIC_TICK()`, a no-op outside `SUMI_QT_HOST`): the hold-to-snap shape landing
+  (`snapActive` set), and `snapShapeAngleAt` when the dragged point moves from unsnapped to snapped (flag
+  `angleSnapHeld`, reset at pen down; set by the shape snap so it does not tick twice).
+- **Long press opening a menu**: `Haptics.tick` in the `onPressAndHold` of `BarButton` / `IconButton` (only the
+  secondary-menu branch, not press-tracking buttons), `DocumentCard`, `PageThumbnail`, `PaperTile`, `SidebarRow`.
+- **End of the history**: `HistoryPanel.applySteps` ticks when a step is refused (`rejected`), once per end until a
+  step lands again (`endTicked`, reset in `begin`); the edge repeat timer does not re-tick.
+
+Setting: Settings > Interface > Device > **Haptic feedback** (`haptics` in `SettingsCatalog.js`, host switch like
+Input diagnostics: `SumiCanvas.haptics`, config int `haptics`, default on, read at `onReadyChanged` in `Main.qml`).
+
+Verifying without a device: `SUMI_HAPTICS_LOG=1` (or Input diagnostics) logs `haptic: <fit|snap|long press|history end>`
+for every tick that would fire. Agent display (scratch HOME): a long press on a document card logged one
+`long press`; a straight line drawn and held logged one `snap`. **Not verified live**: the History ruler end and the
+pinch-to-Fit tick (the scripted drag on Undo did not open the panel here; the pinch needs two touches) - the logic is
+a plain edge detector, check with the log on a device.

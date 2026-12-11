@@ -203,6 +203,7 @@ Item {
             }
             if (button.hasSecondary) {
                 longPressed = true
+                Haptics.tick("long press")
                 button.secondaryClicked()
             }
         }

@@ -172,6 +172,7 @@ Window {
         listsWanted: window.sidebarOpen
         onReadyChanged: if (ready) {
             canvas.inputDiagnostics = canvas.inputDiagnostics || canvas.configInt("inputDiagnostics", 0) !== 0
+            canvas.haptics = canvas.configInt("haptics", 1) !== 0
             window.loadSidebarState()
             window.homeShown = canvas.tabs.length === 0
                 || (!canvas.commandLineDocument && canvas.configInt("reopenLastDoc", 1) === 0)
