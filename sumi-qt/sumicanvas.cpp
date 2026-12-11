@@ -2816,6 +2816,8 @@ bool SumiCanvas::setPref(const QString& name, const QString& type, const QVarian
 {
   if(!coreAvailable())
     return false;
+  QElapsedTimer prefTimer;
+  prefTimer.start();
   const QByteArray key = name.toUtf8();
   bool written = false;
   if(type == QLatin1String("bool"))
@@ -2834,7 +2836,22 @@ bool SumiCanvas::setPref(const QString& name, const QString& type, const QVarian
   syncFromCore();
   requestFrame();
   emit prefsChanged();
+  // SUMI_FRAME_STATS: what one pref write costs (core reload, config file, every prefsChanged binding)
+  if(qtFrameStats.level > 0)
+    std::fprintf(stderr, "QTPREF %s %.3f ms\n", key.constData(), prefTimer.nsecsElapsed()/1E6);
   return written;
+}
+
+void SumiCanvas::previewHighlighterOpacity(int percent)
+{
+  if(!coreAvailable())
+    return;
+  QElapsedTimer previewTimer;
+  previewTimer.start();
+  SumiHost::previewHighlighterOpacity(percent);
+  requestFrame();
+  if(qtFrameStats.level > 0)
+    std::fprintf(stderr, "QTPREVIEW highlighterOpacity %d %.3f ms\n", percent, previewTimer.nsecsElapsed()/1E6);
 }
 
 QVariantList SumiCanvas::pageSizes() const

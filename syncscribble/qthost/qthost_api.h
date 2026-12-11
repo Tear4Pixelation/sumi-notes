@@ -437,6 +437,9 @@ float configDefault(const char* name);
 bool setPrefInt(const char* name, int value);
 bool setPrefFloat(const char* name, float value);
 bool setPrefString(const char* name, const char* value);
+// highlighter opacity (percent) while its slider is dragged: drawn at once, nothing stored or reloaded; the
+//  release writes it with setPrefInt("highlighterOpacity")
+void previewHighlighterOpacity(int percent);
 // the Default page size choices (ScribbleApp::pageSizePresets); a pick sets pageWidth and pageHeight
 int pageSizePresetCount();
 int pageSizePresetTitle(int idx, char* out, int maxLen);

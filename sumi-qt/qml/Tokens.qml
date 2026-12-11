@@ -633,6 +633,7 @@ QtObject {
     readonly property int cropRadiusSliderWidth: 120
     readonly property int highlighterSliderWidth: 120    // the highlighter opacity slider (default; More menu: the menu width)
     readonly property int highlighterLabelWidth: 48      // its percent label, with the toolbar padding
+    readonly property int sliderPreviewIntervalMs: 16    // a dragged slider previews at most once a frame (highlighter opacity)
 
     // --- shape bar (ShapeBar.qml): while a polyline or curve is being placed, docked at the bottom ---
     readonly property int shapeBarDetachedGap: 8        // Cancel and Done from the options, apart rather than joined

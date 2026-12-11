@@ -383,6 +383,8 @@ public:
   Q_INVOKABLE QVariant prefValue(const QString& name, const QString& type) const;
   Q_INVOKABLE QVariant prefDefault(const QString& name) const;  // undefined when it has no number default
   Q_INVOKABLE bool setPref(const QString& name, const QString& type, const QVariant& value);
+  // highlighter opacity during a slider drag: redrawn at once, nothing written (setPref on release)
+  Q_INVOKABLE void previewHighlighterOpacity(int percent);
   Q_INVOKABLE QVariantList pageSizes() const;  // {label, width, height}
   Q_INVOKABLE void resetPrefs();
   Q_INVOKABLE void clearDocPrefs();
