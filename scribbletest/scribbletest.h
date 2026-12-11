@@ -124,6 +124,7 @@ public:
   // Convert to Subpage: the page becomes a patch (or, on a PDF page, an image) with its ink on a new page, in
   //  place, one undo step
   int subpageTest();
+  int unevenRegionTest();
   int reflowIndentTest();
   int smartScaleTest();
   int skippedLinesTest();
