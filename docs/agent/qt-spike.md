@@ -2153,6 +2153,99 @@ Open:
 - the history panel above the nav bar is not styled as joined to it
 - there is no drawer edge swipe
 
+## Multiple windows (`DocumentWindow.qml`, `sumicanvas.cpp`, `ios/iosplatform.mm`; core: `editortabs.cpp`)
+
+Two notebooks side by side in two windows: desktop windows, and on the iPad iPadOS windowing / Split View /
+Stage Manager. Before this the app was one process, one QQuickWindow, one `SumiCanvas`, and on iOS a
+single-scene app: `Info.plist` had no `UIApplicationSceneManifest`, so iPadOS offered no New Window at all.
+
+**Design: one core, one GL context, one window per extra document.** The main window stays the app (library,
+tabs, sidebar, split view, menus). A **document window** shows one tab's document in a core area of its own:
+`ScribbleApp::windowAreas[slot]` (6 slots) beside `scribbleAreas` (the split's two panes), host pane index
+`2 + slot` in `render()`, `pointer()`, `activatePane()` and the rest (`Application::HOST_MAX_PANES` = 8,
+`SumiHost::MAX_PANES`). A document open in two windows is **one ScribbleDoc**, as in a split: edits show in both
+and it is saved once.
+- **Core**: the window's document is a shown document (`shownAreas()` feeds `rebuildShownDocs()`, so it is in
+  `scribbleDocs`: autosave, `appSuspending()` (the iOS background save), mode changes, `closeDocs`, `moveLibraryTo`,
+  the external modification check all reach it), and `refreshUI` walks the window areas too (the common UI is
+  refreshed only for the active area, which may be one). `openWindowArea(tab)` reuses `showTabInArea` (shared if
+  loaded, opened where the other pane looks; read from disk if unloaded) and makes the area active.
+  `closeWindowArea(slot)`: active area back to a main pane, then a **save point** unless another pane still shows
+  the document (one doc, its other pane's save points cover it), then `detachDoc` - the document stays its tab.
+  `saveForQuit` asks/saves every shown area's document once (it used to assume two panes). `closeTab` closes the
+  windows showing that tab (saved just before). A window's document reset to untitled (Discard Changes, the
+  library deleting/renaming its file) loses its tab in `syncTabs()`; the window is closed from a `postDeferred`
+  (not inside `onLoadFile`, whose callers still hold the document). Window areas are never deleted until exit
+  (reused per slot, like `scribbleAreas[1]`); a closed one's widget is hidden so its canvas layer frees memory.
+  Each window area has a ugui widget (`MainWindow::createWindowAreaWidget`, never laid out) because
+  `setActiveArea` and the labels expect one.
+- **GL**: every QQuickWindow adopts **one shared QOpenGLContext** (`SumiCanvas::adoptSharedContext`,
+  `QQuickGraphicsDevice::fromOpenGLContext`, before its first frame). The core's FBOs, textures and nanovg's VAO
+  belong to the context they were made in, and FBOs/VAOs are never shared between contexts, so a window with its
+  own context could not draw the core at all. Qt 6.12's GL QRhi with an imported context makes its own VAO per
+  QRhi, tracks state per frame and never deletes the context (qrhigles2.cpp), and with the basic render loop
+  windows render one after another on the GUI thread. **Trap**: the context must be made with the window's
+  requested format (depth 24 / stencil 8), not the bare default format, or the QRhi teardown at quit could not
+  make it current on Qt's offscreen fallback surface ("QRhiGles2: Failed to make context current").
+- **Render**: each window's `beforeRenderPassRecording` calls `renderPanes(window)` with only that window's
+  pane rects; `hostRender` skips empty rects, frees a closed window's pane FBO, and `prepareLayers` gets the
+  frame's own views (`only`), since a view prepared by another window's frame would have its dirt consumed by a
+  frame that does not show it. The sRGB switch is now set per pane (the old code looked only at `pane + 1`).
+  `requestFrame` updates every window; one with nothing new just blits its retained FBOs.
+- **Input and focus**: the application event filter takes every one of our windows (`m_eventWindow` /
+  `inputWindow()` for `paneAt`, `popupOpen`, `describeHit`). A press (mouse, tablet, touch) in a window first
+  makes its pane active (`activateWindowPane`), and keyboard focus moving does too (`activeChanged`): the toolbar,
+  the shortcuts and the stroke all act on the document under the pointer. The main window gets back the split
+  pane it had (`m_mainActivePane`). `activePaneOffset()` of a window pane is in its own window's coordinates.
+- **UI**: `DocumentWindow.qml` = the pane, the scroller, a title chip, the floating toolbar (the app's tools; acts
+  on the active pane), its own selection popup (`SelectionBar.bounds/paneHere`) and tooltip (`PlainTooltip` shows
+  only for a target in its own window), the core shortcuts minus the main window's own (sidebar, preferences,
+  full screen, split), Exit and Ctrl+Shift+W closing just this window. The main window hides its selection popup
+  and patch panel while a window pane is active. Opening: tab menu **Open in New Window** (the active tab tapped
+  again) and **Ctrl+Shift+N** (the active tab); `SumiCanvas.openDocumentWindow` -> `documentWindowRequested(slot,
+  scene)` -> Main.qml creates the window (kept in `documentWindows`, else the JS GC could take a parentless
+  Window). `windowTabs[slot] === -2` (the core closed the slot) closes the window. Quitting: the main window's
+  close goes through `requestQuit` (which now saves every window's document) and then `closeDocumentWindows`
+  closes them without asking again; SIGTERM saves through `shutdownCore` as before.
+- **iOS** (Qt 6.12, qtbase `src/plugins/platforms/ios`, read at v6.12.0): Qt's app delegate sets its own scene
+  delegate on every session, and each scene gets a QUIWindow + QIOSViewController - so scenes work - **but a
+  top-level QWindow's view is always put into `rootViewForScreen()`, the first connected scene on its UIScreen**
+  (qiosglobal.mm, qioswindow.mm `setParent`), and every new scene's view controller pulls all top-level windows on
+  the screen into that one again (qiosviewcontroller.mm `viewDidLoad`). There is no QWindow-to-scene API. On an
+  iPad all scenes share one screen, so without help every window lands in one scene. `iosplatform.mm` therefore
+  records which scene each window belongs to and moves its QUIView into that scene's root view
+  (QIOSDesktopManagerView: lays a maximized window out to its scene and unhides the scene's UIWindow on
+  `didAddSubview`), and puts every window back after each scene connection. `Info.plist` gets
+  `UIApplicationSceneManifest` / `UIApplicationSupportsMultipleScenes` (no configurations: Qt sets the delegate)
+  and `NSUserActivityTypes` `de.gipflig.sumi.document`. Flow: Open in New Window -> `iosRequestDocumentScene(path)`
+  (`activateSceneSessionForRequest`, iOS 17+) with the path queued; any scene connecting without a window of ours
+  (that request, iPadOS's own New Window, a window restored at launch) -> `SumiCanvas::openSceneWindow`: the queued
+  path, else the path kept in the scene session's `userInfo`, else the active tab; no tab at all -> the scene is
+  dismissed again. The scene going (closed in the app switcher, or released by the system - its session keeps
+  the document for a reconnection) closes its window (saved); a window closing itself (its tab closed) dismisses
+  its scene. The **main window's** scene going calls nothing: the main window waits out of any scene and comes
+  back in its own scene reconnecting or the next new one, before any document window.
+
+**Verified** (Linux, agent display, `QT_QPA_PLATFORM=xcb`): the shared context renders the main window and a
+document window; Ctrl+Shift+N and the tab menu's Open in New Window open one; a stroke in the window shows in the
+main window's pane of the same document (one ScribbleDoc) with Undo enabled there; closing the window while the
+main window shows the same document does not save (the doc stays modified in the main pane); closing it while it
+alone shows the document saves the file (mtime and size changed); Ctrl+Q in the main window with a modified
+document window open saves once and exits with no GL warnings; SIGTERM with one open saves; the ugui in-app
+`--test` run gives exactly the known baseline (see tests.md). Agent display traps: cage maximizes every window, so
+only the newest is visible and clickable (`xdotool windowfocus <id>` on the session's own `x-display` moves the
+keyboard between them; a dialog-typed window floats but takes the pointer grab), and `agent-display.sh stop`
+kills cage first, so the app dies on the X connection without its SIGTERM save - send SIGTERM to `app.pid` first.
+**Not verified here**: closing a tab whose document a window shows, Discard Changes in a window (both close it;
+the confirmation box shows in the main window), anything iOS - the scene shim is not compiled here; check on the
+iPad: New Window from the app switcher / Exposé "+", Open in New Window, two windows in Split View and Stage
+Manager, the Pencil in each, closing either scene, the main scene closed while a document window stays, scenes
+restored at launch, the background save with two scenes.
+**Gaps**: a document window shows one tab and has no tab bar, library, sidebar, navigation bar or patch panel;
+message boxes, pickers and the share sheet always open in the main window (iOS: over the first scene's view
+controller); the toolbar's state is the app's (as with a split); a document window cannot show an untitled
+document; up to 6 windows.
+
 ## Not done / limits
 
 - Pen pressure is wired (`QTabletEvent` → `SOURCE_PEN` with pressure) but **untested**: the agent

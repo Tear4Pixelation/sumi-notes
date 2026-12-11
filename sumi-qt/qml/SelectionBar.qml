@@ -16,13 +16,17 @@ Item {
     id: selectionBar
 
     required property SumiCanvas canvas
+    // the space it stays inside, and whether the active pane is in this window (a document window has
+    //  its own popup: docs/agent/qt-spike.md "Multiple windows")
+    property Item bounds: canvas
+    property bool paneHere: true
 
-    visible: canvas.selectionPopupOpen
+    visible: canvas.selectionPopupOpen && paneHere
     // below and right of the anchor corner, flipped above and left when it would leave the canvas
     readonly property point anchor: canvas.selectionPopupPos
-    x: Math.max(Tokens.toolbarMargin, Math.min(canvas.width - width - Tokens.toolbarMargin,
+    x: Math.max(Tokens.toolbarMargin, Math.min(bounds.width - width - Tokens.toolbarMargin,
         anchor.x + Tokens.selectionBarOffset))
-    y: anchor.y + Tokens.selectionBarOffset + height > canvas.height - Tokens.toolbarMargin
+    y: anchor.y + Tokens.selectionBarOffset + height > bounds.height - Tokens.toolbarMargin
         ? Math.max(Tokens.toolbarMargin, anchor.y - Tokens.selectionBarOffset - height)
         : anchor.y + Tokens.selectionBarOffset
 

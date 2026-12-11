@@ -58,6 +58,19 @@
 	<true/>
 	<key>UIRequiresFullScreen</key>
 	<false/>
+	<!-- More than one window (docs/agent/qt-spike.md "Multiple windows"): without this iPadOS offers no New Window
+	     and refuses a scene request.  No scene configurations: Qt's app delegate sets its own scene delegate on
+	     every session (QIOSApplicationDelegate, configurationForConnectingSceneSession). -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
+	<!-- Open in New Window's scene request carries the document as this activity (iosplatform.mm) -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>de.gipflig.sumi.document</string>
+	</array>
 	<key>UISupportsDocumentBrowser</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>

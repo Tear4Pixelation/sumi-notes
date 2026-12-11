@@ -660,7 +660,7 @@ void ScribbleView::imagesDecoded()
   }
 }
 
-void ScribbleView::prepareLayers(Painter* p, const Rect& guiDirty)
+void ScribbleView::prepareLayers(Painter* p, const Rect& guiDirty, const std::vector<const ScribbleView*>* only)
 {
   ++guiFrame;
   // SUMI_NO_CANVAS_LAYER=1: draw every view directly, as before the layer existed (for A/B comparisons)
@@ -668,6 +668,9 @@ void ScribbleView::prepareLayers(Painter* p, const Rect& guiDirty)
   if(disabled || testDirectPaint)
     return;
   for(ScribbleView* view : allViews) {
+    const bool inFrame = !only || std::find(only->begin(), only->end(), view) != only->end();
+    if(!inFrame && view->isShown())
+      continue;
     if(view->layer && !view->isShown()) {
       view->layer.reset();  // e.g. a hidden tab's view: free the memory, it is redrawn in full when shown
       view->layerValid = false;

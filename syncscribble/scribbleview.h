@@ -73,7 +73,8 @@ public:
 
   // called by SvgGui before each frame begins (Application::SDL_main): every shown view that uses a canvas
   //  layer brings it up to date for the frame - see prepareLayer()
-  static void prepareLayers(Painter* p, const Rect& guiDirty);
+  //  `only`: the Qt host's document windows draw a frame each, and prepare only the views in it
+  static void prepareLayers(Painter* p, const Rect& guiDirty, const std::vector<const ScribbleView*>* only = NULL);
   // tests: paint every view directly, leaving the canvas layers untouched (ScribbleTest::canvasLayerTest)
   static bool testDirectPaint;
   // tests: leave the float layer out of the frame, showing the canvas layer under it

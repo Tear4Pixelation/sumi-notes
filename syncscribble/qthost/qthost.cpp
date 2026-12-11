@@ -782,8 +782,11 @@ unsigned long long uiStateHash()
   mix(hash, lightTheme());
   mix(hash, pendingTagCount());
   // the split: layout, which half is active, what each shows, the second pane's placeholder
-  mix(hash, splitLayout() | (activePane() << 4) | (splitPlaceholderShown() << 5));
+  mix(hash, splitLayout() | (activePane() << 4) | (splitPlaceholderShown() << 8));
   mix(hash, (unsigned long long)(paneTab(0) + 1) | ((unsigned long long)(paneTab(1) + 1) << 32));
+  // the document windows: which are open and what each shows
+  for(int slot = 0; slot < ScribbleApp::MAX_WINDOW_AREAS; ++slot)
+    mix(hash, (unsigned long long)(windowTab(slot) + 2));
   return hash;
 }
 
@@ -879,7 +882,37 @@ int splitLayout()
 int activePane()
 {
   ScribbleApp* app = ScribbleApp::app;
-  return app && splitLayout() > 0 && app->activeArea() == app->scribbleAreas[1] ? 1 : 0;
+  if(!app)
+    return 0;
+  const int slot = app->windowSlotOf(app->activeArea());
+  if(slot >= 0)
+    return 2 + slot;
+  return splitLayout() > 0 && app->activeArea() == app->scribbleAreas[1] ? 1 : 0;
+}
+
+// --- document windows
+
+static_assert(MAX_WINDOWS == ScribbleApp::MAX_WINDOW_AREAS, "one host window per core window area");
+static_assert(2 + MAX_WINDOWS == Application::HOST_MAX_PANES, "the split's two panes, then the windows'");
+
+int openWindow(int tabIdx)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  return app ? app->openWindowArea(tabIdx) : -1;
+}
+
+void closeWindow(int slot)
+{
+  if(ScribbleApp* app = ScribbleApp::app)
+    app->closeWindowArea(slot);
+}
+
+int windowTab(int slot)
+{
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || slot < 0 || slot >= ScribbleApp::MAX_WINDOW_AREAS || !app->windowOpen[slot])
+    return -2;
+  return paneTab(2 + slot);
 }
 
 void activatePane(int pane)

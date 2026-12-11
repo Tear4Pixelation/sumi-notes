@@ -22,6 +22,7 @@ Item {
     property bool wasShowing: false // one was up a moment ago: the next button's shows at once
     readonly property bool shown: due && target !== null && Tooltips.text !== "" && target.visible
         && target.enabled   // a button disabled under the pointer (Undo at the start) stops hearing it
+        && target.Window.window === tooltip.Window.window  // each window has its own (DocumentWindow.qml)
 
     opacity: shown ? 1 : 0
     visible: opacity > 0

@@ -377,10 +377,12 @@ Window {
 
         SelectionBar {
             canvas: canvas
+            paneHere: canvas.activePane < 2
         }
 
         RegionPanel {
             canvas: canvas
+            paneHere: canvas.activePane < 2
         }
 
         // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas (as in
@@ -639,8 +641,42 @@ Window {
                 const index = tabMenu.tabIndex
                 textDialog.ask(qsTr("Rename Document"), tabMenu.tabTitle, qsTr("Rename"), name => canvas.renameTab(index, name))
             } },
-            { text: qsTr("Manage Tags…"), icon: "ic_tag", onTriggered: () => notebookTagsMenu.openBelow(tabMenu.chip, false) }
+            { text: qsTr("Manage Tags…"), icon: "ic_tag", onTriggered: () => notebookTagsMenu.openBelow(tabMenu.chip, false) },
+            { text: qsTr("Open in New Window"), icon: "ic_menu_split_lr", enabled: canvas.documentWindowsAvailable,
+              onTriggered: () => window.openInNewWindow(tabMenu.tabIndex) }
         ]]
+    }
+
+    // --- document windows (DocumentWindow.qml, docs/agent/qt-spike.md "Multiple windows")
+    function openInNewWindow(tab) {
+        if (!canvas.openDocumentWindow(tab))
+            snackbar.show(qsTr("No more windows can be opened"))
+    }
+    // the windows made, kept here so the garbage collector leaves them alone (a Window made with no parent
+    //  belongs to JavaScript); each leaves the list as it is destroyed
+    property var documentWindows: []
+    Component {
+        id: documentWindowComponent
+        DocumentWindow {}
+    }
+    Connections {
+        target: canvas
+        function onDocumentWindowRequested(slot, scene) {
+            const made = documentWindowComponent.createObject(null, { canvas: canvas, slot: slot, scene: scene })
+            if (!made)
+                return
+            window.documentWindows.push(made)
+            made.Component.destruction.connect(() => {
+                window.documentWindows = window.documentWindows.filter(other => other !== made)
+            })
+        }
+    }
+    // the active document in a window of its own (ugui has none; iPadOS's own New Window comes as a scene)
+    Shortcut {
+        sequence: "Ctrl+Shift+N"
+        enabled: canvas.ready && canvas.documentWindowsAvailable && canvas.activeTab >= 0 && !window.homeShown
+            && !window.coreShortcuts.some(entry => entry.key === "Ctrl+Shift+N")
+        onActivated: window.openInNewWindow(canvas.activeTab)
     }
     // Recent Documents (ugui's title button menu, MainWindow::menuRecent_Files): the core's recent list,
     //  newest first, without the open document and files that are gone; a pick opens it as the ugui menu
