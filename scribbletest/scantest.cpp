@@ -29,6 +29,8 @@
 #include "ulib/imageenhance.h"
 #include "ulib/imagewarp.h"
 #include "ulib/quaddetect.h"
+#include "ulib/threadutil.h"
+#include <string>
 
 static int nChecksFailed = 0;
 
@@ -1155,11 +1157,220 @@ static void testQuadDetectPrecision()
   checkTrue(detected && worstError <= 2, "full size corners should be within 2 px");
 }
 
+// --- curved sides (warpBentQuadRGBA; document-scanning.md "Curved pages")
+
+// the flat page the bent photo is made of: dark grid lines GRID_LINE_WIDTH wide every GRID_SPACING px
+static const int GRID_SPACING = 50;
+static const real GRID_LINE_WIDTH = 3;
+static bool onGridLine(real x, real y)
+{
+  real fromColumn = std::abs(x - GRID_SPACING*std::round(x/GRID_SPACING));
+  real fromRow = std::abs(y - GRID_SPACING*std::round(y/GRID_SPACING));
+  return fromColumn < GRID_LINE_WIDTH/2 || fromRow < GRID_LINE_WIDTH/2;
+}
+
+// (u, v) with bentUnitPoint(bend, u, v) == target, by Newton's method from target itself (the patch is close
+//  to the identity for any sensible bend); false if it does not converge
+static bool invertBentUnitPoint(const real bend[4], Point target, Point* unitPoint)
+{
+  Point guess = target;
+  const real step = real(1e-5);
+  for(int iteration = 0; iteration < 20; ++iteration) {
+    Point residual = bentUnitPoint(bend, guess.x, guess.y) - target;
+    if(std::abs(residual.x) < 1e-10 && std::abs(residual.y) < 1e-10) {
+      *unitPoint = guess;
+      return true;
+    }
+    Point alongU = (bentUnitPoint(bend, guess.x + step, guess.y) - bentUnitPoint(bend, guess.x, guess.y))*(1/step);
+    Point alongV = (bentUnitPoint(bend, guess.x, guess.y + step) - bentUnitPoint(bend, guess.x, guess.y))*(1/step);
+    real det = alongU.x*alongV.y - alongV.x*alongU.y;
+    if(det == 0)
+      return false;
+    guess.x -= (alongV.y*residual.x - alongV.x*residual.y)/det;
+    guess.y -= (-alongU.y*residual.x + alongU.x*residual.y)/det;
+  }
+  return false;
+}
+
+// a photo of the flat grid page bent so that its outline is quad with these bends, on a dark background:
+//  each photo sample is pulled back through the homography and the inverse Coons patch to the flat page
+static std::vector<unsigned int> makeBentGridPhoto(int width, int height, const Point quad[4], const real bend[4],
+    int pagew, int pageh)
+{
+  Transform3D photoToUnit = Transform3D::quadToUnit(quad);
+  const int SUB = 3;
+  std::vector<unsigned int> pixels(size_t(width)*height);
+  for(int y = 0; y < height; ++y) {
+    for(int x = 0; x < width; ++x) {
+      real grey = 0;
+      for(int sample = 0; sample < SUB*SUB; ++sample) {
+        Point photoPoint(x + (sample % SUB + real(0.5))/SUB, y + (sample/SUB + real(0.5))/SUB);
+        Point unitPoint;
+        bool onPage = invertBentUnitPoint(bend, photoToUnit.map(photoPoint), &unitPoint)
+            && unitPoint.x >= 0 && unitPoint.x <= 1 && unitPoint.y >= 0 && unitPoint.y <= 1;
+        grey += !onPage ? 60 : onGridLine(unitPoint.x*pagew, unitPoint.y*pageh) ? 20 : 240;
+      }
+      unsigned char value = (unsigned char)(grey/(SUB*SUB) + real(0.5));
+      unsigned char* bytes = (unsigned char*)&pixels[size_t(y)*width + x];
+      bytes[0] = value;  bytes[1] = value;  bytes[2] = value;  bytes[3] = 255;
+    }
+  }
+  return pixels;
+}
+
+// how far the flattened grid's lines are from where the flat page has them: the darkness centroid across
+//  each line, sampled along it away from the crossing lines; 999 where a line is not found at all
+static real gridLineDeviation(const std::vector<unsigned int>& pixels, int width, int height)
+{
+  const int WINDOW = 15;
+  real worst = 0;
+  for(int vertical = 0; vertical < 2; ++vertical) {
+    int lineCount = (vertical ? width : height)/GRID_SPACING;
+    int alongLength = vertical ? height : width;
+    for(int line = 1; line < lineCount; ++line) {
+      int expected = line*GRID_SPACING;
+      for(int along = GRID_SPACING/2; along < alongLength; along += GRID_SPACING/2) {
+        if(along % GRID_SPACING == 0)
+          continue;  // on a crossing line
+        real darkness = 0, weighted = 0;
+        for(int across = expected - WINDOW; across <= expected + WINDOW; ++across) {
+          int x = vertical ? across : along, y = vertical ? along : across;
+          if(x < 0 || y < 0 || x >= width || y >= height)
+            continue;
+          real dark = 255 - pixelAt(pixels, width, x, y)[0];
+          darkness += dark;
+          weighted += dark*(across + real(0.5));
+        }
+        real deviation = darkness < 255 ? 999 : std::abs(weighted/darkness - expected);
+        worst = std::max(worst, deviation);
+      }
+    }
+  }
+  return worst;
+}
+
+static void testBentWarp()
+{
+  // 1. every bend 0: the Coons patch is the identity and the outline is the quad
+  {
+    const real noBends[4] = {0, 0, 0, 0};
+    checkPointNear(bentUnitPoint(noBends, real(0.3), real(0.7)), Point(real(0.3), real(0.7)), 1e-12,
+        "straight sides: the patch is the identity");
+    std::vector<Point> outline;
+    bentQuadOutline(PERSPECTIVE_QUAD, noBends, 16, &outline);
+    checkTrue(outline.size() == 5, "straight sides: the outline is the four corners, closed");
+    for(int corner = 0; corner < 4 && corner < int(outline.size()); ++corner)
+      checkPointNear(outline[corner], PERSPECTIVE_QUAD[corner], 1e-9, "straight outline corner");
+    int straightWidth = 0, straightHeight = 0, bentWidth = 0, bentHeight = 0;
+    quadOutputSize(PERSPECTIVE_QUAD, 2200, &straightWidth, &straightHeight);
+    bentQuadOutputSize(PERSPECTIVE_QUAD, noBends, 2200, &bentWidth, &bentHeight);
+    checkTrue(straightWidth == bentWidth && straightHeight == bentHeight, "straight sides: same output size");
+  }
+
+  // 2. straight sides through the per-pixel path give the homography's pixels (rounding only)
+  {
+    const int srcw = 700, srch = 800;
+    std::vector<unsigned int> source(size_t(srcw)*srch);
+    for(int y = 0; y < srch; ++y) {
+      for(int x = 0; x < srcw; ++x) {
+        unsigned char* bytes = (unsigned char*)&source[size_t(y)*srcw + x];
+        bytes[0] = (unsigned char)((x*7 + y*3) & 255);
+        bytes[1] = ((x/9 + y/7) & 1) ? 230 : 25;  // a checker, so any misplaced sample shows
+        bytes[2] = (unsigned char)((x*y) & 255);
+        bytes[3] = 255;
+      }
+    }
+    const real noBends[4] = {0, 0, 0, 0};
+    for(int dstScale = 0; dstScale < 2; ++dstScale) {
+      const int dstw = dstScale ? 230 : 460, dsth = dstScale ? 300 : 600;  // supersampled and not
+      ThreadPool pool(0);
+      std::vector<unsigned int> homography(size_t(dstw)*dsth), coons(size_t(dstw)*dsth);
+      warpQuadRGBA(source.data(), srcw, srch, homography.data(), dstw, dsth, PERSPECTIVE_QUAD, &pool);
+      warpBentQuadRGBA(source.data(), srcw, srch, coons.data(), dstw, dsth, PERSPECTIVE_QUAD, noBends, 0, &pool);
+      int maxDiff = 0;
+      const unsigned char* homographyBytes = (const unsigned char*)homography.data();
+      const unsigned char* coonsBytes = (const unsigned char*)coons.data();
+      for(size_t ii = 0; ii < homography.size()*4; ++ii)
+        maxDiff = std::max(maxDiff, std::abs(int(homographyBytes[ii]) - int(coonsBytes[ii])));
+      checkTrue(maxDiff <= 1, "straight sides: the bent warp must give the homography's pixels");
+      if(maxDiff > 1)
+        printf("  bent vs homography max channel difference %d\n", maxDiff);
+    }
+  }
+
+  // 3. a handle dragged to where a bend puts it gives that bend back; the handle line is clamped
+  {
+    const real bends[4] = { real(0.08), real(-0.05), real(0.12), real(0.03) };
+    for(int edge = 0; edge < 4; ++edge) {
+      Point handle = edgeHandlePoint(PERSPECTIVE_QUAD, bends, edge);
+      checkNear(edgeBendForPoint(PERSPECTIVE_QUAD, edge, handle), bends[edge], 1e-6, "handle -> bend round trip");
+    }
+    Point farOut = edgeHandlePoint(PERSPECTIVE_QUAD, bends, EDGE_TOP) + Point(0, -5000);
+    checkNear(edgeBendForPoint(PERSPECTIVE_QUAD, EDGE_TOP, farOut), MAX_EDGE_BEND, 1e-9, "bend clamped");
+  }
+
+  // 4. a grid page bent along all four sides (a book page: top and bottom bowed, sides less) and photographed
+  //    in perspective must come back with straight grid lines; the plain homography must not, or this
+  //    fixture would not be testing anything
+  {
+    const int pagew = 800, pageh = 600, photow = 1000, photoh = 800;
+    const Point quad[4] = { Point(140, 150), Point(880, 110), Point(930, 690), Point(90, 640) };
+    const real bends[4] = { real(0.07), real(0.04), real(0.05), real(-0.03) };
+    std::vector<unsigned int> photo = makeBentGridPhoto(photow, photoh, quad, bends, pagew, pageh);
+    std::vector<unsigned int> flattened(size_t(pagew)*pageh), straightOnly(size_t(pagew)*pageh);
+    ThreadPool pool(0);
+    warpBentQuadRGBA(photo.data(), photow, photoh, flattened.data(), pagew, pageh, quad, bends, 0, &pool);
+    warpQuadRGBA(photo.data(), photow, photoh, straightOnly.data(), pagew, pageh, quad, &pool);
+    real bentDeviation = gridLineDeviation(flattened, pagew, pageh);
+    real straightDeviation = gridLineDeviation(straightOnly, pagew, pageh);
+    printf("bent grid: lines off by at most %.2f px flattened with the curves, %.2f px with the homography\n",
+        double(bentDeviation), double(straightDeviation));
+    checkTrue(bentDeviation < 1.0, "a bent grid page flattened with its curves must have straight lines");
+    checkTrue(straightDeviation > 5, "the plain homography must leave the bent grid's lines bent");
+#ifdef SCANTEST_MAIN
+    if(getenv("SCANTEST_DUMP")) {
+      std::string dir = getenv("SCANTEST_DUMP");
+      stbi_write_png((dir + "/bent-photo.png").c_str(), photow, photoh, 4, photo.data(), photow*4);
+      stbi_write_png((dir + "/bent-flattened.png").c_str(), pagew, pageh, 4, flattened.data(), pagew*4);
+      stbi_write_png((dir + "/bent-homography.png").c_str(), pagew, pageh, 4, straightOnly.data(), pagew*4);
+    }
+#endif
+  }
+
+#ifdef SCANTEST_MAIN
+  // 5. timing on a 12 MP photo at output size (only standalone, it is a measurement rather than a check)
+  {
+    const int srcw = 4000, srch = 3000;
+    std::vector<unsigned int> source(size_t(srcw)*srch);
+    for(size_t ii = 0; ii < source.size(); ++ii)
+      source[ii] = 0xff000000u | (unsigned int)(ii*2654435761u >> 8);
+    const Point quad[4] = { Point(400, 300), Point(3600, 380), Point(3700, 2700), Point(300, 2650) };
+    const real bends[4] = { real(0.05), real(0.02), real(0.04), real(-0.02) };
+    int dstw = 0, dsth = 0;
+    bentQuadOutputSize(quad, bends, 2200, &dstw, &dsth);
+    std::vector<unsigned int> dest(size_t(dstw)*dsth);
+    ThreadPool pool(0);
+    auto started = std::chrono::steady_clock::now();
+    warpQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, &pool);
+    auto homographyDone = std::chrono::steady_clock::now();
+    warpBentQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, bends, 0, &pool);
+    auto bentDone = std::chrono::steady_clock::now();
+    warpBentQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, bends, 0, NULL);
+    auto singleDone = std::chrono::steady_clock::now();
+    auto ms = [](std::chrono::steady_clock::duration span) {
+      return (long)std::chrono::duration_cast<std::chrono::milliseconds>(span).count(); };
+    printf("12 MP -> %dx%d: homography %ld ms, curved %ld ms (threaded), curved %ld ms single-threaded\n",
+        dstw, dsth, ms(homographyDone - started), ms(bentDone - homographyDone), ms(singleDone - bentDone));
+  }
+#endif
+}
+
 int runScanTests()
 {
   nChecksFailed = 0;
   testHomography();
   testWarp();
+  testBentWarp();
   testOutputSize();
   testFlattenIllumination();
   testWhitenAndSharpen();

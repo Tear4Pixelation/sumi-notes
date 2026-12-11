@@ -229,6 +229,8 @@ Item {
         canvas: pagesView.canvas
         property int pagenum: -1
         groups: pagenum >= 0 ? [[
+            { text: qsTr("Duplicate Page"), icon: "ic_menu_duplicate", onTriggered: () => pagesView.controller.duplicatePages([pageMenu.pagenum]) }
+        ], [
             { text: qsTr("Export PDF"), icon: "ic_menu_pdf", onTriggered: () => pagesView.controller.exportPages(0, [pageMenu.pagenum]) },
             { text: qsTr("Export Notebook"), icon: "ic_menu_share", onTriggered: () => pagesView.controller.exportPages(1, [pageMenu.pagenum]) },
             { text: qsTr("Export PNG"), icon: "ic_menu_image", onTriggered: () => pagesView.controller.exportPages(2, [pageMenu.pagenum]) }

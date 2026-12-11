@@ -25,8 +25,10 @@ struct PendingScan
   //  again only if its corners are reopened
   Image::EncodeBuff photoJpeg;
   Point quad[4];
+  real edgeBend[4] = {0, 0, 0, 0};  // curved sides (imagewarp.h), kept so reopened corners keep them
   int filter = 0;
   int quarterTurns = 0;
+  bool fromCamera = false;  // taken by the camera, not imported from a file or the photo library
   Image result{0, 0};  // flattened and filtered at output size: what gets inserted
   Image thumbnail{0, 0};
 };
@@ -39,7 +41,9 @@ class ScanModel
 public:
   // a new photo for the set: the detected page outline (or an inset rectangle), no rotation; the filter
   //  carries over from the previous page - a set is nearly always one kind of paper
-  bool setPhoto(Image photo);
+  //  fromCamera: where it came from, which the review screen needs (Retake reopens the camera, an import's
+  //  button is Back); kept with the page it becomes
+  bool setPhoto(Image photo, bool fromCamera = false);
   bool hasPhoto() const { return !source.isNull() && source.width > 0 && source.height > 0; }
   // flattened, enhanced and rotated; fast skips supersampling and the thread pool (a preview)
   Image render(int maxDimension, bool fast) const;
@@ -62,8 +66,12 @@ public:
 
   Image source{0, 0};  // the photo being edited; null while only the grid is shown
   Point quad[4];
+  // how far each side bows out (+) or in (-), top, right, bottom, left; 0 is straight, which is exactly the
+  //  plain perspective flattening (imagewarp.h "curved sides", document-scanning.md "Curved pages")
+  real edgeBend[4] = {0, 0, 0, 0};
   int filter = SCAN_COLOR;
   int quarterTurns = 0;
+  bool fromCamera = false;  // of the photo being edited
   int editIndex = -1;  // the pending scan being redone, -1 for a new photo
   int replaceIndex = -1;  // Retake on a reopened page: the pending scan the next new photo replaces
   bool gridShown = false;  // once the set has been seen as a grid, finishing a page returns to it

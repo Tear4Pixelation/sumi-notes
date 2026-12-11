@@ -40,6 +40,8 @@ Item {
             return canvas.inputDiagnostics
         if (entry.key === "haptics")
             return canvas.haptics
+        if (entry.key === "scanFeedback")
+            return canvas.scanFeedback
         if (!pref)
             return undefined
         const stored = canvas.prefValue(pref.name, pref.type)
@@ -50,6 +52,11 @@ Item {
         if (entry.key === "haptics") {
             canvas.haptics = !!newValue
             canvas.setConfigInt("haptics", newValue ? 1 : 0)
+            return
+        }
+        if (entry.key === "scanFeedback") {
+            canvas.scanFeedback = !!newValue
+            canvas.setConfigInt("scanFeedback", newValue ? 1 : 0)
             return
         }
         if (entry.key === "inputDiagnostics") {

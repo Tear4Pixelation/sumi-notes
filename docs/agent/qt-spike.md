@@ -373,9 +373,39 @@ centre.
   submenu opened beside its item inside the same popup (flipped when it does not fit), danger items in
   `error`. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
   `dim: false` so the closing press does not reach the canvas; Escape is a window `Shortcut` while open.
-- **Selection popup**: `ScribbleApp::showSelToolbar` sets `hostSelPopupOpen/PasteOnly/Pos` instead of
-  opening ugui's; QML draws `SelectionBar` there, flipped and clamped into the canvas. A canvas press
-  closes it. Segments: clipboard; Resize Handwriting (+ Skip Lines while on), Create Link, Screenshot, Edit
+- **Selection popup**: QML draws `SelectionBar` where `SumiHost::selectionPopup` says, flipped and clamped
+  into the canvas. **Visibility is derived, not opened and closed (2026-12-11, the user's rule): the bar shows
+  whenever a selection exists (strokes, or pages under Select Pages) and nothing is manipulating it, with
+  `popupToolbar` on.** `ScribbleArea::hostSelBarPlace` decides: hidden while `scribbleInput->scribbling ==
+  SCRIBBLING_DRAW` (drawn, dragged, scaled, rotated, Resize Handwriting's handle, a new selection gesture - by
+  pen, mouse or a drawing finger), shown again when it ends; a pan, pinch, palm or wheel scroll
+  (`SCRIBBLING_PAN` or no gesture) leaves it up and it follows the selection. A Paper Patch selection never
+  had it (`RegionPanel.qml`). Every path that clears the selection (a tap, Escape, undo - `doUndoRedo` always
+  clears it, so after an undo the bar is gone - a tool switch out of Select Pages, Delete) hides it, because
+  nothing else keeps it up. Select All, Select Similar, Invert and Select Pages from the keyboard now show it
+  too (ugui opened no popup for them).
+  - **Place**: `showSelToolbar` no longer opens anything for a selection; `hostSelBarAnchor` keeps its point as
+    an offset from the selection's bottom right corner (screen px, for that `Selection*`), so the bar keeps the
+    release-point placement but rides along with a pan, zoom or move. A selection made without it (Select All,
+    a new `Selection` object) starts at the corner. A page selection keeps the tap point in document
+    coordinates (else the view's centre). Off-screen selections keep the bar at the nearest edge.
+  - **No per-frame UI re-read**: `uiStateHash` mixes only whether it shows and paste-only, not the place.
+    `SumiCanvas` reads the place every poll while it is up and emits `selectionPopupPosChanged` (the
+    `selectionPopupPos` NOTIFY) only when it moved, so a pan moves the bar without `uiChanged`.
+  - The **tap-paste** popup (paste only, no selection) keeps the old bookkeeping: `hostSelPopupOpen` set by
+    `showSelToolbar`, closed by the first canvas press (hostTouch / hostPointer) or `closeSelectionPopup`.
+    `closeSelectionPopup` (the bar's buttons after a command) no longer hides a selection's bar: after Copy
+    it stays while the selection does. The empty-gesture popup (Screenshot of an area, nothing selected) is
+    still closed at once in the host, as before.
+  - `updatePenToolbar` keeps the pen toolbar on the selection whenever `popupToolbar` is on and there is one
+    (was: while `hostSelPopupOpen`).
+  - Verified (agent display, `touchtest`): tablet rectangle selection -> bar; a two-finger palm (held, second
+    contact, tiny move) -> bar stays (the old code closed it on the first finger); two-finger scroll 150 px ->
+    the bar followed the selection; pen drag of the selection -> no bar mid-drag (screenshot during a 3 s
+    hold), back at the new place after release; Select All button -> bar at the corner; recolour from the
+    bar's row, then undo -> selection and bar gone (undo clears); finger tap on empty paper -> selection and
+    bar gone; Ruled select + Select touching -> bar; Select Pages tap -> page tinted, bar with Screenshot.
+  Segments: clipboard; Resize Handwriting (+ Skip Lines while on), Create Link, Screenshot, Edit
   Image (one image selected); colour, width, Move to Layer and More. Colour and width open a row joined under
   the bar (swatches; thickness presets + solid/dashed/dotted). What it offers comes from
   `SumiHost::selectionState`, re-read every poll while the popup is open (a recolor changes no ui hash).
@@ -925,6 +955,29 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
   (`scanQuadValid` = the core's `isConvexQuad`), clamped to the photo. The quad is local while dragging and sent
   on release (`scanSetQuad`). The magnifier (150 px, 3 logical px per photo px, crosshair) sits on the side away
   from the corner, as ugui's loupe.
+- **Review controls and source** (Dec 2026): the review has the same filter row as the grid and a floating **Rotate**
+  bar over the photo's corner (`ToolbarSegment` + `BarButton`, as the grid's). Rotate (`scanRotate`, which on the
+  review step ignores its indices) only bumps `ScanModel::quarterTurns` of the photo in hand; QML shows it by
+  turning a `stage` item holding photo, curved outline, corner and side handles, straighten chips and magnifier (odd turns swap its sides), so Qt maps a corner
+  drag into photo space and nothing is rendered until Done renders that one page. The **filter is the set's**, as on
+  the grid: the photo in hand takes it at once (and later photos), the other pages are redone by `applySetFilter()`
+  when the review is left (Done, Back, Retake) - not per click, since they are not on screen. Each page remembers
+  its source (`PendingScan::fromCamera`, `ScanModel::fromCamera`, passed `finishScan(photo, fromCamera)` ->
+  `receiveScanPhoto`): desktop `cameraCapture()` and the iOS Take Photo sheet (`iosLastPickWasCamera()`, set in
+  `presentImagePicker`) are camera; the file picker and the Photo Library are imports; Android's chooser cannot say
+  and counts as camera. The review's left button is **Retake** for a camera photo, **Back** for an import (back to
+  the grid, or a cancel of the scan when the set is empty; it never reopens the camera); the header's Back arrow
+  shows only beside Retake. `SUMI_SCAN_SOURCE=camera` is a test hook making picker photos count as camera.
+
+  ![review of an import, Detected badly on](images/scan-qt-review-import.png)
+  ![review of a camera photo: Retake](images/scan-qt-review-camera.png)
+  ![rotated a quarter turn, filter Greyscale, report saved](images/scan-qt-review-rotated.png)
+- **Scan feedback** (Settings > Advanced > Expert, `SumiCanvas.scanFeedback`, config `scanFeedback`, default off): the
+  review shows **Detected badly** for a fresh capture (not a page reopened with Edit Corners); see
+  document-scanning.md "Scan feedback" for what it saves and where.
+- **Curved pages**: a middle handle per side bends it, a straighten chip resets a bent side; the flattening is a
+  Coons patch in the homography's rectified space, so straight sides are unchanged (document-scanning.md
+  "Curved pages").
 - **Look**: header with Back (when the core allows it) / title ("Page N" on the review, "Scan Document [as
   Page]" on the grid) / close; the photo or grid on its own `scanBackdrop` surface; the bottom row is Retake left
   (review only) and Done right with space between (the ugui rule). The grid is the Pages view's selection look
@@ -942,7 +995,7 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
   `image://scan/camera/<frameRevision>`. So V4L2's device filtering, the largest frame size and the MJPEG
   Huffman-table fix stay in one place, and Windows/macOS get their backends for free. Capture closes the camera
   first, then `finishScan()`; Choose File... closes it and runs `pickImage()`; several cameras show as buttons.
-- **Test hooks**: `SUMI_CAMERA=none` skips the camera (as before); new `SUMI_CAMERA=fail` offers one camera at
+- **Test hooks**: `SUMI_SCAN_SOURCE=camera` (see above), `SUMI_CAMERA=none` skips the camera (as before); new `SUMI_CAMERA=fail` offers one camera at
   a path that does not exist, so the failure path shows without touching a real webcam. The host picker now
   honours `SUMI_FILE_PICKER=fixed:/a.jpg,/b.jpg` too, round robin (the ugui build already took one path).
 - Verified in the agent display with PIL photos (a rotated, perspective-skewed ruled page on a dark wood
@@ -1583,6 +1636,19 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - To compare weights, render offscreen with `/usr/lib/qt6/bin/qml` and measure the grab's **alpha**
   channel (the grab has a transparent background).
 
+## Highlighter opacity in the quick settings (`HighlighterOpacityControl.qml`)
+
+With the highlighter in hand (`OptionsRow.highlighterActive`: stroke mode and `canvas.tool === SumiCanvas.Highlighter`,
+so not the pen, tape or ephemeral pen) the row gets a divider and a percent label with a `ToolbarSlider`, 10-100 in steps
+of 5, before More. It edits the one global `highlighterOpacity` preference through `canvas.setPref` (what Settings >
+General edits, [highlighter.md](highlighter.md)), which the core applies live to every highlighter stroke, not just
+new ones; no new storage. It re-reads `prefValue` on `prefsChanged`, so Settings and the slider stay in sync (the
+Settings choices show an off-preset value as "Other"). Phone: the options menu gets a "Highlighter opacity" segment with
+the same control (`optionGroups` kind `opacity`, between Thickness and the extras). The Help popup has a "Highlighter
+Opacity" entry while it shows. Traps: a bare `revision` statement in a QML binding block is optimized away and the
+binding never re-evaluates - use it in an expression; the control is built before the core is ready, hence the
+`canvas.ready` guard. Verified in the agent display (wide and 392x844).
+
 ## Pen quick settings (`OptionsRow.qml`, `ColorMenu.qml`, `PenWidthMenu.qml`, `PenOptionsMenu.qml`)
 
 The options row under the toolbar has what the ugui pen toolbar has (read
@@ -2130,6 +2196,54 @@ reads `folded` from a map (`foldedTags`, `foldedEntries`), shrinking its height 
 critically damped spatial spring (`Tokens.foldDamping`), while the chevron turns 180 on the same spring. A
 filtered model reset the ListView on every fold and so could not animate. `MotionSpring.snapTo` assigns
 `target` and breaks a bound target; a row starts settled with `value = target` instead.
+
+## Shape bar (`ShapeBar.qml`)
+
+The bar is shown while a polyline or curve is being placed, and also for any later shape whose `ShapeDef`
+gesture is `SHAPEGESTURE_MULTIPOINT`. It is docked at the bottom. The core side, and why Fit and Closed
+apply to one shape only, are in [shapes.md](shapes.md#shape-bar-qt-ui-2026-12-11).
+
+```
+ [x]   [<- ->][pentagon rounded][Fit ---o---]   [check]          wide: one row
+       [Fit -----o-----]                                         phone: Fit stacked on the options
+ [x]   [<- ->][pentagon]   [check]
+```
+
+- **Built like the floating action bar** (ui-floating-bar.md). It uses Hiki's connected surfaces in the Qt form
+  (`ToolbarSegment` + `BarButton`): the option segments are joined `segmentGap` (2) apart with inner corners.
+  Cancel (left) and Done (right) are each a one-button `ToolbarSegment`, which makes a 48 circle, and sit
+  `shapeBarDetachedGap` (8) away from the options. Done is filled `selectedContainer` with an `iconOnSelected`
+  check, as the primary action. Cancel is a plain toolbar. The Fit slider is `ToolbarSlider` at the crop
+  dialog's radius width (`shapeBarFitSliderWidth` 120), with a "Fit" label. The Closed toggle is the Material
+  symbol `pentagon`, added to `symbols.json` `extra`. The other icons are the options row's.
+- **State on its own signal.** `SumiCanvas.shapeProgress` (a QVariantMap of `ShapeProgressState`) is compared in
+  `refreshShapeProgress()` after every `syncFromCore()` and announced by `shapeProgressChanged`. It is not
+  part of `uiStateHash`. The map has no point positions and the tightness is rounded to hundredths, so
+  dragging the last point emits nothing. Measured with `SUMI_FRAME_STATS=2`: a 6-step drag of a new point
+  gave one `QTSIG shapeProgress` (from the press that added the point) and no `uiChanged`.
+- **Actions.** `setShapeHead(start, on)`, `setShapeRounded`, `setShapeClosed` and `setShapeTightness` call
+  `SumiHost::setShapeProgress*`. `finishShape()` and `cancelShape()` call `finishShapeProgress` and
+  `cancelShapeProgress`. Each one then runs `syncFromCore()` and requests a frame.
+- **Widths come from tokens** (`Tokens.toolbarWidthFor`), not from live widths, because a pressed button's
+  spring changes those. When one row would be wider than `availableWidth` (the canvas less `toolbarEdge` on
+  both sides), the curve's Fit segment stacks on top of the options, as wide as they are (`joinBottom` over
+  `joinTop`). This is the vertical segmentation that the quick settings use. `fitSegment` is a child of the
+  bar, not of the row, and `fitSpacer` keeps its place in the row, so nothing is reparented.
+- **Placement** (`Main.qml`): the bar is centred over the canvas, `toolbarEdge` from the bottom. Where it would
+  meet the navigation bar it is lifted `shapeBarAboveNavigation` (8) above it, and above the History panel
+  on a phone. On a phone the navigation bar is centred too, so the bar is always lifted there. The snackbar
+  rises above the shape bar. The bar is hidden while the home screen shows.
+- Verified in the agent display at 1280x720 and 392x844:
+  - placing points shows the bar
+  - heads, Rounded and Closed change the shape live, and the options row follows
+  - an options row toggle no longer discards the shape
+  - Fit 0.35 -> 1 passes through the points
+  - Done commits one undo step and leaves the shape selected
+  - Cancel leaves the history as it was
+  - a tool switch commits the shape and hides the bar, and Undo is enabled
+  - on the phone layout the curve's Fit stacks
+  Not verified: touch and pen (mouse only), the light theme, split view (the bar follows the active pane's
+  shape only; a shape left in progress in the other pane shows no bar until that pane is active again).
 
 ## Haptic feedback (`haptics.h/.cpp`, config `haptics`)
 

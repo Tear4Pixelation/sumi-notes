@@ -48,6 +48,7 @@ public:
   // the sidebar's Pages view: moving pages after a target (or to the front) keeps the moved pages' order,
   //  is one undo step, and deleting a page list - all of them included - is one undo step too
   int pageMoveTest();
+  int duplicatePageTest();
   // a Noteful notebook becomes pages with their ruling, ink on the right layers, the outline and an
   //  extended page for ink below the edge; the layer table survives a save of the bare Document
   int notefulImportTest();
@@ -117,6 +118,11 @@ public:
   // the ruled stroke eraser takes whatever path select would; a scratch-out takes ink by the fraction of
   //  its length under it, not by where its box's centre is
   int eraseLikeSelectTest();
+  // every eraser (stroke, ruled, free, ruled free) hits exactly at the ink's edge at the size picked on the
+  //  options row, as path select does at its radius: thin, thick and pressure strokes, two zooms
+  int eraserEdgeTest();
+  // the ruled erasers leave ink of the line above or below that reaches into the pointer's line
+  int ruledEraseLineTest();
   int interactCullTest();
   // ruling regions: the ruled tools follow a (tilted) region's lines, the region stays below all ink and
   // out of reach of ink selection and erasers, moves with its ink, and survives undo, reload and sync

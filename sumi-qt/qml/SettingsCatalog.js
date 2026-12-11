@@ -59,7 +59,7 @@ var categories = [
           { title: "Rendering", settings: ["sRGB", "screenDPI"] },
           { title: "Collaboration", settings: ["syncServer"] },
           { title: "Reset", settings: ["resetPrefs", "clearDocPrefs"] },
-          { title: "Expert", settings: ["configEdit", "inputDiagnostics"] } ] },
+          { title: "Expert", settings: ["configEdit", "inputDiagnostics", "scanFeedback"] } ] },
     { id: "about", label: "About", icon: "ic_menu_help", navGroup: "App",
       subtitle: "",
       keywords: "about version build license credits help",
@@ -175,6 +175,11 @@ var settings = {
     inputDiagnostics: { kind: "switch", title: "Input diagnostics",
         description: "Show every pen, touch and mouse event the canvas receives, with its device and where it went",
         keywords: "debug pen stylus pencil touch finger mouse events input log diagnostics developer" },
+    // the host's own switch (SettingRow reads and writes the config key scanFeedback): a "Detected badly" button on the
+    //  scan review, which saves the photo and its corners for the developer (docs/agent/document-scanning.md)
+    scanFeedback: { kind: "switch", title: "Scan feedback",
+        description: "Show a Detected badly button when scanning, which saves the photo and its corners to a report folder",
+        keywords: "scan document detection corners report feedback bad page edges developer" },
     // --- About ---
     aboutVersion: { kind: "info", title: "Sumi", keywords: "version build" },
     aboutWrite: { kind: "info", title: "Based on Write by Stylus Labs",

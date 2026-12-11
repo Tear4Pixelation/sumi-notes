@@ -21,7 +21,7 @@ void openLinkDialog(ScribbleDoc* doc);
 // Document scanning (qt-spike.md "Document scanning"), where ScribbleApp::finishScan opens the ugui ScanDialog:
 //  the first photo opens a scan session (a ScanModel) that the QML dialog shows, a photo arriving while one is
 //  open (Add More) joins it.  The QML Done inserts the set the way finishScan does after its dialog.
-void receiveScanPhoto(Image photo, bool asPage);
+void receiveScanPhoto(Image photo, bool asPage, bool fromCamera);
 // where captureScan opens the ugui CameraDialog: the core's Camera backend, its frames shown by QML; Capture
 //  hands the frame to ScribbleApp::finishScan, Choose File runs pickImage
 void openCamera(std::vector<CameraInfo> cameras);

@@ -2,7 +2,9 @@ import QtQuick
 import Sumi
 
 // The selection popup (ugui's selToolbar, mainwindow.cpp): a floating toolbar where the core asks for one
-//  (SumiCanvas.selectionPopupPos, the selection's bottom right corner), kept inside the canvas.  Two
+//  (SumiCanvas.selectionPopupPos, by the selection's bottom right corner), kept inside the canvas.  Shown
+//  whenever a selection exists and is not being dragged, scaled or rotated (qthost.cpp selectionPopup); it
+//  follows the selection through pans and zooms.  Two
 //  connected toolbars as in the ugui popup's two groups: the clipboard (Cut, Copy, Duplicate, Delete) and
 //  the tools (Resize Handwriting and its Skip Lines, Create Link, Screenshot, Edit Image), then the
 //  selection's style: its colour and width, each opening a row stacked under the bar (the swatches; the

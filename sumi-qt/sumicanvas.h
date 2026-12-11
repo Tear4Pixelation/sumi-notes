@@ -49,6 +49,11 @@ class SumiCanvas : public QQuickItem
   //  [{width, text}], tip, pressure, centerOffered, centerOnLine, centerOffset,
   //  snapToGrid, drawLines, dashStyle
   Q_PROPERTY(QVariantMap pen READ pen NOTIFY penChanged)
+  // the multi-point shape being placed in the active pane (SumiHost::ShapeProgressState), for the shape bar
+  //  (ShapeBar.qml): active, shapeId, curve, pointCount, closed, headStart, headEnd, rounded, allowsHeads,
+  //  allowsRounding, hasTightness, tightness.  Its own signal, not uiChanged: placing points must not re-read
+  //  the whole UI, and nothing in it changes while the last point is dragged
+  Q_PROPERTY(QVariantMap shapeProgress READ shapeProgress NOTIFY shapeProgressChanged)
   Q_PROPERTY(QStringList tabs READ tabs NOTIFY uiChanged)
   Q_PROPERTY(int activeTab READ activeTab NOTIFY uiChanged)
   Q_PROPERTY(int currentPage READ currentPage NOTIFY pageChanged)
@@ -64,7 +69,7 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(QString timeRange READ timeRange NOTIFY pageChanged)
   Q_PROPERTY(int timeRangeMode READ timeRangeMode NOTIFY uiChanged)  // displayTimeRange: 0 off, 1 on, 2 + size and strokes
   Q_PROPERTY(bool selectionPopupOpen READ selectionPopupOpen NOTIFY uiChanged)
-  Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY uiChanged)  // in this item's coordinates
+  Q_PROPERTY(QPointF selectionPopupPos READ selectionPopupPos NOTIFY selectionPopupPosChanged)  // in this item's coordinates
   Q_PROPERTY(bool selectionPopupPasteOnly READ selectionPopupPasteOnly NOTIFY uiChanged)
   // while the popup is open, what it offers for the selection (SumiHost::SelectionState): hasInk, inkStyle,
   //  image, smartScaleOn, layerId, layerCount, color (QColor), dashStyle.  Re-read every poll while open: a recolor
@@ -125,6 +130,8 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int whiteboardState READ whiteboardState NOTIFY uiChanged)
   // Settings > Advanced > Input diagnostics (InputDiagnostics.qml): every pointer event the window filter sees,
   //  with its device and the path it took (pen, touch, Qt) - for reports from devices nothing here can run on
+  // Settings > Advanced > Expert > Scan feedback: ScanDialog's Detected badly button (kept in config scanFeedback)
+  Q_PROPERTY(bool scanFeedback READ scanFeedback WRITE setScanFeedback NOTIFY scanFeedbackChanged)
   Q_PROPERTY(bool haptics READ haptics WRITE setHaptics NOTIFY hapticsChanged)
   Q_PROPERTY(bool inputDiagnostics READ inputDiagnostics WRITE setInputDiagnostics NOTIFY inputDiagnosticsChanged)
   Q_PROPERTY(QStringList inputLog READ inputLog NOTIFY inputLogChanged)
@@ -144,6 +151,8 @@ public:
 
   bool ready() const { return m_ready; }
   bool inputDiagnostics() const { return m_inputDiagnostics; }
+  bool scanFeedback() const { return m_scanFeedback; }
+  void setScanFeedback(bool enabled) { if(m_scanFeedback != enabled) { m_scanFeedback = enabled; emit scanFeedbackChanged(); } }
   bool haptics() const;
   void setHaptics(bool enabled);
   void setInputDiagnostics(bool enabled);
@@ -167,6 +176,7 @@ public:
   int penWidthSelected() const;
   void selectPenWidth(int idx);
   QVariantMap pen() const { return m_pen; }
+  QVariantMap shapeProgress() const { return m_shapeProgress; }
   // the pen quick settings' edits (qthost_api.h, "the pen's quick settings"); presetIdx >= 0 redefines it
   Q_INVOKABLE void pickSwatch(int idx);
   Q_INVOKABLE int addSwatch(const QColor& color);
@@ -272,6 +282,13 @@ public:
   Q_INVOKABLE void closeSelectionPopup();
   Q_INVOKABLE void setSelectionColor(const QColor& color);
   Q_INVOKABLE void setSelectionDashStyle(int style);
+  // the shape bar (SumiHost::setShapeProgress*, finishShapeProgress, cancelShapeProgress)
+  Q_INVOKABLE void setShapeHead(bool start, bool on);
+  Q_INVOKABLE void setShapeRounded(bool on);
+  Q_INVOKABLE void setShapeClosed(bool on);
+  Q_INVOKABLE void setShapeTightness(qreal tightness);
+  Q_INVOKABLE void finishShape();
+  Q_INVOKABLE void cancelShape();
   // the selection's width typed or stepped in its width menu (only while the pen toolbar is on the selection)
   Q_INVOKABLE void setSelectionWidthText(const QString& text);
   Q_INVOKABLE void stepSelectionWidth(int steps);
@@ -320,6 +337,8 @@ public:
   //  the file a FileDialog picked.  pagesExportName: the suggested name, no extension
   Q_INVOKABLE int movePages(const QVariantList& pages, int after);
   Q_INVOKABLE bool deletePages(const QVariantList& pages);
+  //  duplicatePages: a full copy of each page right after it, one undo step; returns the first copy's number or -1
+  Q_INVOKABLE int duplicatePages(const QVariantList& pages);
   Q_INVOKABLE bool exportPages(int kind, const QVariantList& pages, const QUrl& file);
   Q_INVOKABLE QString pagesExportName(const QVariantList& pages) const;
   // a thumbnail already drawn at this size (PageProvider's cache), so a delegate shows it without waiting
@@ -474,9 +493,15 @@ public:
   int scanRevision() const { return m_scanRevision; }
   Q_INVOKABLE QVariantMap scanState() const;
   Q_INVOKABLE bool scanQuadValid(const QVariantList& quad) const;
-  Q_INVOKABLE void scanSetQuad(const QVariantList& quad);
+  Q_INVOKABLE void scanSetQuad(const QVariantList& quad, const QVariantList& edgeBend = QVariantList());
+  // curved sides: the outline to draw and the sides' middle handles (photo pixels) for these corners and bends,
+  //  and the bend that puts a side's handle nearest a photo point
+  Q_INVOKABLE QVariantList scanOutline(const QVariantList& quad, const QVariantList& edgeBend) const;
+  Q_INVOKABLE QVariantList scanEdgeHandles(const QVariantList& quad, const QVariantList& edgeBend) const;
+  Q_INVOKABLE qreal scanEdgeBendFor(const QVariantList& quad, int edge, const QPointF& point) const;
   Q_INVOKABLE void scanSetFilter(int filter);             // the whole set's
   Q_INVOKABLE void scanRotate(const QVariantList& indices);
+  Q_INVOKABLE void scanReportDetectedBadly();  // scan feedback: save this photo and its corners for review
   Q_INVOKABLE void scanBack();
   Q_INVOKABLE bool scanDone();     // true: the set went into the document, the dialog closes
   Q_INVOKABLE void scanRetake();   // these two may wait in the file picker before they return
@@ -505,17 +530,20 @@ signals:
   void readyChanged();
   void inputDiagnosticsChanged();
   void hapticsChanged();
+  void scanFeedbackChanged();
   void inputLogChanged();
   void frameStatsChanged();
   void windowInsetsChanged();
   void uiChanged();
   void zoomChanged();  // not uiChanged: a pinch changes it on every step
+  void selectionPopupPosChanged();  // not uiChanged: the bar follows the selection through a pan or pinch
   void pageChanged();  // the current page or its time range; not uiChanged: dragging the scroller changes it every frame
   void selectionChanged();
   void toolChanged();
   void penColorChanged();
   void swatchesChanged();
   void penChanged();
+  void shapeProgressChanged();  // not uiChanged: see shapeProgress
   void listsWantedChanged();
   void listsChanged();
   void prefsChanged();
@@ -605,6 +633,7 @@ private:
   void updateWindowInsets();
   SumiPane* paneItem(int pane) const;
   QPointF activePaneOffset() const;  // the active pane's top left in this item
+  void setSelectionPopupPos(QPointF pos);  // emits selectionPopupPosChanged
   void requestFrame();
   void rebuildLists();
   // after a call that may have changed the document or the UI state
@@ -650,7 +679,10 @@ private:
   QColor m_penColor;
   QVariantList m_swatches;
   QVariantMap m_pen;
+  QVariantMap m_shapeProgress;
   void refreshPen();
+  void refreshShapeProgress();
+  void afterShapeEdit();
   // after a pen edit: read everything back, redraw (a width or colour change shows in the canvas' cursor)
   void afterPenEdit();
   QStringList m_tabs;
@@ -686,6 +718,7 @@ private:
   int m_linkRevision = 0;
   int m_scanStep = 0;
   int m_scanRevision = 0;
+  bool m_scanFeedback = false;
   bool m_cameraOpen = false;
   QEventLoop* m_filePickerLoop = nullptr;  // the nested loop waiting for a file picker's answer
   int m_filePickerId = 0;

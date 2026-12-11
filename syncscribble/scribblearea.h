@@ -158,6 +158,13 @@ public:
   void updateUIState(UIState* state);
   bool hasSelection() const { return currSelection != NULL; }
   const Selection* selection() const { return currSelection; }
+  // The Qt host's selection bar (docs/agent/qt-spike.md, "Selection popup") is derived, not opened and closed:
+  //  shown whenever this area has a selection (strokes, or pages) and no gesture is manipulating it.
+  //  hostSelBarPlace says whether one exists (*exists) and returns whether the bar shows, at *globalPos (kept
+  //  inside the view; showSelToolbar's coordinates); hostSelBarAnchor keeps where showSelToolbar put it, relative to the
+  //  selection, so it follows a pan, a zoom or a move
+  bool hostSelBarPlace(Point* globalPos, bool* exists);
+  void hostSelBarAnchor(Point globalPos);
   // smart scale ("Resize Handwriting", smart-scale.md): the selection's handle resizes its handwriting on
   //  the ruled lines, reflowing it; a toggle on the selection, offered by the selection popup
   bool canSmartScale() const;
@@ -216,7 +223,8 @@ protected:
   //  may be about to install its own (doPressEvent's mode switch assigns currSelection directly, having
   //  already done its clearSelection() pass by the time we get here).
   void finishShape(bool select = false);
-  // apply the shape options row's toggles to a selected shape; false if the selection isn't one shape
+  // apply the shape options row's toggles to the multi-point shape being placed, else to a selected
+  //  shape; false if there is neither
   bool setSelShapeOptions(int flags, Dim radius);
 
   bool uiDirty;
@@ -259,7 +267,7 @@ protected:
 
   void viewSelection();
   void freeErase(Point prevpos, Point pos);
-  void freeEraseRuled(Dim xmin, Dim xmax, int line);
+  void freeEraseRuled(Point prevpos, Point pos, int line0, int line1);
 
   Point getPageOrigin(int pagenum) const;
   int dimToPageNum(const Point& pos) const;
@@ -351,7 +359,8 @@ protected:
 public:
   // the OS cursor the ugui app would set over this area (the SDL_SetCursor / SDL_ShowCursor block of
   //  doMotionEvent): 0 arrow, 1 none, 2 pen dot, 3 eraser circle, 4 pan hand; radiusPx is the pen's or eraser's
-  //  radius in screen px
+  //  radius in the area's screen units (what pointer positions are in, so ERASER_RADIUS is the hit radius);
+  //  the host converts it to its own (qthost paneCursor())
   int hostCursorKind(float* radiusPx) const;
 private:
 #endif
@@ -467,6 +476,11 @@ private:
   // selection for stroke fragments produced by free eraser
   Selection* freeErasePieces = NULL;
   int currSelPageNum = 0;
+  // hostSelBarAnchor: the bar's offset from the selection's bottom right corner (screen px), for the
+  //  selection it was set for; a page selection's point in the document (Dim), NaN when none was given
+  const Selection* hostSelBarSel = NULL;
+  Point hostSelBarOffset;
+  Point hostPageSelAnchor = Point(NAN, NAN);
   // lasso or rectangle of the last selection gesture, in page coordinates of shotRegionPage
   Path2D shotRegion;
   int shotRegionPage = -1;
@@ -487,6 +501,18 @@ private:
   ShapeParams shapeHandleStart;
   // ruling regions (rulingregion.h): selected only through the "..." button in their bottom-right corner
 public:
+  // the multi-point shape being placed (polyline, curve), NULL when none: the Qt host's shape bar
+  //  (docs/agent/shapes.md "Shape bar") reads it and edits it live.  The edits make no undo step - the
+  //  shape is not in the document until it is finished, and then it goes in as it is
+  const Element* shapeBeingPlaced() const { return shapeInProgress; }
+  // sets the flags in `mask` (only those the shape allows; closing it drops nothing, its heads simply
+  //  stop being drawn) and the curve's tightness (< 0: unchanged); `radius` is the corner radius a shape
+  //  switched to rounded for the first time gets.  False if no shape is being placed
+  bool editShapeInProgress(int flags, int mask, Dim tightness, Dim radius);
+  // the shape bar's Done: what tapping the last point does (finishShape(true))
+  void finishShapeInProgress() { finishShape(true); }
+  // the shape bar's Cancel: the shape goes, nothing is added to the undo history
+  void discardShapeInProgress() { cancelShape(); }
   RegionSelector* regionSelector = NULL;
   Element* selectedRegion() const;
   void selectRegion(Element* region);
@@ -632,12 +658,14 @@ protected:
   static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> penCursor;
   static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> panCursor;
   static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> eraseCursor;
+  // (re)builds eraseCursor at ERASER_RADIUS
+  static void makeEraserCursor();
 #endif
-  // some constants
-  static const Dim ERASESTROKE_RADIUS;
 public:
-  // radius of the free eraser, in screen units; settable from the eraser options row
-  static Dim ERASEFREE_RADIUS;
+  // radius of every eraser (stroke, ruled, free, ruled free) and of its cursor, in screen units: the size
+  //  picked on the eraser options row.  One radius, so the ring the user sees is what is erased
+  static Dim ERASER_RADIUS;
+  static void setEraserRadius(Dim radius);
   // a scratch-out erases a stroke when more than this fraction of the stroke's length lies inside the
   //  scratch-out's hull; at or below it the stroke was only grazed and is left (pen-and-tools.md)
   static constexpr Dim SCRATCHOUT_MIN_OVERLAP = 0.02;

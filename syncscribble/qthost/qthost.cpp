@@ -86,6 +86,13 @@ struct ScanSession {
   int step = SCAN_CORNERS;
   bool asPage = false;
   unsigned int photoRevision = 0;
+  // "Detected badly" (scan feedback setting): the photo in hand is a fresh capture with its own detection (not a
+  //  reopened page, whose stored corners are the user's), the corners detection gave, and where its report was
+  //  written (the JSON is rewritten with the user's final corners when the review is left)
+  bool freshDetection = false;
+  Point detectedQuad[4];
+  std::string reportJson;
+  std::string reportBase;  // the report's path without extension
 };
 static std::unique_ptr<ScanSession> scanSession;
 static unsigned int scanRevision = 0;
@@ -214,7 +221,12 @@ int paneCursor(int pane, float* radiusPx)
 {
   ScribbleArea* area = Application::hostPaneArea(pane);
   *radiusPx = 0;
-  return area ? area->hostCursorKind(radiusPx) : CURSOR_ARROW;
+  int kind = area ? area->hostCursorKind(radiusPx) : CURSOR_ARROW;
+  // the area's screen units are Qt logical px times inputScale (pointer()): the ring is drawn in logical px.
+  //  This used to pass ERASESTROKE_RADIUS/unitsPerPx (device px) straight through, so on a 2x screen the
+  //  eraser's ring was twice the radius it erases at
+  *radiusPx = float(*radiusPx/Application::gui->inputScale);
+  return kind;
 }
 
 void wheel(int pane, float dx, float dy, bool ctrl, bool shift, float x, float y)
@@ -722,9 +734,15 @@ unsigned long long uiStateHash()
   //  "Pan and zoom performance")
   // the navigation bar's time range setting; its text is the current page's (pageStateHash)
   mix(hash, ScribbleApp::cfg->Int("displayTimeRange"));
-  mix(hash, app->hostSelPopupOpen);
-  mix(hash, app->hostSelPopupPasteOnly);
-  mix(hash, std::hash<double>()(app->hostSelPopupPos.x) ^ std::hash<double>()(app->hostSelPopupPos.y));
+  // whether the selection bar shows, not where: it follows a pan or pinch, which must not re-read the whole UI
+  //  each step - SumiCanvas reads its place every poll while it is up (selectionPopupPosChanged)
+  {
+    float popupX, popupY;
+    bool pasteOnly = false;
+    bool popupOpen = selectionPopup(&popupX, &popupY, &pasteOnly);
+    mix(hash, popupOpen);
+    mix(hash, popupOpen && pasteOnly);
+  }
   ScribbleArea* area = activeArea();
   mix(hash, area && area->hasSelection());
   // the Paper Patch panel: the region's place (it follows panning, zooming and resizing) and its params
@@ -948,6 +966,83 @@ void hapticTick() { ++hapticTickCount; }
 
 unsigned long long hapticTicks() { return hapticTickCount; }
 
+// --- the shape bar
+
+bool shapeProgress(ShapeProgressState* out)
+{
+  ScribbleArea* area = activeArea();
+  const Element* shape = area ? area->shapeBeingPlaced() : NULL;
+  const ShapeDef* def = shape ? shapeDef(shape->shapeParams().id) : NULL;
+  if(!def)
+    return false;
+  const ShapeParams& params = shape->shapeParams();
+  out->shapeId = params.id;
+  out->pointCount = int(params.points.size());
+  out->closed = params.flags & SHAPEFLAG_CLOSED;
+  out->headStart = params.flags & SHAPEFLAG_HEADSTART;
+  out->headEnd = params.flags & SHAPEFLAG_HEADEND;
+  out->rounded = params.flags & SHAPEFLAG_ROUNDED;
+  out->allowsHeads = def->allowsHeads;
+  out->allowsRounding = def->allowsRounding;
+  out->hasTightness = params.id == SHAPE_CURVE;
+  out->tightness = float(params.tightness);
+  return true;
+}
+
+// one shape bar edit: the shape's options, and for heads and rounding the options row's toggles too (they
+//  arm the next shape, MainWindow::setShapeOptions), so the two never disagree
+static void editShapeProgress(int flags, int mask, float tightness)
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  const int modeMask = mask & (SHAPEFLAG_HEADSTART | SHAPEFLAG_HEADEND | SHAPEFLAG_ROUNDED);
+  if(modeMask && ScribbleApp::app) {
+    int& modeFlags = ScribbleApp::app->scribbleMode->shapeFlags;
+    modeFlags = (modeFlags & ~modeMask) | (flags & modeMask);
+    if(ScribbleApp::win)
+      ScribbleApp::win->updateMode();
+  }
+  area->editShapeInProgress(flags, mask, tightness, ScribbleApp::cfg->Float("shapeCornerRadius"));
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
+void setShapeProgressHead(bool start, bool on)
+{
+  const int flag = start ? SHAPEFLAG_HEADSTART : SHAPEFLAG_HEADEND;
+  editShapeProgress(on ? flag : 0, flag, -1);
+}
+
+void setShapeProgressRounded(bool on) { editShapeProgress(on ? SHAPEFLAG_ROUNDED : 0, SHAPEFLAG_ROUNDED, -1); }
+
+void setShapeProgressClosed(bool on) { editShapeProgress(on ? SHAPEFLAG_CLOSED : 0, SHAPEFLAG_CLOSED, -1); }
+
+void setShapeProgressTightness(float tightness) { editShapeProgress(0, 0, std::max(0.0f, tightness)); }
+
+void finishShapeProgress()
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  area->finishShapeInProgress();  // what tapping the last point does
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
+void cancelShapeProgress()
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  area->discardShapeInProgress();
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
 bool fitHint()
 {
   ScribbleArea* area = activeArea();
@@ -998,18 +1093,33 @@ bool selectionPopup(float* x, float* y, bool* pasteOnly)
 {
   ScribbleApp* app = ScribbleApp::app;
   SvgGui* gui = Application::gui;
-  if(!app || !gui || !app->hostSelPopupOpen)
-    return false;
-  // a selection cleared by anything but a canvas press (Escape, a tool switch, undo) takes the popup with it
   ScribbleArea* area = activeArea();
-  if(!app->hostSelPopupPasteOnly && !(area && area->hasSelection())) {
-    app->hostSelPopupOpen = false;
+  if(!app || !gui || !area)
     return false;
+  // A selection's bar is derived, never opened or closed: up whenever the selection exists and nothing is
+  //  manipulating it (docs/agent/qt-spike.md, "Selection popup").  Clearing the selection, by any path, is
+  //  what hides it
+  Point pos;
+  bool selected = false;
+  bool shown = area->hostSelBarPlace(&pos, &selected);
+  if(selected) {
+    app->hostSelPopupOpen = false;  // a tap-paste popup does not come back after the selection
+    if(!shown || !ScribbleApp::cfg->Bool("popupToolbar"))
+      return false;
+    *pasteOnly = false;
+  }
+  else {
+    // the popups with no selection (tap-paste): opened by showSelToolbar, closed by a press on the canvas
+    if(!app->hostSelPopupOpen || !app->hostSelPopupPasteOnly) {
+      app->hostSelPopupOpen = false;
+      return false;
+    }
+    pos = app->hostSelPopupPos;
+    *pasteOnly = true;
   }
   // UI units to the canvas's logical pixels: the inverse of hostPointer's scaling
-  *x = float(app->hostSelPopupPos.x/gui->inputScale);
-  *y = float(app->hostSelPopupPos.y/gui->inputScale);
-  *pasteOnly = app->hostSelPopupPasteOnly;
+  *x = float(pos.x/gui->inputScale);
+  *y = float(pos.y/gui->inputScale);
   return true;
 }
 
@@ -2368,6 +2478,19 @@ bool movePages(const int* pages, int count, int after, int* destOut)
   return true;
 }
 
+bool duplicatePages(const int* pages, int count, int* destOut)
+{
+  ScribbleDoc* doc = activeDoc();
+  std::vector<int> source = pageList(pages, count);
+  int dest = 0;
+  if(!doc || source.empty() || !doc->duplicatePages(source, &dest))
+    return false;
+  refreshAfterEdit(doc);
+  if(destOut)
+    *destOut = dest;
+  return true;
+}
+
 bool deletePages(const int* pages, int count)
 {
   ScribbleDoc* doc = activeDoc();
@@ -2673,20 +2796,27 @@ static unsigned int nextScanPhotoRevision()
   return ++counter;
 }
 
-void receiveScanPhoto(Image photo, bool asPage)
+void receiveScanPhoto(Image photo, bool asPage, bool fromCamera)
 {
+  // test hook: a scripted run has no camera, so SUMI_SCAN_SOURCE=camera makes the file picker's photos count as taken
+  const char* sourceOverride = getenv("SUMI_SCAN_SOURCE");
+  if(sourceOverride)
+    fromCamera = strcmp(sourceOverride, "camera") == 0;
   bool opened = false;
   if(!scanSession) {
     scanSession.reset(new ScanSession);
     scanSession->asPage = asPage;
     opened = true;
   }
-  if(!scanSession->model.setPhoto(std::move(photo))) {
+  if(!scanSession->model.setPhoto(std::move(photo), fromCamera)) {
     if(opened)
       scanSession.reset();  // a first photo that cannot be used opens nothing
     return;
   }
   scanSession->photoRevision = nextScanPhotoRevision();
+  scanSession->freshDetection = true;
+  std::copy(scanSession->model.quad, scanSession->model.quad + 4, scanSession->detectedQuad);
+  scanSession->reportJson.clear();
   showScanStep(SCAN_CORNERS);
 }
 
@@ -2703,11 +2833,16 @@ bool scanState(ScanState* out)
   for(int i = 0; i < 4; ++i) {
     out->quad[2*i] = float(model.quad[i].x);
     out->quad[2*i + 1] = float(model.quad[i].y);
+    out->edgeBend[i] = float(model.edgeBend[i]);
   }
   out->filter = model.filter;
   out->pendingCount = int(model.pending.size());
   // the pending page this review redoes: reopened, or replaced by a Retake of a reopened page
   out->editIndex = model.editIndex >= 0 ? model.editIndex : model.replaceIndex;
+  out->canReport = scanSession->freshDetection && model.hasPhoto();
+  out->reported = !scanSession->reportJson.empty();
+  out->quarterTurns = model.quarterTurns;
+  out->fromCamera = model.fromCamera;
   out->asPage = scanSession->asPage;
   return true;
 }
@@ -2748,7 +2883,13 @@ bool scanQuadValid(const float* quadXY)
   return isConvexQuad(quad);
 }
 
-void scanSetQuad(const float* quadXY)
+static void bendsFromArray(const float* edgeBend, real* bends)
+{
+  for(int i = 0; i < 4; ++i)
+    bends[i] = edgeBend ? std::min(MAX_EDGE_BEND, std::max(-MAX_EDGE_BEND, real(edgeBend[i]))) : 0;
+}
+
+void scanSetQuad(const float* quadXY, const float* edgeBend)
 {
   if(!scanSession || !scanSession->model.hasPhoto())
     return;
@@ -2760,32 +2901,170 @@ void scanSetQuad(const float* quadXY)
     corner.x = std::min(real(model.source.width), std::max(real(0), corner.x));
     corner.y = std::min(real(model.source.height), std::max(real(0), corner.y));
   }
-  if(isConvexQuad(quad))
+  if(isConvexQuad(quad)) {
     std::copy(quad, quad + 4, model.quad);
+    bendsFromArray(edgeBend, model.edgeBend);
+  }
   scanChanged();
 }
 
-// the set's filter, redone on every pending page from its photo (a set is nearly always one kind of paper)
+// --- scan feedback ("Detected badly", config scanFeedback): the original photo and a JSON sidecar saved where a PC
+//  can fetch them over USB - iOS Documents/Scan Reports/ (Files app, house_arrest), elsewhere scan-reports/ in the
+//  config folder; never in the library.  Only when the user taps; the JSON is rewritten with their final corners
+//  when the review is left, so it holds the correction
+
+static std::string scanReportDir()
+{
+#if PLATFORM_IOS
+  return FSPath(getenv("HOME"), "Documents/Scan Reports/").c_str();
+#else
+  ScribbleApp* app = ScribbleApp::app;
+  if(!app || app->configFilePath().empty())
+    return "";
+  return FSPath(FSPath(app->configFilePath()).parentPath().c_str(), "scan-reports/").c_str();
+#endif
+}
+
+static std::string quadJson(const Point* quad)
+{
+  char text[256];
+  snprintf(text, sizeof(text), "[[%.1f, %.1f], [%.1f, %.1f], [%.1f, %.1f], [%.1f, %.1f]]",
+      quad[0].x, quad[0].y, quad[1].x, quad[1].y, quad[2].x, quad[2].y, quad[3].x, quad[3].y);
+  return text;
+}
+
+// the four sides' bends (top, right, bottom, left; 0 straight)
+static std::string bendJson(const real* bends)
+{
+  char text[128];
+  snprintf(text, sizeof(text), "[%.4f, %.4f, %.4f, %.4f]", double(bends[0]), double(bends[1]), double(bends[2]), double(bends[3]));
+  return text;
+}
+
+static void writeScanReportJson()
+{
+  const ScanSession& session = *scanSession;
+  if(session.reportJson.empty())
+    return;
+  const ScanModel& model = session.model;
+  time_t now = time(NULL);
+  char stamp[40];
+  strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%S%z", localtime(&now));
+  std::string base = session.reportBase.substr(session.reportBase.find_last_of('/') + 1);
+  std::string json = "{\n";
+  json += "  \"photo\": \"" + base + ".jpg\",\n";
+  json += "  \"detectedQuad\": " + quadJson(session.detectedQuad) + ",\n";
+  json += "  \"userQuad\": " + quadJson(model.quad) + ",\n";
+  json += "  \"edgeBend\": " + bendJson(model.edgeBend) + ",\n";
+  json += "  \"imageWidth\": " + std::to_string(model.source.width) + ",\n";
+  json += "  \"imageHeight\": " + std::to_string(model.source.height) + ",\n";
+  json += "  \"filter\": " + std::to_string(model.filter) + ",\n";
+  json += "  \"quarterTurns\": " + std::to_string(model.quarterTurns) + ",\n";
+  json += std::string("  \"source\": \"") + (model.fromCamera ? "camera" : "import") + "\",\n";
+  json += "  \"appVersion\": \"" PPVALUE_TO_STRING(SCRIBBLE_REV_NUMBER) "\",\n";
+  json += "  \"platform\": \"" PLATFORM_NAME "\",\n";
+  json += std::string("  \"timestamp\": \"") + stamp + "\"\n}\n";
+  AtomicFileStream::writeFile(session.reportJson.c_str(), json);
+}
+
+bool scanReport()
+{
+  if(!scanSession || !scanSession->freshDetection || !scanSession->model.hasPhoto())
+    return false;
+  ScanSession& session = *scanSession;
+  if(!session.reportJson.empty())
+    return true;  // already saved for this photo
+  std::string dir = scanReportDir();
+  if(dir.empty() || !createPath(FSPath(dir)))
+    return false;
+  time_t now = time(NULL);
+  char stamp[40];
+  strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", localtime(&now));
+  session.reportBase = dir + "scan-" + stamp + "-" + std::to_string(session.photoRevision);
+  // the original: a photo decoded from a JPEG file hands back its own bytes, a camera frame is encoded (q95)
+  Image::EncodeBuff photo = session.model.source.encodeJPEG(95);
+  if(photo.empty() || !AtomicFileStream::writeFile((session.reportBase + ".jpg").c_str(), photo.data(), photo.size()))
+    return false;
+  session.reportJson = session.reportBase + ".json";
+  writeScanReportJson();
+  scanChanged();
+  return true;
+}
+
+// the set's filter on every pending page that has another (a set is nearly always one kind of paper); each is
+//  redone from its photo.  Not while a photo is in hand (restyle borrows its slot): the review defers this
+//  until its page is committed or dropped
+static void applySetFilter()
+{
+  ScanModel& model = scanSession->model;
+  if(model.hasPhoto())
+    return;
+  for(int i = 0; i < int(model.pending.size()); ++i) {
+    if(model.pending[i].filter != model.filter)
+      model.restyle(i, model.filter, model.pending[i].quarterTurns);
+  }
+}
+
+int scanOutline(const float* quadXY, const float* edgeBend, int samplesPerEdge, float* outlineXY, int maxPoints)
+{
+  Point quad[4];
+  real bends[4];
+  quadFromXY(quadXY, quad);
+  bendsFromArray(edgeBend, bends);
+  std::vector<Point> outline;
+  bentQuadOutline(quad, bends, samplesPerEdge, &outline);
+  int count = std::min(maxPoints, int(outline.size()));
+  for(int i = 0; i < count; ++i) {
+    outlineXY[2*i] = float(outline[i].x);
+    outlineXY[2*i + 1] = float(outline[i].y);
+  }
+  return count;
+}
+
+void scanEdgeHandles(const float* quadXY, const float* edgeBend, float* handlesXY)
+{
+  Point quad[4];
+  real bends[4];
+  quadFromXY(quadXY, quad);
+  bendsFromArray(edgeBend, bends);
+  for(int edge = 0; edge < 4; ++edge) {
+    Point handle = edgeHandlePoint(quad, bends, edge);
+    handlesXY[2*edge] = float(handle.x);
+    handlesXY[2*edge + 1] = float(handle.y);
+  }
+}
+
+float scanEdgeBendFor(const float* quadXY, int edge, float x, float y)
+{
+  Point quad[4];
+  quadFromXY(quadXY, quad);
+  return float(edgeBendForPoint(quad, edge, Point(x, y)));
+}
+
+// On the grid the set's filter is applied at once.  On the review it is only noted (the photo in hand takes it
+//  when committed, and later photos too): the other pages are not on screen, so they follow afterwards
+//  (applySetFilter) instead of costing a render each per click
 void scanSetFilter(int filter)
 {
   if(!scanSession || filter < SCAN_ORIGINAL || filter > SCAN_MONO)
     return;
-  ScanModel& model = scanSession->model;
-  if(scanSession->step == SCAN_GRID) {
-    for(int i = 0; i < int(model.pending.size()); ++i) {
-      if(model.pending[i].filter != filter)
-        model.restyle(i, filter, model.pending[i].quarterTurns);
-    }
-  }
-  model.filter = filter;
+  scanSession->model.filter = filter;
+  if(scanSession->step == SCAN_GRID)
+    applySetFilter();
   scanChanged();
 }
 
 void scanRotate(const int* indices, int count)
 {
-  if(!scanSession || scanSession->step != SCAN_GRID)
+  if(!scanSession)
     return;
   ScanModel& model = scanSession->model;
+  if(scanSession->step == SCAN_CORNERS) {
+    // the one page being reviewed: only its turn count changes, the result is rendered when it is committed
+    model.quarterTurns = (model.quarterTurns + 1) % 4;
+    scanChanged();
+    return;
+  }
   for(int i = 0; i < count; ++i) {
     int index = indices[i];
     if(index >= 0 && index < int(model.pending.size()))
@@ -2797,7 +3076,9 @@ void scanRotate(const int* indices, int count)
 void scanBack()
 {
   if(scanSession && scanSession->step == SCAN_CORNERS && !scanSession->model.pending.empty()) {
+    writeScanReportJson();
     scanSession->model.dropPhoto();
+    applySetFilter();  // a filter picked on the review is the set's
     showScanStep(SCAN_GRID);
   }
 }
@@ -2829,8 +3110,11 @@ bool scanDone()
     return false;
   ScanModel& model = scanSession->model;
   if(scanSession->step == SCAN_CORNERS) {
-    if(model.commitCurrent())
+    writeScanReportJson();
+    if(model.commitCurrent()) {
+      applySetFilter();  // a filter picked on the review is the set's
       showScanStep(SCAN_GRID);
+    }
     return false;
   }
   if(scanSession->step == SCAN_GRID && !model.pending.empty())
@@ -2852,7 +3136,9 @@ void scanRetake()
 {
   if(!scanSession || !ScribbleApp::app || scanSession->step != SCAN_CORNERS)
     return;
+  writeScanReportJson();
   scanSession->model.retake();
+  applySetFilter();
   captureNextScan();
 }
 
@@ -2870,6 +3156,8 @@ void scanEditPending(int index)
 {
   if(!scanSession || !scanSession->model.editPending(index))
     return;
+  scanSession->freshDetection = false;  // its corners are the user's, not a detection
+  scanSession->reportJson.clear();
   scanSession->photoRevision = nextScanPhotoRevision();
   showScanStep(SCAN_CORNERS);
 }
@@ -2889,6 +3177,8 @@ void scanDiscard(const int* indices, int count)
 
 void scanCancel()
 {
+  if(scanSession)
+    writeScanReportJson();  // a report keeps the corners the user ended with
   scanSession.reset();
   cameraSession.reset();  // closes the device
   scanChanged();
@@ -2979,7 +3269,7 @@ void cameraCapture()
   cameraSession.reset();
   ++cameraRevision;
   if(ScribbleApp::app)
-    ScribbleApp::app->finishScan(std::move(photo));
+    ScribbleApp::app->finishScan(std::move(photo), true);
 }
 
 void cameraChooseFile()

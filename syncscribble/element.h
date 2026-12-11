@@ -257,7 +257,9 @@ public:
   void setNodeId(const char* id) { node->setXmlId(id); }
   const char* nodeId() const { return node->xmlId(); }
 
-  bool freeErase(const Point& prevpos, const Point& pos, Dim radius);
+  // the eraser's capsule from prevpos to pos (page coordinates); with `clipTo`, a convex polygon (page
+  //  coordinates), only the part of the capsule inside it erases - the ruled free eraser's line band
+  bool freeErase(const Point& prevpos, const Point& pos, Dim radius, const std::vector<Point>* clipTo = NULL);
   bool freeErase(const Rect& rect);
   // erase against any polygon (page coordinates), e.g. a ruled line's band in a tilted region
   bool freeErase(const std::vector<Point>& poly);

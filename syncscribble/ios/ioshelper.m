@@ -104,8 +104,13 @@ static void uiImagePicked(UIImage* image, BOOL isJpeg, int fromclip)
 
 @end
 
+static BOOL lastPickWasCamera = NO;
+
+int iosLastPickWasCamera(void) { return lastPickWasCamera; }
+
 static void presentImagePicker(UIImagePickerControllerSourceType source)
 {
+  lastPickWasCamera = source == UIImagePickerControllerSourceTypeCamera;
   //UIViewController* viewController = UIApplication.sharedApplication.delegate.window.rootViewController;
   ImagePicker* picker = [[ImagePicker alloc] init];
   picker.delegate = picker;

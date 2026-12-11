@@ -23,7 +23,9 @@ step - see [screenshot.md](screenshot.md#tests).
 The eraser geometry (segment distance, capsule against a path's segments / stroke width / filled inside,
 the capsule polygon's round ends) is tested the same way in `scribbletest/erasetest.cpp`
 (`runEraseTests()`; command in its header); both erasers end to end in `ScribbleTest::eraserHitTest()`, the ruled eraser against path select and the
-scratch-out's length measure in `ScribbleTest::eraseLikeSelectTest()` -
+scratch-out's length measure in `ScribbleTest::eraseLikeSelectTest()`, every eraser mode's hit at the ink's
+edge (0.95 / 1.05 r, thin, thick and pressure pens, two zooms, two eraser sizes, path select alongside) in
+`ScribbleTest::eraserEdgeTest()` and the ruled erasers' line rule in `ScribbleTest::ruledEraseLineTest()` -
 see [pen-and-tools.md](pen-and-tools.md#eraser-hit-test-stroke-and-free-eraser).
 
 The smart scale layout ([smart-scale.md](smart-scale.md)) is tested the same way in

@@ -1509,7 +1509,8 @@ void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned
     gui->penDown = true;
   else if(isPen && sdlType == SDL_FINGERUP)
     gui->penDown = false;
-  // a press anywhere on the canvas closes the selection popup, as an outside press closes ugui's
+  // a press anywhere on the canvas closes a tap-paste popup, as an outside press closes ugui's (a selection's
+  //  bar is not closed: it shows while the selection exists, qthost.cpp selectionPopup)
   if(sdlType == SDL_FINGERDOWN) {
     ScribbleApp::app->hostSelPopupOpen = false;
     // a press in the other half of a split makes it the active one and still draws, as the ugui pane's
@@ -1548,8 +1549,9 @@ void Application::hostTouch(int pane, int sdlType, long long fingerId, float x, 
     return;
   std::vector<SDL_Finger>& touchPoints = gui->touchPoints;
   if(sdlType == SDL_FINGERDOWN) {
-    // Only a press SvgGui would deliver as one closes the selection popup (its OUTSIDE_MODAL): the first
-    //  finger, with the pen up and no gesture in progress.  sdlTouchEvent sends every other finger as
+    // Only a press SvgGui would deliver as one closes a tap-paste popup (its OUTSIDE_MODAL): the first
+    //  finger, with the pen up and no gesture in progress.  A selection's bar is not closed here at all: it
+    //  shows while the selection exists (qthost.cpp selectionPopup).  sdlTouchEvent sends every other finger as
     //  MULTITOUCH, which closes nothing.  Closing on every finger down lost the popup on the iPad, where a
     //  palm is fingers (Qt gives no contact size there, so palmThreshold cannot drop it): a palm contact
     //  landing beside one already resting, after the Pencil lifted, took the popup away before it was seen.

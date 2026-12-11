@@ -5,7 +5,7 @@ thumbnail grid, two per row, each with its number. Tap goes to the page; the cur
 ring and number. A **Select** button (in Add's place on the bottom row) enters select mode, which works like
 the document browser's ([document-library.md](document-library.md#select-mode-browser)): ring and check badge
 on each card, tap toggles, and a floating bar ([ui-floating-bar.md](ui-floating-bar.md)) with the count,
-Delete, Export PDF, Share, Export PNG and Done. Dragging a thumbnail onto another moves pages; right click /
+Delete, Duplicate, Export PDF, Share, Export PNG and Done. Dragging a thumbnail onto another moves pages; right click /
 long press on a thumbnail (outside select mode) offers the same four actions for that one page.
 `syncscribble/sidebar.cpp` (the `Pages view` section), backend in `ScribbleDoc`, exports in `ScribbleApp`.
 
@@ -54,6 +54,27 @@ long press on a thumbnail (outside select mode) offers the same four actions for
 `ScribbleDoc::deletePageList()` marks the pages and calls the existing `deletePages()`, which already keeps
 a document that loses every page valid (a fresh blank page inside the same undo step). One undo step; no
 confirmation, since it is undoable (the browser's delete is not, which is why that one asks).
+
+## Duplicate Page
+
+`ScribbleDoc::duplicatePages(pages, &dest)`: a full copy of each listed page straight after *its own*
+original (so `{2, 0}` gives `0 0' 1 2 2'`), one undo step (`MULTIPAGE`), `dest` = the first copy. Why it exists:
+a PDF page's image is the page's background, so without it two pages could not share one.
+- **Where**: Add Page popup, first entry "Duplicate Current Page" (ugui: `actionDuplicate_Page` /
+  `ID_DUPPAGE`, one action shared by both UIs; Qt `EditorMenus.qml` Add Page menu); the Qt overflow menu's
+  page group (beside Page Setup); the Pages view: row menu "Duplicate Page" and the select bar's Duplicate
+  (the selection then moves to the copies, by position).
+- **Copied**: everything - it is `clonePage()`, the move/Share clone: rule layer (PDF/scan/Noteful images,
+  `write-no-dup`, custom ruling), ruling regions, ink on every layer, page tags (`write-pagetag` elements), the
+  outline entry (title and level), size.
+- **Fresh**: `Page::uid` (a new `Page`, as every clone), and **the link anchor** - `__pageid` is cleared on
+  the clone (`setAnchorId("")` before it enters the document, so nothing is recorded), because two pages
+  must never answer to one `#pg-` link; links keep pointing at the original and the copy gets its own
+  anchor on its first link. A *move* keeps the anchor (the original is deleted); a duplicate cannot. Page
+  tags are not per-page identities (a tag id is the document's), so they stay.
+- **Sync / undo**: two `PageAddedItem`s per page in one action, as `pastePages`; undo removes the copies.
+- Tested by `ScribbleTest::duplicatePageTest()` (same content incl. image background, fresh uid, anchor
+  empty and the original's still resolving, one-step undo/redo, several pages).
 
 ## Exports (`ScribbleApp::exportPagesPDF/sharePagesDocument/exportPagesPNG`)
 

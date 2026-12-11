@@ -376,6 +376,12 @@ struct RuledRange
   int nlines() const { Dim n = (ymax - ymin)/yruling; return n >= Dim(INT_MAX) ? INT_MAX : int(n); }
 };
 
+// Does `s` belong to one of the lines [line0, line1] of `frame`, as ruled select assigns ink to lines?  A
+//  stroke under 1.75 lines tall by its com, a taller one by any of its ink in those lines, an image or text
+//  by its box (overlapRuled()).  Blank paper: BLANK_Y_RULING lines, as for every ruled tool.
+//  The ruled erasers' line rule (pen-and-tools.md); the caller checks the ruling (region) itself.
+bool inkBelongsToLines(const RulingFrame& frame, int line0, int line1, Element* s);
+
 class RuledSelector : public Selector
 {
 public:
@@ -391,13 +397,22 @@ public:
   // a ruled gesture acts only on ink of its own ruling (region or page); display-only callers that just
   //  want "what is on this line" (the bookmark list) turn it off
   bool sameRulingOnly = true;
-  // the ruled eraser only: also take whatever the pointer's capsule touches (path select's hit test), so
-  //  the eraser never misses ink that is under it but belongs to another line by its centre, or lies just
-  //  past the x the pointer reached.  Moved on by sweepTo() / sweep.advance() before each selectRuled().
+  // the ruled eraser only: the pointer's capsule (path select's hit test, SweepHit) decides what is
+  //  touched, and of that only ink belonging to one of the lines the capsule spans this event is taken
+  //  (sweepOwns(): the line ruled select gives it).  Blank paper has the BLANK_Y_RULING lines.
+  //  pen-and-tools.md, "The ruled erasers: exact hit, then the line rule".
   bool useSweep = false;
   SweepHit sweep;
-  // runs the selection with only the capsule moved (the press, before there is a ruled range)
-  void sweepTo(Point pos, Dim radius);
+  // moves the capsule on to `pos`, spanning lines [line0, line1] of the selection's ruling, without
+  //  running the selection (a selectRuled() after it runs it with both)
+  void setSweep(Point pos, Dim radius, int line0, int line1);
+  // setSweep() with no ruled range (dropped, see clearRange()), then runs the selection
+  void sweepTo(Point pos, Dim radius, int line0, int line1);
+  // drops the ruled range: until the next selectRuled() only the capsule hits
+  void clearRange();
+  // does `s` belong to one of the capsule's lines?  Its ruling (region or page) first, then its line as
+  //  ruled select sees it: a stroke under 1.75 lines tall by its com, a taller one by any ink in the lines
+  bool sweepOwns(Element* s) const;
 
   RuledSelector(Selection* _sel, ColMode cm = COL_NORMAL) : Selector(_sel), selMode(SEL_CONTAINED),
       colMode(cm), selRange(MAX_DIM, MAX_DIM, MIN_DIM, MIN_DIM, 0, 0) {}
@@ -428,6 +443,9 @@ private:
   // false until the first selectRuled(): the default range is empty with a zero line pitch
   bool rangeSet = false;
   bool ruledCannotHit(Element* s) const;
+  // the lines the capsule spans (setSweep())
+  int sweepLine0 = 0;
+  int sweepLine1 = 0;
 };
 
 // Note that a base class (here, Selector) destructor must be virtual if any derived classes so much as

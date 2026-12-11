@@ -585,7 +585,7 @@ void SumiCanvas::syncFromCore()
     m_selectionPopupOpen = SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly);
     // the core's positions are the active pane's; QML places things in this item
     const QPointF paneOffset = activePaneOffset();
-    m_selectionPopupPos = QPointF(popupX, popupY) + paneOffset;
+    setSelectionPopupPos(QPointF(popupX, popupY) + paneOffset);
     m_selectionPopupPasteOnly = pasteOnly;
     // input diagnostics: when the selection bar opens and closes (a close caused by a pointer event is
     //  listed just before that event's own line)
@@ -630,8 +630,15 @@ void SumiCanvas::syncFromCore()
     qtFrameStats.uiChanged();
     emit uiChanged();
   }
-  if(m_selectionPopupOpen)
+  if(m_selectionPopupOpen) {
+    // the bar follows the selection through a pan, a pinch or a move without the whole UI being re-read:
+    //  whether it shows is in uiStateHash, where it is only here
+    float popupX = 0, popupY = 0;
+    bool pasteOnly = false;
+    if(SumiHost::selectionPopup(&popupX, &popupY, &pasteOnly))
+      setSelectionPopupPos(QPointF(popupX, popupY) + activePaneOffset());
     refreshSelection();
+  }
   int tool = SumiHost::currentTool();
   if(tool != m_tool) {
     m_tool = tool;
@@ -658,6 +665,83 @@ void SumiCanvas::syncFromCore()
   // the width previews are drawn relative to each other (Tokens.penPreviewLine), not to the page's line
   //  spacing, so a page change needs no pen re-read
   refreshPen();
+  refreshShapeProgress();
+}
+
+// the shape bar's state: compared on its own after every input and pump, a handful of fields and no point
+//  positions, so dragging the last point of a polyline emits nothing
+void SumiCanvas::refreshShapeProgress()
+{
+  SumiHost::ShapeProgressState state;
+  QVariantMap progress{{"active", false}};
+  if(SumiHost::shapeProgress(&state)) {
+    progress = QVariantMap{
+      {"active", true}, {"shapeId", state.shapeId}, {"curve", state.hasTightness},
+      {"pointCount", state.pointCount}, {"closed", state.closed}, {"headStart", state.headStart},
+      {"headEnd", state.headEnd}, {"rounded", state.rounded}, {"allowsHeads", state.allowsHeads},
+      {"allowsRounding", state.allowsRounding}, {"hasTightness", state.hasTightness},
+      // whole hundredths, the slider's steps: a float that round-trips differently is no change
+      {"tightness", qRound(state.tightness * 100) / 100.0}};
+  }
+  if(progress != m_shapeProgress) {
+    m_shapeProgress = progress;
+    logSignal("shapeProgress");
+    emit shapeProgressChanged();
+  }
+}
+
+void SumiCanvas::afterShapeEdit()
+{
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::setShapeHead(bool start, bool on)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressHead(start, on);
+  afterShapeEdit();
+}
+
+void SumiCanvas::setShapeRounded(bool on)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressRounded(on);
+  afterShapeEdit();
+}
+
+void SumiCanvas::setShapeClosed(bool on)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressClosed(on);
+  afterShapeEdit();
+}
+
+void SumiCanvas::setShapeTightness(qreal tightness)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::setShapeProgressTightness(float(tightness));
+  afterShapeEdit();
+}
+
+void SumiCanvas::finishShape()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::finishShapeProgress();
+  afterShapeEdit();
+}
+
+void SumiCanvas::cancelShape()
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::cancelShapeProgress();
+  afterShapeEdit();
 }
 
 void SumiCanvas::refreshPen()
@@ -1505,6 +1589,14 @@ SumiPane* SumiCanvas::paneItem(int pane) const
   return nullptr;
 }
 
+void SumiCanvas::setSelectionPopupPos(QPointF pos)
+{
+  if(pos == m_selectionPopupPos)
+    return;
+  m_selectionPopupPos = pos;
+  emit selectionPopupPosChanged();
+}
+
 QPointF SumiCanvas::activePaneOffset() const
 {
   SumiPane* pane = paneItem(activePane());
@@ -2229,6 +2321,15 @@ bool SumiCanvas::deletePages(const QVariantList& pages)
 {
   const std::vector<int> numbers = pageNumbers(pages);
   return m_ready && !numbers.empty() && afterCore(SumiHost::deletePages(numbers.data(), int(numbers.size())));
+}
+
+int SumiCanvas::duplicatePages(const QVariantList& pages)
+{
+  const std::vector<int> numbers = pageNumbers(pages);
+  int dest = -1;
+  if(!m_ready || numbers.empty() || !SumiHost::duplicatePages(numbers.data(), int(numbers.size()), &dest))
+    return -1;
+  return afterCore(dest);
 }
 
 bool SumiCanvas::exportPages(int kind, const QVariantList& pages, const QUrl& file)
@@ -3094,6 +3195,13 @@ static bool quadToArray(const QVariantList& quad, float* out)
   return true;
 }
 
+// a side's bend for each of the four sides; anything else is straight
+static void bendsToArray(const QVariantList& edgeBend, float* out)
+{
+  for(int i = 0; i < 4; ++i)
+    out[i] = i < edgeBend.size() ? edgeBend[i].toFloat() : 0;
+}
+
 QVariantMap SumiCanvas::scanState() const
 {
   SumiHost::ScanState state;
@@ -3102,10 +3210,15 @@ QVariantMap SumiCanvas::scanState() const
   QVariantList quad;
   for(int i = 0; i < 4; ++i)
     quad.append(QPointF(state.quad[2 * i], state.quad[2 * i + 1]));
-  return {{QStringLiteral("step"), state.step}, {QStringLiteral("photoRevision"), int(state.photoRevision)},
+  QVariantList edgeBend;
+  for(int i = 0; i < 4; ++i)
+    edgeBend.append(qreal(state.edgeBend[i]));
+  return {{QStringLiteral("edgeBend"), edgeBend}, {QStringLiteral("step"), state.step}, {QStringLiteral("photoRevision"), int(state.photoRevision)},
       {QStringLiteral("photoWidth"), state.photoWidth}, {QStringLiteral("photoHeight"), state.photoHeight},
       {QStringLiteral("quad"), quad}, {QStringLiteral("filter"), state.filter},
       {QStringLiteral("pendingCount"), state.pendingCount}, {QStringLiteral("editIndex"), state.editIndex},
+      {QStringLiteral("quarterTurns"), state.quarterTurns}, {QStringLiteral("fromCamera"), state.fromCamera},
+      {QStringLiteral("canReport"), state.canReport}, {QStringLiteral("reported"), state.reported},
       {QStringLiteral("asPage"), state.asPage}};
 }
 
@@ -3115,13 +3228,50 @@ bool SumiCanvas::scanQuadValid(const QVariantList& quad) const
   return m_ready && quadToArray(quad, corners) && SumiHost::scanQuadValid(corners);
 }
 
-void SumiCanvas::scanSetQuad(const QVariantList& quad)
+void SumiCanvas::scanSetQuad(const QVariantList& quad, const QVariantList& edgeBend)
 {
-  float corners[8];
+  float corners[8], bends[4];
   if(!coreAvailable() || !quadToArray(quad, corners))
     return;
-  SumiHost::scanSetQuad(corners);
+  bendsToArray(edgeBend, bends);
+  SumiHost::scanSetQuad(corners, bends);
   syncFromCore();
+}
+
+QVariantList SumiCanvas::scanOutline(const QVariantList& quad, const QVariantList& edgeBend) const
+{
+  static const int SAMPLES_PER_EDGE = 24;
+  float corners[8], bends[4];
+  if(!m_ready || !quadToArray(quad, corners))
+    return {};
+  bendsToArray(edgeBend, bends);
+  float outlineXY[2 * (4 * SAMPLES_PER_EDGE + 1)];
+  const int count = SumiHost::scanOutline(corners, bends, SAMPLES_PER_EDGE, outlineXY, 4 * SAMPLES_PER_EDGE + 1);
+  QVariantList outline;
+  for(int i = 0; i < count; ++i)
+    outline.append(QPointF(outlineXY[2 * i], outlineXY[2 * i + 1]));
+  return outline;
+}
+
+QVariantList SumiCanvas::scanEdgeHandles(const QVariantList& quad, const QVariantList& edgeBend) const
+{
+  float corners[8], bends[4], handlesXY[8];
+  if(!m_ready || !quadToArray(quad, corners))
+    return {};
+  bendsToArray(edgeBend, bends);
+  SumiHost::scanEdgeHandles(corners, bends, handlesXY);
+  QVariantList handles;
+  for(int i = 0; i < 4; ++i)
+    handles.append(QPointF(handlesXY[2 * i], handlesXY[2 * i + 1]));
+  return handles;
+}
+
+qreal SumiCanvas::scanEdgeBendFor(const QVariantList& quad, int edge, const QPointF& point) const
+{
+  float corners[8];
+  if(!m_ready || !quadToArray(quad, corners))
+    return 0;
+  return SumiHost::scanEdgeBendFor(corners, edge, float(point.x()), float(point.y()));
 }
 
 void SumiCanvas::scanSetFilter(int filter)
@@ -3144,6 +3294,15 @@ void SumiCanvas::scanRotate(const QVariantList& indices)
     return;
   const std::vector<int> picked = scanIndices(indices);
   afterCore((SumiHost::scanRotate(picked.data(), int(picked.size())), 0));
+}
+
+void SumiCanvas::scanReportDetectedBadly()
+{
+  if(!coreAvailable())
+    return;
+  const bool saved = SumiHost::scanReport();
+  emit notice(saved ? tr("Saved for review") : tr("Could not save the report"));
+  syncFromCore();
 }
 
 void SumiCanvas::scanBack()

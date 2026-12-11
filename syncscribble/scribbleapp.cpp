@@ -980,8 +980,16 @@ bool ScribbleApp::sdlEventHandler(SDL_Event* event)
         bool fromintent = event->user.data2;
         // a scan goes through the same picker as a plain image insert, so intercept it here rather
         //  than duplicating the per-platform picker code
-        if(pendingScan && !fromintent)
-          finishScan(std::move(*image));
+        if(pendingScan && !fromintent) {
+          // iOS: the Take Photo / Photo Library sheet decided; Android's chooser merges the camera apps with
+          //  the gallery and cannot say, so it counts as a camera (Retake opens the chooser again)
+#if PLATFORM_IOS
+          bool fromCamera = iosLastPickWasCamera();
+#else
+          bool fromCamera = PLATFORM_ANDROID;
+#endif
+          finishScan(std::move(*image), fromCamera);
+        }
         else
           insertImage(std::move(*image), fromintent);
       }
@@ -1680,9 +1688,10 @@ void ScribbleApp::updatePenToolbar(bool forSelPopup)
   penToolbar->syncPalette();
   bool selPopupOpen = forSelPopup || (win && win->selPopup && win->selPopup->isVisible());
 #if SUMI_QT_HOST
-  // the host draws the popup and ugui's stays hidden: its open flag is what says the popup is up, or the
-  //  first refresh after it opens puts the toolbar back on the pen and the popup loses colour and width
-  selPopupOpen = selPopupOpen || hostSelPopupOpen;
+  // the host draws the popup and ugui's stays hidden: with the preference on it is up whenever there is a
+  //  selection (penToolbarEditsSelection checks that), or the first refresh after it opens puts the toolbar
+  //  back on the pen and the popup loses colour and width
+  selPopupOpen = selPopupOpen || cfg->Bool("popupToolbar");
 #endif
   if(penToolbarEditsSelection(activeArea(), scribbleMode->getMode(), selPopupOpen)) {
     int dashStyle;
@@ -1862,8 +1871,12 @@ void ScribbleApp::setMode(int mode)
     }
   }
   // a multi-point shape has to be committed before the tool that created it goes away (spec 4)
-  for(ScribbleDoc* doc : scribbleDocs)
-    doc->finishShapes();
+  //  Its undo step is new history, so the UI is refreshed for it: no press or release follows a tool
+  //  switch to do that, and Undo stayed disabled (in the Qt host so did Ctrl+Z, which follows it)
+  for(ScribbleDoc* doc : scribbleDocs) {
+    if(doc->finishShapes())
+      doc->doRefresh();
+  }
   // ruling regions show their "..." button only while the select tool is in hand, so taking it up or
   //  putting it down has to repaint the pages
   bool wasSelect = ScribbleMode::getModeType(scribbleMode->getMode()) == MODE_SELECT;
@@ -1883,7 +1896,15 @@ void ScribbleApp::showSelToolbar(Point pos, bool pasteOnly)
   //  call to ScribbleArea::doReleaseEvent)
   win->refreshSelPopup(pasteOnly);
 #if SUMI_QT_HOST
-  // the ugui window is never shown: the host draws its own popup at this place (qthost.cpp selectionPopup)
+  // the ugui window is never shown: the host draws its own popup (qthost.cpp selectionPopup).  For a
+  //  selection it shows whenever the selection exists and is not being manipulated, so this only says where,
+  //  relative to the selection; the popups without one (tap-paste) are opened here and closed by a press
+  ScribbleArea* area = activeArea();
+  if(!pasteOnly && area && (area->hasSelection() || activeDoc()->numSelPages > 0)) {
+    area->hostSelBarAnchor(pos);
+    hostSelPopupOpen = false;
+    return;
+  }
   hostSelPopupOpen = true;
   hostSelPopupPasteOnly = pasteOnly;
   hostSelPopupPos = pos;
@@ -3626,7 +3647,7 @@ void ScribbleApp::captureScan()
       photo = dialog.takePhoto();
   }  // closes the camera before the scan dialog opens, so its light goes off while cropping
   if(res == Dialog::ACCEPTED)
-    finishScan(std::move(photo));
+    finishScan(std::move(photo), true);
   else if(res == CameraDialog::CHOOSE_FILE)
     pickImage();
   else
@@ -3636,7 +3657,7 @@ void ScribbleApp::captureScan()
   //  clears it and the next scan overwrites it
 }
 
-void ScribbleApp::finishScan(Image photo)
+void ScribbleApp::finishScan(Image photo, bool fromCamera)
 {
   bool asPage = pendingScanAsPage;
   pendingScan = false;
@@ -3644,7 +3665,7 @@ void ScribbleApp::finishScan(Image photo)
     return;
 #if SUMI_QT_HOST
   // the QML scan dialog: the first photo opens its session, Add More's joins the open one
-  SumiHost::receiveScanPhoto(std::move(photo), asPage);
+  SumiHost::receiveScanPhoto(std::move(photo), asPage, fromCamera);
   return;
 #endif
   // Add More's photo: the dialog is still open, holding the pages scanned so far

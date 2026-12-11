@@ -287,6 +287,7 @@ void MainWindow::refreshCommonUI(ScribbleDoc* doc, const UIState* uiState)
   // disable add/insert/delete page actions for lecture mode whiteboards
   actionNew_Page_After->setEnabled(!uiState->rxOnly);
   actionNew_Page_Before->setEnabled(!uiState->rxOnly);
+  actionDuplicate_Page->setEnabled(!uiState->rxOnly);
   actionSelect_Pages->setEnabled(!uiState->rxOnly);
   // ScribbleDoc::deletePage() refuses to delete the only page
   actionDelete_Page->setEnabled(!uiState->rxOnly && uiState->totalPages > 1);
@@ -1045,7 +1046,7 @@ void MainWindow::setShapeOptions()
 void MainWindow::setEraserWidth(int idx)
 {
   idx = std::max(0, std::min(idx, int(NELEM(ERASER_RADII)) - 1));
-  ScribbleArea::ERASEFREE_RADIUS = ERASER_RADII[idx];
+  ScribbleArea::setEraserRadius(ERASER_RADII[idx]);
   ScribbleApp::cfg->set("eraserWidth", idx);
   for(int ii = 0; ii < int(eraserWidthBtns.size()); ++ii)
     eraserWidthBtns[ii]->setChecked(ii == idx);
@@ -1909,7 +1910,7 @@ void MainWindow::createToolBars()
         Widget* tagBtn = TagMenu::createTagButton();
         tb->addWidget(tagBtn);
         addTBWidget(tagBtn, 2);
-        Widget* addPageBtn = AddPageMenu::createAddPageButton({actionScan_Page, actionInsertDocument, actionInsert_PDF});
+        Widget* addPageBtn = AddPageMenu::createAddPageButton({actionDuplicate_Page, actionScan_Page, actionInsertDocument, actionInsert_PDF});
         tb->addWidget(addPageBtn);
         // adding a page is the one thing this button does that nothing else on a narrow toolbar does,
         //  so it outranks everything but undo/redo and the tools themselves
@@ -2017,7 +2018,7 @@ void MainWindow::createToolBars()
     Widget* tagBtn = TagMenu::createTagButton();
     fileopsRow->addWidget(tagBtn);
     addTBWidget(tagBtn, 2);
-    Widget* addPageBtn = AddPageMenu::createAddPageButton({actionScan_Page, actionInsertDocument, actionInsert_PDF});
+    Widget* addPageBtn = AddPageMenu::createAddPageButton({actionDuplicate_Page, actionScan_Page, actionInsertDocument, actionInsert_PDF});
     fileopsRow->addWidget(addPageBtn);
     addTBWidget(addPageBtn, 3);
     Widget* addMenuBtn = AddPageMenu::createAddMenuButton(addMenuActions());
@@ -2527,6 +2528,8 @@ void MainWindow::setupActions()
       "New Page &Before", "", "Ctrl+Shift+Left", SLOT(doCommand(ID_PAGEBEFORE)));
   actionNew_Page_After = createAction("actionNew_Page_After",
       "New Page &After", "", "Ctrl+Shift+Right", SLOT(doCommand(ID_PAGEAFTER)));
+  actionDuplicate_Page = createAction("actionDuplicate_Page",
+      "Duplicate Current Page", ":/icons/ic_menu_duplicate.svg", "", SLOT(doCommand(ID_DUPPAGE)));
   actionExpand_Down = createAction("actionExpand_Down",
       "Expand Down", ":/icons/ic_menu_expanddown.svg", "", SLOT(doCommand(ID_EXPANDDOWN)));
   actionExpand_Right = createAction("actionExpand_Right",
