@@ -119,6 +119,7 @@ qt_add_qml_module(SumiQt
     qml/OptionsRow.qml
     qml/QuickSettingsMenu.qml
     qml/SelectionBar.qml
+    qml/ShapeBar.qml
     qml/RegionPanel.qml
     qml/HistoryPanel.qml
     qml/HistoryButton.qml
@@ -129,6 +130,7 @@ qt_add_qml_module(SumiQt
     qml/PlainTooltip.qml
     qml/RichTooltip.qml
     qml/HelpPopup.qml
+    qml/HighlighterOpacityControl.qml
     qml/InputDiagnostics.qml
     qml/NavigationBar.qml
     qml/EditorMenus.qml

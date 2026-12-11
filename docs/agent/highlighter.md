@@ -44,6 +44,9 @@ nothing looks different until changed). Preferences > General > *Highlighter opa
 `Element::HIGHLIGHTER_OPACITY`; `reloadConfig()` -> `ScribbleDoc::loadConfig(true)` ->
 `pageSizeChanged()` repaints every open document, so OK applies it at once.
 
+The Qt UI also edits it from the quick settings (slider while the highlighter is the tool, also in the phone options
+menu) - same preference, live on all strokes; see qt-spike.md "Highlighter opacity in the quick settings".
+
 ## In the file: fallback opacity for other viewers
 
 A highlighter still stores an opacity (`fill-opacity` for a filled chisel stroke, `stroke-opacity` for a

@@ -118,6 +118,7 @@ var codepoints = {
     "menu": 0xE5D2,
     "more_horiz": 0xE5D3,
     "music_note": 0xE3A1,
+    "pentagon": 0xEB50,
     "photo_camera": 0xE3B0,
     "rotate_right": 0xE41A,
     "sort": 0xE164,

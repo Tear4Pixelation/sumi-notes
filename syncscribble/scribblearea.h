@@ -216,7 +216,8 @@ protected:
   //  may be about to install its own (doPressEvent's mode switch assigns currSelection directly, having
   //  already done its clearSelection() pass by the time we get here).
   void finishShape(bool select = false);
-  // apply the shape options row's toggles to a selected shape; false if the selection isn't one shape
+  // apply the shape options row's toggles to the multi-point shape being placed, else to a selected
+  //  shape; false if there is neither
   bool setSelShapeOptions(int flags, Dim radius);
 
   bool uiDirty;
@@ -487,6 +488,18 @@ private:
   ShapeParams shapeHandleStart;
   // ruling regions (rulingregion.h): selected only through the "..." button in their bottom-right corner
 public:
+  // the multi-point shape being placed (polyline, curve), NULL when none: the Qt host's shape bar
+  //  (docs/agent/shapes.md "Shape bar") reads it and edits it live.  The edits make no undo step - the
+  //  shape is not in the document until it is finished, and then it goes in as it is
+  const Element* shapeBeingPlaced() const { return shapeInProgress; }
+  // sets the flags in `mask` (only those the shape allows; closing it drops nothing, its heads simply
+  //  stop being drawn) and the curve's tightness (< 0: unchanged); `radius` is the corner radius a shape
+  //  switched to rounded for the first time gets.  False if no shape is being placed
+  bool editShapeInProgress(int flags, int mask, Dim tightness, Dim radius);
+  // the shape bar's Done: what tapping the last point does (finishShape(true))
+  void finishShapeInProgress() { finishShape(true); }
+  // the shape bar's Cancel: the shape goes, nothing is added to the undo history
+  void discardShapeInProgress() { cancelShape(); }
   RegionSelector* regionSelector = NULL;
   Element* selectedRegion() const;
   void selectRegion(Element* region);

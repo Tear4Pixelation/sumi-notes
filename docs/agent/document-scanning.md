@@ -162,7 +162,7 @@ set's: the page in hand takes it at once and the other pages are `restyle()`d on
 Settings > Advanced > Expert > **Scan feedback** (`scanFeedback`, default off) adds a **Detected badly** button to the
 Qt review of a fresh capture. Tapping it (only then) writes the ORIGINAL photo (a JPEG file's own bytes, a camera
 frame encoded at q95) and a JSON sidecar `scan-<date>-<time>-<n>.{jpg,json}` into a report folder, and shows "Saved
-for review". The JSON holds `detectedQuad` (what detection gave), `userQuad` (rewritten with the user's final corners
+for review". The JSON holds `detectedQuad` (what detection gave), `userQuad` and `edgeBend` (the four sides' bends, top/right/bottom/left; both rewritten with the user's final corners
 when they press Done, Back, Retake or cancel), `imageWidth/Height`, `filter`, `quarterTurns`, `source`
 (camera/import), `appVersion` (`SCRIBBLE_REV_NUMBER`), `platform`, `timestamp`. Reopened pages have no detection of
 their own, so the button is not shown for them. Code: `scanReport()` / `writeScanReportJson()` in `qthost.cpp`.
@@ -181,6 +181,73 @@ cancelled capture simply leaves the set and its "+" on screen; with no pages yet
 
 To drive this in the agent display, `SUMI_CAMERA=none SUMI_FILE_PICKER=fixed:/path/photo.jpg` makes every
 capture, Add More included, return that photo at once.
+
+### Curved pages (Qt host's corner editor)
+
+A page that is not lying flat (a book page, paper on a bumpy surface) has curved sides. Each side of the quad
+has a **middle handle**; dragging it bends that side, and a small **straighten** chip (the `straighten` symbol)
+appears just inside a bent side's handle and makes it straight again. The flattening then maps the region
+bounded by the four curved sides onto the flat page.
+
+![corner editor: four bent sides, their handles and straighten chips](images/scan-curved-edges.png)
+
+- **Curve model** (`ulib/imagewarp.h`, "curved sides"): one number per side, `edgeBend[4]` (top, right, bottom,
+  left; + outward, 0 straight, clamped to `MAX_EDGE_BEND` 0.3). The curve lives in the **rectified space** - the
+  unit square that `unitToQuad(quad)` maps onto the photo - as a parabola from corner to corner whose middle
+  is moved `bend` along the side's outward normal. In the photo it is that parabola through the homography (a
+  conic), so a bent side keeps the photo's perspective. The bend is in unit-square units, so it follows the
+  corners when they move.
+- **Warp** (`warpBentQuadRGBA()`): destination (u, v) -> Coons patch of the four sides **in the rectified
+  space** -> homography -> photo. Because the corners never move, the patch reduces to
+  `(u, v) + 4v(1-v)(u*right - (1-u)*left), 4u(1-u)(v*bottom - (1-v)*top)`, which is exactly `(u, v)` with every bend
+  0, so straight sides are exactly today's homography. **Why not a Coons patch in the photo**: with straight
+  sides that is bilinear, not perspective - it would bend every straight scan's text lines toward the near
+  edge. Same bilinear taps, box supersampling (`autoSupersample()` from the straight quad), premultiplied
+  alpha and 16-band `ThreadPool` split as `warpPerspectiveRGBA()`; the row output (`writeAccumRow()`) is shared.
+  `ScanModel::render()` takes the incremental-homography path when no side is bent and the Coons path when
+  any is. Output size (`bentQuadOutputSize()`) measures the curved sides' arc lengths, the chords when straight.
+- **Handles**: `edgeHandlePoint()` puts a side's handle at H(middle + bend * normal); `edgeBendForPoint()`
+  projects the pointer onto that straight photo line (a handle moves only along its side's normal, so a drag
+  never slides content along the side), back through H^-1, and clamps. Past the horizon the inverse flips
+  sides, so the projection's own sign wins there.
+- **Not modelled**: foreshortening *along* a curved side (a book page curving away near the spine has its text
+  compressed horizontally there). The Coons patch spreads content evenly along each side. mzucker's
+  page_dewarp fits a cubic sheet from the text lines, which would be the next step if that shows.
+- **Storage**: `ScanModel::edgeBend` and `PendingScan::edgeBend`; `setPhoto()` resets them, `commitCurrent()` and
+  `editPending()` copy them, so Edit Corners reopens a page with its curves, and Rotate / filter changes
+  (`restyle()`) redo it with them. The ugui `ScanDialog` has no side handles; its bends stay 0.
+- **Host API**: `ScanState::edgeBend`, `scanSetQuad(quad, edgeBend)`, and three pure helpers the QML calls live
+  while dragging so the curve math stays in ulib: `scanOutline()` (24 segments per bent side, 1 per straight
+  one), `scanEdgeHandles()`, `scanEdgeBendFor()` (`SumiCanvas::scanOutline/scanEdgeHandles/scanEdgeBendFor`).
+- **QML** (`ScanDialog.qml`, corner overlay only): `dragIndex` 0-3 is a corner, 4-7 a side handle. A press
+  anywhere grabs the nearest of the eight handles and it moves `scanDragRatio` of the pointer's travel, as
+  corners do; the loupe follows the dragged handle. Side handles look like the corner handles plus a bar
+  along the side (`scanEdgeHandleMark*`). The straighten chips (`scanEdgeReset*`, 36 px) sit above the drag area,
+  so tapping one is not a drag; they hide while anything is dragged. The edits are local while dragging and
+  sent on release, as before.
+- **Not done**: the quad detector does not propose curved sides (it fits straight lines; on a strongly bowed
+  page it may put a corner off the page, as the test photo shows); the per-side `edge pixels between corners`
+  refit already has the data to fit a parabola instead.
+
+Measured (standalone `scantest`, -O2, 12 MP photo to 2200x1557): homography 49 ms, curved 64 ms threaded, 218 ms
+single-threaded. The render still runs on the GUI thread at Done (as before, together with enhance); the live
+drag only computes outlines (a few hundred points).
+
+Tests (`scribbletest/scantest.cpp`, `testBentWarp()`): straight sides through the Coons path match
+`warpQuadRGBA()` within 1 per channel (supersampled and not); handle -> bend round trip and clamp; a grid page
+bent along all four sides and photographed in perspective (`makeBentGridPhoto()`, inverse patch by Newton)
+flattens with every grid line within 1 px of where it belongs (0.31 px measured), while the plain homography
+leaves it 8.6 px off - itself a check, so the fixture cannot silently stop being bent. With the warp ignoring
+the bends the curved check fails. `SCANTEST_DUMP=dir` writes `bent-photo.png`, `bent-flattened.png`,
+`bent-homography.png`.
+
+Verified in the agent display on a generated photo (ruled page with handwriting, bowed with a cosine rather than
+the app's parabola, in perspective, on wood): corners moved onto the page, sides bent by their handles with the
+outline following live, Done; the same photo scanned with straight sides for comparison - the straight one keeps
+the bowed lines, the curved one comes out flat. Edit Corners reopened the curved page with its curves; the left
+side's chip straightened just that side; Done inserted both as images and one Ctrl+Z removed them.
+
+![inserted: straight sides (top, lines still bowed), curved sides (bottom)](images/scan-curved-result.png)
 
 Where the photo comes from is per platform (`ScribbleApp::scanDocument()`); in every case a
 `pendingScan` flag on `ScribbleApp` diverts it into `ScanDialog`:

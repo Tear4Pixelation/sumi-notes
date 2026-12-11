@@ -44,6 +44,12 @@ Row {
             onClicked: bar.controller.deletePages(bar.controller.selectedPageNums())
         }
         BarButton {
+            icon: "ic_menu_duplicate"
+            tooltip: qsTr("Duplicate")
+            enabled: bar.controller.count > 0
+            onClicked: bar.controller.duplicatePages(bar.controller.selectedPageNums())
+        }
+        BarButton {
             icon: "ic_menu_pdf"
             tooltip: bar.controller.canvas.translate("Export PDF")
             enabled: bar.controller.count > 0

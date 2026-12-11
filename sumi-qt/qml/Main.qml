@@ -460,6 +460,22 @@ Window {
                 - (overNavigation ? navigationBar.height + Tokens.sidebarFloatingGap : 0)
         }
 
+        // the shape bar while a polyline or curve is being placed: docked at the bottom, centred over the
+        //  canvas; lifted above the navigation bar (and on a phone its History panel) where they would meet -
+        //  always on a phone, where that bar is centred too
+        ShapeBar {
+            id: shapeBar
+            canvas: canvas
+            visible: active && !window.homeShown
+            availableWidth: parent.width - 2 * window.toolbarEdge
+            x: Math.round((parent.width - width) / 2)
+            readonly property bool overNavigation: navigationBar.visible
+                && x < navigationBar.x + navigationBar.width && x + width > navigationBar.x
+            readonly property real navigationTop: navigationHistoryPanel.visible ? navigationHistoryPanel.y : navigationBar.y
+            y: overNavigation ? navigationTop - height - Tokens.shapeBarAboveNavigation
+                : parent.height - height - window.toolbarEdge
+        }
+
         // the one hover tooltip every button reports to (Tooltips.qml); it moves itself into the overlay
         PlainTooltip {}
 
@@ -468,10 +484,12 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             // above the Pages view's select bar while it shows, which it would cover
-            anchors.bottomMargin: Tokens.snackbarMargin
+            anchors.bottomMargin: Math.max(Tokens.snackbarMargin
                 + (pageSelectBar.visible ? pageSelectBar.height + Tokens.sidebarFloatingGap : 0)
                 // a phone: the centred navigation bar is under it
-                + (window.compact && navigationBar.visible ? navigationBar.height + Tokens.snackbarAboveBar : 0)
+                + (window.compact && navigationBar.visible ? navigationBar.height + Tokens.snackbarAboveBar : 0),
+                // and above the shape bar, centred like it
+                shapeBar.visible ? parent.height - shapeBar.y + Tokens.snackbarAboveBar : 0)
         }
     }
 

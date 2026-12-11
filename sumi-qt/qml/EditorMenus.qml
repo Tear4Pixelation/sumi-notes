@@ -92,6 +92,7 @@ Item {
                   [ { text: qsTr("Disconnect"), icon: "ic_menu_cancel", danger: true,
                       onTriggered: () => menus.canvas.disconnectWhiteboard() } ] ] } ],
             [ { action: "actionPage_Setup", icon: "ic_menu_document" },
+              { action: "actionDuplicate_Page", icon: "ic_menu_duplicate" },
               { action: "actionConvert_Subpage", icon: "ic_menu_pages" },
               { action: "actionChange_Margin", icon: "ic_menu_stretch" } ],
             [ { action: "actionTheme", icon: "ic_menu_add_color" },
@@ -127,7 +128,8 @@ Item {
             }
         }
         groups: [
-            [ { action: "actionNew_Page_After", icon: "ic_menu_append_page" },
+            [ { action: "actionDuplicate_Page", icon: "ic_menu_duplicate" },
+              { action: "actionNew_Page_After", icon: "ic_menu_append_page" },
               { action: "actionNew_Page_Before", icon: "ic_menu_last_page" } ],
             [ { action: "actionScan_Page", icon: "ic_menu_add_doc" },
               { action: "actionInsertDocument", icon: "ic_menu_file_plus" },

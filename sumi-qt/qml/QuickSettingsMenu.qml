@@ -47,6 +47,8 @@ MenuPanel {
         }
         if (current.length > 0)
             groups.push({ kind: "entries", entries: current })
+        if (row.highlighterActive)
+            groups.push({ kind: "opacity", entries: [] })
         const extras = []
         if (row.stroke && row.pen.centerOffered)
             extras.push({ extra: "center", icon: "ic_menu_toggle_ruled", title: "Center on Line" })
@@ -129,7 +131,17 @@ MenuPanel {
             required property int index
             first: index === 0
             last: index === menu.optionGroups.length - 1
-            label: modelData.kind === "presets" ? menu.canvas.translate("Thickness") : ""
+            label: modelData.kind === "presets" ? menu.canvas.translate("Thickness")
+                : modelData.kind === "opacity" ? qsTr("Highlighter opacity") : ""
+
+            // the highlighter's opacity, the same preference as Settings
+            HighlighterOpacityControl {
+                visible: group.modelData.kind === "opacity"
+                width: parent.width
+                canvas: menu.canvas
+                labelColor: Tokens.menuText
+                sliderWidth: width - Tokens.highlighterLabelWidth
+            }
 
             // the thickness presets, as the wide row's
             Flow {

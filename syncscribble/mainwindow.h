@@ -184,6 +184,7 @@ public:
   Action* actionSplitView;
   Action* actionSelect_Pages;
   Action* actionDelete_Page;
+  Action* actionDuplicate_Page;  // Duplicate Current Page (docs/agent/page-management.md)
   Action* actionViewSync;
   Action* actionViewSyncMaster;
   Action* actionDisable_Touch;

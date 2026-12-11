@@ -212,6 +212,36 @@ bool fitHint();
 // how many haptic-worthy core events (a shape snapping, an angle snap) have happened; the host ticks once for
 //  each increase.  Counts whether or not haptics are enabled - that is the host's setting
 unsigned long long hapticTicks();
+// --- the shape bar (docs/agent/shapes.md "Shape bar"; qt-spike.md "Shape bar"): a multi-point shape
+//  (polyline, curve: ShapeDef gesture SHAPEGESTURE_MULTIPOINT) being placed in the active pane, which
+//  outlives one press (ScribbleArea::shapeInProgress).  Not in uiStateHash: the host compares this alone
+//  (SumiCanvas::shapeProgressChanged).  Nothing here changes while the pointer moves - the points' positions
+//  are left out - so a drag of the last point re-reads nothing.
+struct ShapeProgressState {
+  int shapeId;           // ShapeId (shape.h): 3 polyline, 4 curve
+  int pointCount;        // points placed so far (a closed shape needs 3)
+  bool closed;           // SHAPEFLAG_CLOSED: closed shapes draw no arrowheads
+  bool headStart;
+  bool headEnd;
+  bool rounded;
+  bool allowsHeads;      // ShapeDef::allowsHeads / allowsRounding, as the options row's toggles
+  bool allowsRounding;
+  bool hasTightness;     // the curve's fit (ShapeParams::tightness)
+  float tightness;       // 0 loosest (B-spline) .. 1 through every point
+};
+bool shapeProgress(ShapeProgressState* out);  // false when no shape is being placed
+// heads and rounding also arm the next shape, as the options row's toggles do (ScribbleMode::shapeFlags);
+//  closing and the fit are this shape's only (the fit's default for new curves is the shapeCurveTightness
+//  setting)
+void setShapeProgressHead(bool start, bool on);
+void setShapeProgressRounded(bool on);
+void setShapeProgressClosed(bool on);
+void setShapeProgressTightness(float tightness);
+// Done: commits the shape as tapping its last point does (finishShape(true): one undo step, left selected
+//  for editing with shapeEditAfterDraw).  Cancel: the shape goes, no undo step
+void finishShapeProgress();
+void cancelShapeProgress();
+
 // the zoom button's tap: ScribbleArea::zoomFitWidth, the same fit width the snap gives
 void zoomFitWidth();
 // cfg MIN_ZOOM / MAX_ZOOM, which the zoom field clamps to
@@ -533,6 +563,8 @@ bool renderPageThumbnail(unsigned int uid, int widthPx, ThumbnailSink sink, void
 // ScribbleDoc::movePages: the pages follow page `after` (-1: to the front) in document order, one undo step;
 //  false when refused (after is one of them, out of range, or nothing moves).  destOut: the block's first page
 bool movePages(const int* pages, int count, int after, int* destOut);
+// ScribbleDoc::duplicatePages: a full copy of each page right after it, one undo step; destOut: the first copy
+bool duplicatePages(const int* pages, int count, int* destOut);
 // ScribbleDoc::deletePageList: one undo step; a document losing every page keeps one blank page
 bool deletePages(const int* pages, int count);
 // the exports of the Pages view's bar, written to a path the host picked (ScribbleApp::writePDF,
@@ -614,6 +646,7 @@ struct ScanState {
   unsigned int photoRevision;   // a new number for every photo shown on the corner step
   int photoWidth, photoHeight;  // the photo being edited, 0 on the grid
   float quad[8];                // its corners in photo pixels, x, y clockwise from the top left
+  float edgeBend[4];            // how far each side bows out (+) or in, top, right, bottom, left; 0 straight
   int filter;                   // ScanFilter: 0 Original, 1 Color document, 2 Greyscale, 3 Black and white
   int pendingCount;             // pages waiting in the set
   int editIndex;                // the pending page this review redoes (reopened, or its Retake), -1 for a new one
@@ -629,7 +662,15 @@ bool scanPhoto(ThumbnailSink sink, void* context);
 bool scanThumbnail(int index, ThumbnailSink sink, void* context);
 // a quad (photo pixels, 4 x, y pairs) that would not fold over itself: a drag to anything else is refused
 bool scanQuadValid(const float* quadXY);
-void scanSetQuad(const float* quadXY);
+// the corners and the sides' bends (4, as ScanState; NULL keeps them straight)
+void scanSetQuad(const float* quadXY, const float* edgeBend);
+// curved sides (ulib imagewarp.h): the outline to draw, samplesPerEdge segments for each bent side, as x, y
+//  pairs from the top left and closed; returns the number of points written (at most maxPoints)
+int scanOutline(const float* quadXY, const float* edgeBend, int samplesPerEdge, float* outlineXY, int maxPoints);
+// each side's middle handle in photo pixels (4 x, y pairs)
+void scanEdgeHandles(const float* quadXY, const float* edgeBend, float* handlesXY);
+// the bend that puts side `edge`'s handle nearest (x, y): it moves along the side's normal, clamped
+float scanEdgeBendFor(const float* quadXY, int edge, float x, float y);
 // the set's filter: every pending page is redone from its photo, and the next photos take it.  On the review
 //  step only the photo in hand follows at once (nothing is rendered); the other pages follow when it is
 //  committed, or when the review is left

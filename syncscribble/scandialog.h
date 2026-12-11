@@ -25,6 +25,7 @@ struct PendingScan
   //  again only if its corners are reopened
   Image::EncodeBuff photoJpeg;
   Point quad[4];
+  real edgeBend[4] = {0, 0, 0, 0};  // curved sides (imagewarp.h), kept so reopened corners keep them
   int filter = 0;
   int quarterTurns = 0;
   bool fromCamera = false;  // taken by the camera, not imported from a file or the photo library
@@ -65,6 +66,9 @@ public:
 
   Image source{0, 0};  // the photo being edited; null while only the grid is shown
   Point quad[4];
+  // how far each side bows out (+) or in (-), top, right, bottom, left; 0 is straight, which is exactly the
+  //  plain perspective flattening (imagewarp.h "curved sides", document-scanning.md "Curved pages")
+  real edgeBend[4] = {0, 0, 0, 0};
   int filter = SCAN_COLOR;
   int quarterTurns = 0;
   bool fromCamera = false;  // of the photo being edited

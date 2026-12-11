@@ -955,6 +955,83 @@ void hapticTick() { ++hapticTickCount; }
 
 unsigned long long hapticTicks() { return hapticTickCount; }
 
+// --- the shape bar
+
+bool shapeProgress(ShapeProgressState* out)
+{
+  ScribbleArea* area = activeArea();
+  const Element* shape = area ? area->shapeBeingPlaced() : NULL;
+  const ShapeDef* def = shape ? shapeDef(shape->shapeParams().id) : NULL;
+  if(!def)
+    return false;
+  const ShapeParams& params = shape->shapeParams();
+  out->shapeId = params.id;
+  out->pointCount = int(params.points.size());
+  out->closed = params.flags & SHAPEFLAG_CLOSED;
+  out->headStart = params.flags & SHAPEFLAG_HEADSTART;
+  out->headEnd = params.flags & SHAPEFLAG_HEADEND;
+  out->rounded = params.flags & SHAPEFLAG_ROUNDED;
+  out->allowsHeads = def->allowsHeads;
+  out->allowsRounding = def->allowsRounding;
+  out->hasTightness = params.id == SHAPE_CURVE;
+  out->tightness = float(params.tightness);
+  return true;
+}
+
+// one shape bar edit: the shape's options, and for heads and rounding the options row's toggles too (they
+//  arm the next shape, MainWindow::setShapeOptions), so the two never disagree
+static void editShapeProgress(int flags, int mask, float tightness)
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  const int modeMask = mask & (SHAPEFLAG_HEADSTART | SHAPEFLAG_HEADEND | SHAPEFLAG_ROUNDED);
+  if(modeMask && ScribbleApp::app) {
+    int& modeFlags = ScribbleApp::app->scribbleMode->shapeFlags;
+    modeFlags = (modeFlags & ~modeMask) | (flags & modeMask);
+    if(ScribbleApp::win)
+      ScribbleApp::win->updateMode();
+  }
+  area->editShapeInProgress(flags, mask, tightness, ScribbleApp::cfg->Float("shapeCornerRadius"));
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
+void setShapeProgressHead(bool start, bool on)
+{
+  const int flag = start ? SHAPEFLAG_HEADSTART : SHAPEFLAG_HEADEND;
+  editShapeProgress(on ? flag : 0, flag, -1);
+}
+
+void setShapeProgressRounded(bool on) { editShapeProgress(on ? SHAPEFLAG_ROUNDED : 0, SHAPEFLAG_ROUNDED, -1); }
+
+void setShapeProgressClosed(bool on) { editShapeProgress(on ? SHAPEFLAG_CLOSED : 0, SHAPEFLAG_CLOSED, -1); }
+
+void setShapeProgressTightness(float tightness) { editShapeProgress(0, 0, std::max(0.0f, tightness)); }
+
+void finishShapeProgress()
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  area->finishShapeInProgress();  // what tapping the last point does
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
+void cancelShapeProgress()
+{
+  ScribbleArea* area = activeArea();
+  ScribbleDoc* doc = activeDoc();
+  if(!area || !doc || !area->shapeBeingPlaced())
+    return;
+  area->discardShapeInProgress();
+  doc->uiChanged(UIState::Command);
+  doc->doRefresh();
+}
+
 bool fitHint()
 {
   ScribbleArea* area = activeArea();
@@ -2375,6 +2452,19 @@ bool movePages(const int* pages, int count, int after, int* destOut)
   return true;
 }
 
+bool duplicatePages(const int* pages, int count, int* destOut)
+{
+  ScribbleDoc* doc = activeDoc();
+  std::vector<int> source = pageList(pages, count);
+  int dest = 0;
+  if(!doc || source.empty() || !doc->duplicatePages(source, &dest))
+    return false;
+  refreshAfterEdit(doc);
+  if(destOut)
+    *destOut = dest;
+  return true;
+}
+
 bool deletePages(const int* pages, int count)
 {
   ScribbleDoc* doc = activeDoc();
@@ -2717,6 +2807,7 @@ bool scanState(ScanState* out)
   for(int i = 0; i < 4; ++i) {
     out->quad[2*i] = float(model.quad[i].x);
     out->quad[2*i + 1] = float(model.quad[i].y);
+    out->edgeBend[i] = float(model.edgeBend[i]);
   }
   out->filter = model.filter;
   out->pendingCount = int(model.pending.size());
@@ -2766,7 +2857,13 @@ bool scanQuadValid(const float* quadXY)
   return isConvexQuad(quad);
 }
 
-void scanSetQuad(const float* quadXY)
+static void bendsFromArray(const float* edgeBend, real* bends)
+{
+  for(int i = 0; i < 4; ++i)
+    bends[i] = edgeBend ? std::min(MAX_EDGE_BEND, std::max(-MAX_EDGE_BEND, real(edgeBend[i]))) : 0;
+}
+
+void scanSetQuad(const float* quadXY, const float* edgeBend)
 {
   if(!scanSession || !scanSession->model.hasPhoto())
     return;
@@ -2778,8 +2875,10 @@ void scanSetQuad(const float* quadXY)
     corner.x = std::min(real(model.source.width), std::max(real(0), corner.x));
     corner.y = std::min(real(model.source.height), std::max(real(0), corner.y));
   }
-  if(isConvexQuad(quad))
+  if(isConvexQuad(quad)) {
     std::copy(quad, quad + 4, model.quad);
+    bendsFromArray(edgeBend, model.edgeBend);
+  }
   scanChanged();
 }
 
@@ -2808,6 +2907,14 @@ static std::string quadJson(const Point* quad)
   return text;
 }
 
+// the four sides' bends (top, right, bottom, left; 0 straight)
+static std::string bendJson(const real* bends)
+{
+  char text[128];
+  snprintf(text, sizeof(text), "[%.4f, %.4f, %.4f, %.4f]", double(bends[0]), double(bends[1]), double(bends[2]), double(bends[3]));
+  return text;
+}
+
 static void writeScanReportJson()
 {
   const ScanSession& session = *scanSession;
@@ -2822,6 +2929,7 @@ static void writeScanReportJson()
   json += "  \"photo\": \"" + base + ".jpg\",\n";
   json += "  \"detectedQuad\": " + quadJson(session.detectedQuad) + ",\n";
   json += "  \"userQuad\": " + quadJson(model.quad) + ",\n";
+  json += "  \"edgeBend\": " + bendJson(model.edgeBend) + ",\n";
   json += "  \"imageWidth\": " + std::to_string(model.source.width) + ",\n";
   json += "  \"imageHeight\": " + std::to_string(model.source.height) + ",\n";
   json += "  \"filter\": " + std::to_string(model.filter) + ",\n";
@@ -2869,6 +2977,42 @@ static void applySetFilter()
     if(model.pending[i].filter != model.filter)
       model.restyle(i, model.filter, model.pending[i].quarterTurns);
   }
+}
+
+int scanOutline(const float* quadXY, const float* edgeBend, int samplesPerEdge, float* outlineXY, int maxPoints)
+{
+  Point quad[4];
+  real bends[4];
+  quadFromXY(quadXY, quad);
+  bendsFromArray(edgeBend, bends);
+  std::vector<Point> outline;
+  bentQuadOutline(quad, bends, samplesPerEdge, &outline);
+  int count = std::min(maxPoints, int(outline.size()));
+  for(int i = 0; i < count; ++i) {
+    outlineXY[2*i] = float(outline[i].x);
+    outlineXY[2*i + 1] = float(outline[i].y);
+  }
+  return count;
+}
+
+void scanEdgeHandles(const float* quadXY, const float* edgeBend, float* handlesXY)
+{
+  Point quad[4];
+  real bends[4];
+  quadFromXY(quadXY, quad);
+  bendsFromArray(edgeBend, bends);
+  for(int edge = 0; edge < 4; ++edge) {
+    Point handle = edgeHandlePoint(quad, bends, edge);
+    handlesXY[2*edge] = float(handle.x);
+    handlesXY[2*edge + 1] = float(handle.y);
+  }
+}
+
+float scanEdgeBendFor(const float* quadXY, int edge, float x, float y)
+{
+  Point quad[4];
+  quadFromXY(quadXY, quad);
+  return float(edgeBendForPoint(quad, edge, Point(x, y)));
 }
 
 // On the grid the set's filter is applied at once.  On the review it is only noted (the photo in hand takes it

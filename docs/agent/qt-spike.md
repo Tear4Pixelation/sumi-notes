@@ -928,7 +928,7 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
 - **Review controls and source** (Dec 2026): the review has the same filter row as the grid and a floating **Rotate**
   bar over the photo's corner (`ToolbarSegment` + `BarButton`, as the grid's). Rotate (`scanRotate`, which on the
   review step ignores its indices) only bumps `ScanModel::quarterTurns` of the photo in hand; QML shows it by
-  turning a `stage` item holding photo, outline, handles and magnifier (odd turns swap its sides), so Qt maps a corner
+  turning a `stage` item holding photo, curved outline, corner and side handles, straighten chips and magnifier (odd turns swap its sides), so Qt maps a corner
   drag into photo space and nothing is rendered until Done renders that one page. The **filter is the set's**, as on
   the grid: the photo in hand takes it at once (and later photos), the other pages are redone by `applySetFilter()`
   when the review is left (Done, Back, Retake) - not per click, since they are not on screen. Each page remembers
@@ -945,6 +945,9 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
 - **Scan feedback** (Settings > Advanced > Expert, `SumiCanvas.scanFeedback`, config `scanFeedback`, default off): the
   review shows **Detected badly** for a fresh capture (not a page reopened with Edit Corners); see
   document-scanning.md "Scan feedback" for what it saves and where.
+- **Curved pages**: a middle handle per side bends it, a straighten chip resets a bent side; the flattening is a
+  Coons patch in the homography's rectified space, so straight sides are unchanged (document-scanning.md
+  "Curved pages").
 - **Look**: header with Back (when the core allows it) / title ("Page N" on the review, "Scan Document [as
   Page]" on the grid) / close; the photo or grid on its own `scanBackdrop` surface; the bottom row is Retake left
   (review only) and Done right with space between (the ugui rule). The grid is the Pages view's selection look
@@ -1603,6 +1606,19 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - To compare weights, render offscreen with `/usr/lib/qt6/bin/qml` and measure the grab's **alpha**
   channel (the grab has a transparent background).
 
+## Highlighter opacity in the quick settings (`HighlighterOpacityControl.qml`)
+
+With the highlighter in hand (`OptionsRow.highlighterActive`: stroke mode and `canvas.tool === SumiCanvas.Highlighter`,
+so not the pen, tape or ephemeral pen) the row gets a divider and a percent label with a `ToolbarSlider`, 10-100 in steps
+of 5, before More. It edits the one global `highlighterOpacity` preference through `canvas.setPref` (what Settings >
+General edits, [highlighter.md](highlighter.md)), which the core applies live to every highlighter stroke, not just
+new ones; no new storage. It re-reads `prefValue` on `prefsChanged`, so Settings and the slider stay in sync (the
+Settings choices show an off-preset value as "Other"). Phone: the options menu gets a "Highlighter opacity" segment with
+the same control (`optionGroups` kind `opacity`, between Thickness and the extras). The Help popup has a "Highlighter
+Opacity" entry while it shows. Traps: a bare `revision` statement in a QML binding block is optimized away and the
+binding never re-evaluates - use it in an expression; the control is built before the core is ready, hence the
+`canvas.ready` guard. Verified in the agent display (wide and 392x844).
+
 ## Pen quick settings (`OptionsRow.qml`, `ColorMenu.qml`, `PenWidthMenu.qml`, `PenOptionsMenu.qml`)
 
 The options row under the toolbar has what the ugui pen toolbar has (read
@@ -2150,6 +2166,54 @@ reads `folded` from a map (`foldedTags`, `foldedEntries`), shrinking its height 
 critically damped spatial spring (`Tokens.foldDamping`), while the chevron turns 180 on the same spring. A
 filtered model reset the ListView on every fold and so could not animate. `MotionSpring.snapTo` assigns
 `target` and breaks a bound target; a row starts settled with `value = target` instead.
+
+## Shape bar (`ShapeBar.qml`)
+
+The bar is shown while a polyline or curve is being placed, and also for any later shape whose `ShapeDef`
+gesture is `SHAPEGESTURE_MULTIPOINT`. It is docked at the bottom. The core side, and why Fit and Closed
+apply to one shape only, are in [shapes.md](shapes.md#shape-bar-qt-ui-2026-12-11).
+
+```
+ [x]   [<- ->][pentagon rounded][Fit ---o---]   [check]          wide: one row
+       [Fit -----o-----]                                         phone: Fit stacked on the options
+ [x]   [<- ->][pentagon]   [check]
+```
+
+- **Built like the floating action bar** (ui-floating-bar.md). It uses Hiki's connected surfaces in the Qt form
+  (`ToolbarSegment` + `BarButton`): the option segments are joined `segmentGap` (2) apart with inner corners.
+  Cancel (left) and Done (right) are each a one-button `ToolbarSegment`, which makes a 48 circle, and sit
+  `shapeBarDetachedGap` (8) away from the options. Done is filled `selectedContainer` with an `iconOnSelected`
+  check, as the primary action. Cancel is a plain toolbar. The Fit slider is `ToolbarSlider` at the crop
+  dialog's radius width (`shapeBarFitSliderWidth` 120), with a "Fit" label. The Closed toggle is the Material
+  symbol `pentagon`, added to `symbols.json` `extra`. The other icons are the options row's.
+- **State on its own signal.** `SumiCanvas.shapeProgress` (a QVariantMap of `ShapeProgressState`) is compared in
+  `refreshShapeProgress()` after every `syncFromCore()` and announced by `shapeProgressChanged`. It is not
+  part of `uiStateHash`. The map has no point positions and the tightness is rounded to hundredths, so
+  dragging the last point emits nothing. Measured with `SUMI_FRAME_STATS=2`: a 6-step drag of a new point
+  gave one `QTSIG shapeProgress` (from the press that added the point) and no `uiChanged`.
+- **Actions.** `setShapeHead(start, on)`, `setShapeRounded`, `setShapeClosed` and `setShapeTightness` call
+  `SumiHost::setShapeProgress*`. `finishShape()` and `cancelShape()` call `finishShapeProgress` and
+  `cancelShapeProgress`. Each one then runs `syncFromCore()` and requests a frame.
+- **Widths come from tokens** (`Tokens.toolbarWidthFor`), not from live widths, because a pressed button's
+  spring changes those. When one row would be wider than `availableWidth` (the canvas less `toolbarEdge` on
+  both sides), the curve's Fit segment stacks on top of the options, as wide as they are (`joinBottom` over
+  `joinTop`). This is the vertical segmentation that the quick settings use. `fitSegment` is a child of the
+  bar, not of the row, and `fitSpacer` keeps its place in the row, so nothing is reparented.
+- **Placement** (`Main.qml`): the bar is centred over the canvas, `toolbarEdge` from the bottom. Where it would
+  meet the navigation bar it is lifted `shapeBarAboveNavigation` (8) above it, and above the History panel
+  on a phone. On a phone the navigation bar is centred too, so the bar is always lifted there. The snackbar
+  rises above the shape bar. The bar is hidden while the home screen shows.
+- Verified in the agent display at 1280x720 and 392x844:
+  - placing points shows the bar
+  - heads, Rounded and Closed change the shape live, and the options row follows
+  - an options row toggle no longer discards the shape
+  - Fit 0.35 -> 1 passes through the points
+  - Done commits one undo step and leaves the shape selected
+  - Cancel leaves the history as it was
+  - a tool switch commits the shape and hides the bar, and Undo is enabled
+  - on the phone layout the curve's Fit stacks
+  Not verified: touch and pen (mouse only), the light theme, split view (the bar follows the active pane's
+  shape only; a shape left in progress in the other pane shows no bar until that pane is active again).
 
 ## Haptic feedback (`haptics.h/.cpp`, config `haptics`)
 

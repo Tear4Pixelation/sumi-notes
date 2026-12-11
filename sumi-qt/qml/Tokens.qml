@@ -619,6 +619,14 @@ QtObject {
     readonly property int cropEdgeTouchRadius: 14      // this close to a polygon edge inserts a point there
     readonly property int cropHintWidth: 190           // fixed, so the shape bar never changes width
     readonly property int cropRadiusSliderWidth: 120
+    readonly property int highlighterSliderWidth: 120    // the highlighter opacity slider, quick settings
+    readonly property int highlighterLabelWidth: 48      // its percent label, with the toolbar padding
+
+    // --- shape bar (ShapeBar.qml): while a polyline or curve is being placed, docked at the bottom ---
+    readonly property int shapeBarDetachedGap: 8        // Cancel and Done from the options, apart rather than joined
+    readonly property int shapeBarFitSliderWidth: 120   // the curve's fit, the crop dialog's radius slider width
+    readonly property int shapeBarAboveNavigation: 8    // lifted above the navigation bar where the two would meet
+    readonly property color shapeBarDoneContainer: selectedContainer   // Done: the primary action, filled (icon iconOnSelected)
     readonly property real cropShadeOpacity: 0.7       // the backdrop over what the shape cuts away
     readonly property real cropHandleRestOpacity: 0.75
     // the image area (its own surface on the dialog), and the shade over the cut-away part
@@ -650,6 +658,16 @@ QtObject {
     // a dragged corner moves this fraction of the pointer's travel (ScanCornerWidget's DRAG_RATIO): placed more
     //  finely than a finger points, and never under the finger.  Making it 1 undoes both.
     readonly property real scanDragRatio: 0.4
+    // curved sides: each side's middle handle (a corner handle with a bar along the side) and the chip that
+    //  straightens a bent side again, just inside its handle (document-scanning.md "Curved pages")
+    readonly property int scanEdgeHandleMarkLength: 12
+    readonly property int scanEdgeHandleMarkWidth: 3
+    readonly property int scanEdgeResetSize: 36        // a touch target, larger than the handle it sits by
+    readonly property int scanEdgeResetGap: 6          // between the handle and the chip
+    readonly property int scanEdgeResetIconSize: 20
+    readonly property color scanEdgeReset: cropHandle
+    readonly property color scanEdgeResetPressed: dialogContainer
+    readonly property color scanEdgeResetIcon: cropOutline
     readonly property int scanLoupeSize: 150           // the magnifier while a corner is dragged (ugui LOUPE_SIZE)
     readonly property real scanLoupeZoom: 3            // logical px per photo px (ugui LOUPE_ZOOM)
     readonly property int scanLoupeInset: 8            // from the image area's top and side

@@ -1858,6 +1858,9 @@ void ScribbleArea::finishShape(bool select)
   currPage->addStroke(shape);  // creates the StrokeAddedItem itself (spec 7.11)
   scribbleDoc->endAction();
   scribbleDoc->updateCurrStroke(bbox);
+  // the history has a new step: without this, a shape committed by a tool switch (no press or release
+  //  follows to refresh the UI) left Undo disabled until something else changed the UI state
+  uiChanged(UIState::Command);
   if(select)
     editShapeAfterDraw(shape);
 }
@@ -1869,6 +1872,39 @@ void ScribbleArea::cancelShape()
   scribbleDoc->updateCurrStroke(shapeInProgress->bbox());
   shapeInProgress->deleteNode();
   shapeInProgress = NULL;
+}
+
+// the shape bar's options (and the options row's toggles while a shape is being placed): live, no undo
+//  item - the shape is not in the document yet, and goes in as it then is (finishShape)
+bool ScribbleArea::editShapeInProgress(int flags, int mask, Dim tightness, Dim radius)
+{
+  if(!shapeInProgress)
+    return false;
+  ShapeParams params = shapeInProgress->shapeParams();
+  const ShapeDef* def = shapeDef(params.id);
+  if(!def)
+    return false;
+  // as setSelShapeOptions: only what means something for this shape
+  int allowed = SHAPEFLAG_CLOSED | (def->allowsHeads ? (SHAPEFLAG_HEADSTART | SHAPEFLAG_HEADEND) : 0)
+      | (def->allowsRounding ? SHAPEFLAG_ROUNDED : 0);
+  mask &= allowed;
+  int newflags = (params.flags & ~mask) | (flags & mask);
+  Dim newrx = params.rx, newry = params.ry;
+  if((newflags & SHAPEFLAG_ROUNDED) && newrx <= 0 && newry <= 0) {
+    newrx = radius;
+    newry = radius;
+  }
+  Dim newtight = params.id == SHAPE_CURVE && tightness >= 0 ? std::min(Dim(1), tightness) : params.tightness;
+  if(newflags == params.flags && newrx == params.rx && newry == params.ry && newtight == params.tightness)
+    return true;
+  scribbleDoc->updateCurrStroke(shapeInProgress->bbox());
+  params.flags = newflags;
+  params.rx = newrx;
+  params.ry = newry;
+  params.tightness = newtight;
+  shapeInProgress->setShapeParams(params);
+  scribbleDoc->updateCurrStroke(shapeInProgress->bbox());
+  return true;
 }
 
 bool ScribbleArea::useShapeSelector()
@@ -2939,6 +2975,13 @@ void ScribbleArea::setSelProperties(const StrokeProperties* props, const char* t
 //  mean redrawing it.  Returns false if the selection is not a single shape that can carry heads.
 bool ScribbleArea::setSelShapeOptions(int flags, Dim radius)
 {
+  // a polyline or curve being placed takes the toggles itself.  This has to come before
+  //  doCancelAction(), which discards the shape in progress (cancelShape): toggling an arrowhead
+  //  half way through a polyline used to throw the polyline away
+  if(shapeInProgress) {
+    editShapeInProgress(flags, SHAPEFLAG_HEADSTART | SHAPEFLAG_HEADEND | SHAPEFLAG_ROUNDED, -1, radius);
+    return true;
+  }
   doCancelAction();
   if(!currSelection || currSelection->count() != 1)
     return false;

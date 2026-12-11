@@ -106,6 +106,44 @@ toggles on the shape options row. Two behaviours worth knowing:
   so switching tools with a shape still selected cannot strip flags that shape legitimately carries.
 - The head icons are reicon `arrow-left`/`arrow-right`, i.e. the same two files already shipping as
   `ic_menu_back`/`ic_menu_forward`.
+- **While a polyline or curve is being placed, the toggles edit that shape** (`editShapeInProgress()`, live,
+  no undo item - it is not in the document yet) and still arm the next one. This check sits at the top of
+  `setSelShapeOptions()`, *before* its `doCancelAction()`. Before 2026-12-11, `doCancelAction()` ran
+  `cancelShape()`, so toggling an arrowhead half way through a polyline threw the polyline away.
+
+## Shape bar (Qt UI, 2026-12-11)
+
+The Qt UI shows a bar at the bottom while a multi-point shape is being placed. A multi-point shape is any
+`ShapeDef` with `SHAPEGESTURE_MULTIPOINT`, which today means polyline and curve. The QML side is described
+in [qt-spike.md](qt-spike.md#shape-bar-shapebarqml).
+
+The bar is laid out as `Cancel | Start head, End head | Closed[, Rounded] [| Fit] | Done`.
+
+- **State** is `ScribbleArea::shapeInProgress`, which the core already had. `shapeBeingPlaced()` exposes it,
+  and `SumiHost::shapeProgress()` reads it into a `ShapeProgressState`. That struct holds the flags, the
+  tightness, the point count and what the `ShapeDef` allows. It holds no point positions, so dragging the
+  last point changes nothing in it.
+- **Options** go through `editShapeInProgress(flags, mask, tightness, radius)`:
+  - It masks by `allowsHeads`/`allowsRounding`, the same way `setSelShapeOptions()` does.
+  - A shape rounded for the first time gets `shapeCornerRadius`.
+  - Heads and Rounded also set `ScribbleMode::shapeFlags` and call `MainWindow::updateMode()`. That way the
+    options row stays in step and the next shape starts the same.
+  - **Closed** (`SHAPEFLAG_CLOSED`) applies to this shape only. Closing it from the bar is the same as
+    tapping its first point, without finishing it. It needs at least 3 points, and a closed shape draws no
+    heads, so the bar dims the head buttons while Closed is on.
+  - **Fit** is the curve's `tightness`, from 0 (roundest) to 1 (through every point). It also applies to
+    this shape only. It does not change `shapeCurveTightness`, which stays the default for new curves:
+    `ScribbleArea::cfg` may be the document's layered config, and writing a setting from a drag felt wrong.
+    The tightness handle after drawing still works as before.
+- **Done** is `finishShapeInProgress()`, which calls `finishShape(true)`, the same path as tapping the last
+  point. It adds one undo step and leaves the shape selected for editing when `shapeEditAfterDraw` is on.
+  **Cancel** is `discardShapeInProgress()`, which calls `cancelShape()` and adds no undo step.
+- **The bar goes away** whenever `shapeInProgress` becomes NULL: when the shape is finished, cancelled, the
+  tool changes (`ScribbleApp::setMode` -> `finishShapes()`), the page changes, or the document is reset.
+- **Fixed with it:** a shape that a tool switch committed got its undo step but no UI refresh. No press or
+  release follows a tool switch, so Undo stayed disabled, and in Qt so did Ctrl+Z, which follows it. Now
+  `finishShape()` marks `UIState::Command`, and `setMode` calls `doRefresh()` when `finishShapes()` reports
+  that it committed one.
 
 ## After drawing
 
