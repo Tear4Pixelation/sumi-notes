@@ -631,7 +631,7 @@ QtObject {
     readonly property int cropEdgeTouchRadius: 14      // this close to a polygon edge inserts a point there
     readonly property int cropHintWidth: 190           // fixed, so the shape bar never changes width
     readonly property int cropRadiusSliderWidth: 120
-    readonly property int highlighterSliderWidth: 120    // the highlighter opacity slider, quick settings
+    readonly property int highlighterSliderWidth: 120    // the highlighter opacity slider (default; More menu: the menu width)
     readonly property int highlighterLabelWidth: 48      // its percent label, with the toolbar padding
 
     // --- shape bar (ShapeBar.qml): while a polyline or curve is being placed, docked at the bottom ---

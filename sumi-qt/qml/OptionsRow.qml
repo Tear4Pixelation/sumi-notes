@@ -7,10 +7,14 @@ import Sumi
 // The draw tools' row is the ugui pen toolbar's: swatches with Add Color and their edit menu (ColorMenu),
 //  presets with their width editor (PenWidthMenu), Center on Line for the marker and tape, and More
 //  (PenOptionsMenu); the shapes row adds the pen's colour and width.
+// Width (user 2026-12-11: "quick settings was wayy too wide"): no row is wider than it was before the
+//  Settings restructure - what is set once rather than switched while working (highlighter opacity, Switch
+//  Back, Help) sits in the row's More menu, and the eraser's three sizes are one button opening them.
 // Help, as ugui's rows have it: every button has a hover tooltip (an action's from the core, a toggle's
-//  ugui setupTooltip words in `tip`), and the row ends in a Help button (ugui's createHelpButton) whose
-//  popup lists each item with this row's icon, its name and what it does - ugui's help text (`title`,
-//  `desc`), translated through the core, reworded only where the Qt row differs (its icons, no Close).
+//  ugui setupTooltip words in `tip`), and More's Help item (the laser, which has no More: a Help button at
+//  the row's end; ugui's createHelpButton) opens a popup listing each item with this row's icon, its name
+//  and what it does - ugui's help text (`title`, `desc`), translated through the core, reworded only where
+//  the Qt row differs (its icons, no Close).
 ToolbarSegment {
     id: options
 
@@ -24,9 +28,8 @@ ToolbarSegment {
               title: "Erase Whole Strokes", desc: "Removes an entire stroke instead of just the part you touch." },
             { name: "toggle:eraseRuled", icon: "ic_menu_toggle_ruled", tip: "Erase along ruling",
               title: "Ruled Eraser", desc: "Constrains erasing to the ruled lines; use in the margin to erase whole lines." },
-            { divider: true },
             { name: "toggle:eraseSwitchBack", icon: "ic_menu_switch_back", tip: "Return to previous tool after erasing",
-              title: "Switch Back", desc: "Returns to the previous tool after one erase." } ],
+              title: "Switch Back", desc: "Returns to the previous tool after one erase.", inMore: true } ],
         select: [
             { name: "actionLasso_Select", icon: "ic_menu_select_lasso",
               title: "Lasso Select", desc: "Selects everything inside a freehand path." },
@@ -41,7 +44,7 @@ ToolbarSegment {
               tip: "Select everything the selection touches, not only what is inside it",
               title: "Select Touching", desc: "Lasso, rect and ruled select take everything they touch, not only what lies entirely inside." },
             { name: "toggle:selectSwitchBack", icon: "ic_menu_switch_back", tip: "Return to previous tool after selecting",
-              title: "Switch Back", desc: "Returns to the previous tool after one selection." },
+              title: "Switch Back", desc: "Returns to the previous tool after one selection.", inMore: true },
             // keyboard-only in ugui (Ctrl+A, Ctrl+Shift+P): here where selecting is
             { divider: true },
             { name: "actionSelect_All", icon: "ic_menu_select_all",
@@ -75,7 +78,7 @@ ToolbarSegment {
               tip: "Text is written on every second line: move and reflow by text lines",
               title: "Skip Lines", desc: "For text written on every second line: the line you press on and every second line from it are text lines, so Ruled Insert Space moves and reflows two lines at a time. Nothing above the line you press on moves." },
             { name: "toggle:insSpaceSwitchBack", icon: "ic_menu_switch_back", tip: "Return to previous tool after inserting space",
-              title: "Switch Back", desc: "Returns to the previous tool after inserting space once." } ]
+              title: "Switch Back", desc: "Returns to the previous tool after inserting space once.", inMore: true } ]
     })
 
     // the Help popup's list for the row shown: the pen row's items as this row draws them (ugui's pen
@@ -99,22 +102,21 @@ ToolbarSegment {
             if (tapeActive)
                 penEntries.push({ icon: "ic_menu_tape", title: "Solid Tape",
                     desc: "New strips hide what is under them. Off: new strips are see-through outlines. A tap on a strip flips it either way." })
-            if (highlighterActive)
-                penEntries.push({ icon: "ic_menu_highlight", title: "Highlighter Opacity",
-                    desc: "How strongly highlighter strokes color the paper. Applies to every highlighter stroke, new and old, and is the same setting as in Settings." })
             if (!laserActive)
                 penEntries.push({ icon: "ic_menu_overflow", title: "More Options",
-                    desc: tapeActive ? "The line offset for Center on Line, and the pen settings."
-                        : "Pen tip, pressure, snap strokes to the grid, and the pen settings." })
+                    desc: tapeActive ? "The line offset for Center on Line, this help, and the pen settings."
+                        : highlighterActive ? "Highlighter opacity (every highlighter stroke, new and old: the same setting as in Settings), pen tip, pressure, snap strokes to the grid, this help, and the pen settings."
+                        : "Pen tip, pressure, snap strokes to the grid, this help, and the pen settings." })
             return penEntries
         }
-        let modeEntries = (entriesByMode[mode] || []).filter(entry => !entry.divider)
+        let modeEntries = rowEntries.filter(entry => !entry.divider)
         if (mode === "erase")
             modeEntries = [{ lineWidth: Tokens.presetLineMax, title: "Eraser Size",
-                desc: "Small, medium or large: how much the free eraser takes at a time." }].concat(modeEntries)
+                desc: "Small, medium or large: how much the free eraser takes at a time. Tap to pick one." }].concat(modeEntries)
         if (hasToolSettings)
             modeEntries = modeEntries.concat([{ icon: "ic_menu_overflow", title: "More Options",
-                desc: "This tool's settings, the same as in Settings > Tools." }])
+                desc: (moreEntries.length > 0 ? "Switch Back, this" : "This")
+                    + " tool's settings (the same as in Settings > Tools), and this help." }])
         if (mode === "shapes")
             return modeEntries.concat([
                 { swatch: canvas.penColor, title: "Color",
@@ -132,7 +134,18 @@ ToolbarSegment {
         insertSpace: ["reflow", "insSpaceErase"]
     })
     readonly property bool hasToolSettings: !!toolSettingKeys[mode]
-    function openToolMenu(button) { toolMenu.openFor(options, button, toolSettingKeys[mode], "tools") }
+    // the mode's entries on the row itself, and the ones its More menu holds instead (Switch Back: set once,
+    //  not switched while working) - the rows are kept no wider than before the Settings restructure
+    readonly property var rowEntries: (entriesByMode[mode] || []).filter(entry => !entry.inMore)
+    readonly property var moreEntries: (entriesByMode[mode] || []).filter(entry => !!entry.inMore)
+    // a row with a More button has Help in that menu rather than on the row (width); the laser keeps its own
+    readonly property bool hasMore: (stroke && !laserActive) || hasToolSettings
+    // the button a More menu was opened from, for the Help popup it opens in turn
+    property Item menuAnchor: null
+    function openToolMenu(button) {
+        menuAnchor = button
+        toolMenu.openFor(options, button, toolSettingKeys[mode], moreEntries, "tools")
+    }
 
     // config values the row shows that are not pen state: re-read after any pref write
     property int prefRevision: 0
@@ -194,7 +207,10 @@ ToolbarSegment {
     // the menus the phone's QuickSettingsMenu opens, under this row at `button`
     function openColorMenu(button, colorMode, index) { colorMenu.openFor(options, button, colorMode, index) }
     function openWidthMenu(button, widthMode, index) { widthMenu.openFor(options, button, widthMode, index) }
-    function openPenOptions(button) { optionsMenu.openUnder(options, button) }
+    function openPenOptions(button) {
+        menuAnchor = button
+        optionsMenu.openUnder(options, button)
+    }
     function toggleHelp(button) { helpPopup.toggleUnder(options, button) }
 
     // the swatches: a tap picks one; the one the pen is on, tapped again, opens its edit menu (the ugui
@@ -259,7 +275,7 @@ ToolbarSegment {
         selected: !!options.pen.centerOnLine
         hasSecondary: true
         onClicked: options.canvas.setPenCenterOnLine(!options.pen.centerOnLine)
-        onSecondaryClicked: optionsMenu.openUnder(options, moreButton)
+        onSecondaryClicked: options.openPenOptions(moreButton)
     }
     BarButton {
         visible: options.drawLinesOffered && options.full
@@ -277,13 +293,6 @@ ToolbarSegment {
         onClicked: options.setTapeSolid(!options.tapeSolid)
     }
 
-    // the highlighter's opacity (the global preference), only with the highlighter in hand
-    Divider { visible: options.highlighterActive && options.full }
-    HighlighterOpacityControl {
-        visible: options.highlighterActive && options.full
-        canvas: options.canvas
-    }
-
     BarButton {
         id: moreButton
         // the laser has nothing to set beyond colour and width (no pressure, tip or snap on a fading stroke)
@@ -291,25 +300,24 @@ ToolbarSegment {
         icon: "ic_menu_overflow"
         tooltip: options.canvas.translate("More Options")
         selected: optionsMenu.visible
-        onClicked: optionsMenu.openUnder(options, moreButton)
+        onClicked: options.openPenOptions(moreButton)
     }
 
-    // the eraser's sizes (the ugui row's three, MainWindow::ERASER_RADII), as bars relative to each other
-    Repeater {
-        model: options.mode === "erase" && options.full ? options.eraserRadii : []
-        BarButton {
-            required property real modelData
-            required property int index
-            lineWidth: Tokens.penPreviewLine(modelData, options.eraserRadii)
-            selected: options.eraserWidthIndex === index
-            tooltip: options.canvas.translate("Eraser size: %1").replace("%1", Math.round(2 * modelData))
-            onClicked: options.canvas.setEraserWidth(index)
-        }
+    // the eraser's size: one button showing the size in use (a bar among the three, MainWindow::ERASER_RADII)
+    //  that opens the three to pick from - the ugui row's three buttons made the row too wide
+    readonly property real eraserRadius: eraserRadii.length > 0 ? eraserRadii[eraserWidthIndex] || 0 : 0
+    BarButton {
+        id: eraserSizeButton
+        visible: options.mode === "erase" && options.full
+        lineWidth: options.eraserRadii.length > 0 ? Tokens.penPreviewLine(options.eraserRadius, options.eraserRadii) : 0
+        selected: eraserSizeMenu.visible
+        tooltip: options.canvas.translate("Eraser size: %1").replace("%1", Math.round(2 * options.eraserRadius))
+        onClicked: eraserSizeMenu.openUnder(options, eraserSizeButton)
     }
     Divider { visible: options.mode === "erase" && options.full }
 
     Repeater {
-        model: options.full ? options.entriesByMode[options.mode] || [] : []
+        model: options.full ? options.rowEntries : []
         Item {
             id: slot
             required property var modelData
@@ -365,11 +373,12 @@ ToolbarSegment {
         onClicked: options.openToolMenu(toolMoreButton)
     }
 
-    // Help (ugui's createHelpButton): the row's items explained, at the end of every row that has options
-    Divider { visible: options.mode !== "" && options.full }
+    // Help (ugui's createHelpButton): the row's items explained - in the More menu where the row has one,
+    //  else (the laser) at the end of the row
+    Divider { visible: options.mode !== "" && options.full && !options.hasMore }
     BarButton {
         id: helpButton
-        visible: options.mode !== "" && options.full
+        visible: options.mode !== "" && options.full && !options.hasMore
         icon: "ic_menu_help"
         tooltip: options.canvas.translate("Help")
         selected: helpPopup.visible
@@ -382,20 +391,61 @@ ToolbarSegment {
         entries: options.helpEntries
     }
     // the row changing under it (another tool) takes the popup with it
-    onModeChanged: { helpPopup.close(); quickMenu.close(); toolMenu.close() }
-    onVisibleChanged: if (!visible) { helpPopup.close(); quickMenu.close(); toolMenu.close() }
+    function closeMenus() {
+        helpPopup.close()
+        quickMenu.close()
+        toolMenu.close()
+        optionsMenu.close()
+        eraserSizeMenu.close()
+    }
+    onModeChanged: closeMenus()
+    // the phone menu left open across a resize to the wide layout stayed over the wide row
+    onCompactChanged: closeMenus()
+    onVisibleChanged: if (!visible) closeMenus()
 
     ColorMenu { id: colorMenu; canvas: options.canvas }
     PenWidthMenu { id: widthMenu; canvas: options.canvas }
     PenOptionsMenu {
         id: optionsMenu
         canvas: options.canvas
+        highlighter: options.highlighterActive
         onSettingsRequested: pageId => options.settingsRequested(pageId)
+        onHelpRequested: helpPopup.toggleUnder(options, options.menuAnchor || moreButton)
     }
     ToolSettingsMenu {
         id: toolMenu
         canvas: options.canvas
         onSettingsRequested: pageId => options.settingsRequested(pageId)
+        onHelpRequested: helpPopup.toggleUnder(options, options.menuAnchor || toolMoreButton)
+    }
+    // the eraser's three sizes, under its size button; a pick closes it
+    MenuPanel {
+        id: eraserSizeMenu
+        MenuSegment {
+            width: implicitWidth
+            implicitWidth: sizeButtons.implicitWidth + 2 * Tokens.menuPanelPadding
+            first: true
+            last: true
+            Row {
+                id: sizeButtons
+                x: Tokens.menuPanelPadding - Tokens.menuGroupPadding
+                spacing: Tokens.buttonSpacing
+                Repeater {
+                    model: options.eraserRadii
+                    BarButton {
+                        required property real modelData
+                        required property int index
+                        lineWidth: Tokens.penPreviewLine(modelData, options.eraserRadii)
+                        selected: options.eraserWidthIndex === index
+                        tooltip: options.canvas.translate("Eraser size: %1").replace("%1", Math.round(2 * modelData))
+                        onClicked: {
+                            options.canvas.setEraserWidth(index)
+                            eraserSizeMenu.close()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // a hairline between groups of buttons, in the space of one button gap on either side

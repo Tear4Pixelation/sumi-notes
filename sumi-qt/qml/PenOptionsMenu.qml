@@ -9,11 +9,17 @@ import Sumi
 // Per draw tool (pen.drawTool): the tape is a straight strip, so it has no tip, pressure, snap or Draw Lines -
 //  only its line offset; Draw Lines is on the pen's and the marker's row itself (OptionsRow); the laser has
 //  no More at all.
+// With the highlighter in hand it starts with Highlighter opacity (the global preference, highlighter.md; it
+//  was on the row itself, which made the row far too wide - user 2026-12-11).  Help is the last item but one:
+//  the row's own Help button went into this menu for the same reason.
 MenuPanel {
     id: menu
 
     required property SumiCanvas canvas
+    // the highlighter is in hand (OptionsRow.highlighterActive)
+    property bool highlighter: false
     signal settingsRequested(string pageId)
+    signal helpRequested()
 
     readonly property var pen: canvas.pen
     readonly property bool tape: pen.drawTool === 3
@@ -23,9 +29,22 @@ MenuPanel {
         return isNaN(parsed) ? fallback : parsed
     }
 
+    // the highlighter's opacity, the same preference as Settings
+    MenuSegment {
+        visible: menu.highlighter
+        first: true
+        label: qsTr("Highlighter opacity")
+        HighlighterOpacityControl {
+            width: parent.width
+            canvas: menu.canvas
+            labelColor: Tokens.menuText
+            sliderWidth: width - Tokens.highlighterLabelWidth
+        }
+    }
+
     MenuSegment {
         visible: !menu.tape
-        first: true
+        first: !menu.highlighter
         label: qsTr("Pen tip")
         Row {
             x: Tokens.menuPanelPadding - Tokens.menuGroupPadding
@@ -96,9 +115,15 @@ MenuPanel {
         }
         MenuCheckRow {
             width: parent.width
+            text: menu.canvas.translate("Help")
+            icon: "ic_menu_help"
+            menuTop: menu.tape
+            onClicked: { menu.close(); menu.helpRequested() }
+        }
+        MenuCheckRow {
+            width: parent.width
             text: qsTr("Pen settings…")
             icon: "ic_menu_settings2"
-            menuTop: menu.tape
             menuBottom: true
             onClicked: { menu.close(); menu.settingsRequested("input") }
         }

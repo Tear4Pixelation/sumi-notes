@@ -1302,9 +1302,10 @@ From the survey proposal ("Settings Restructure and Sensible Defaults") with the
 
 ### Per-tool quick settings (2026-12-11)
 
-- **Eraser row:** the three sizes first (bars relative to each other, `MainWindow::ERASER_RADII` 3/7/12 through
-  `SumiHost::eraserWidth*`; `MainWindow::setEraserWidth` sets the radius and config `eraserWidth`), then the
-  modes; phone: an "Eraser size" segment in QuickSettingsMenu.
+- **Eraser row:** a size button first (the size in use as a bar among the three, `MainWindow::ERASER_RADII` 3/7/12
+  through `SumiHost::eraserWidth*`; `MainWindow::setEraserWidth` sets the radius and config `eraserWidth`) that
+  opens the three in a small `MenuPanel` (a pick closes it), then the modes; phone: an "Eraser size" segment in
+  QuickSettingsMenu. The three were on the row at first; see "Row widths" below.
 - **Pen and marker:** Draw Lines moved from More onto the row. **Tape:** a Solid Tape toggle for new strips
   (new config `tapeSolid`, passed to `Element::createTape`; a tap on a strip still flips it) and its More
   shows only the line offset. **Laser:** no More (nothing there applies to a fading stroke). The tool comes
@@ -1317,6 +1318,27 @@ From the survey proposal ("Settings Restructure and Sensible Defaults") with the
 - **View menu > Draw with Finger:** `singleTouchMode` Draw (2) / Pan (1), the one input setting people flip
   while working.
 - Trap (again): `{ revision; return ... }` bindings never re-evaluate; write `revision >= 0 && ...`.
+- **Row widths (user 2026-12-11, "quick settings was wayy too wide"):** no row may be wider than it was before
+  3d1f2bf (the highlighter's: before the opacity slider, bcf0186). Buttons 40, gap 4, divider 9; the rows
+  (B = button, D = divider, swatches and presets left out as they did not change):
+
+  | row | before | now |
+  |---|---|---|
+  | pen | More, D, Help | Draw Lines, More |
+  | marker / highlighter | Center, More, D, Help (+ D, slider 168 after aaea875) | Center, Draw Lines, More |
+  | tape | Center, More, D, Help | Center, Solid Tape, More |
+  | laser | More, D, Help | D, Help |
+  | eraser | 2 modes, D, Switch Back, D, Help (4B 2D) | size, D, 2 modes, More (4B 1D) |
+  | select | 4, D, 2 toggles, D, 2, D, Help (9B 3D) | 4, D, Touching, D, 2, More (8B 2D) |
+  | shapes | 6, D, 3, D, colour, width, D, Help (12B 3D) | 6, D, 3, D, colour, width, More (12B 2D) |
+  | insert space | 2, D, Skip Lines, Switch Back, D, Help (4B 2D) | 2, D, Skip Lines, More (4B 1D) |
+
+  What moved: **Help** into every More menu (`PenOptionsMenu`, `ToolSettingsMenu`: a Help item, last but one;
+  the laser, with no More, keeps its Help button), **Switch Back** (eraser, select, insert space: `inMore` in
+  `entriesByMode`, shown by ToolSettingsMenu as check rows over their CoreAction, `actionEntries`), the
+  **highlighter opacity** (below), the eraser's three sizes into one button. Draw Lines and Solid Tape stay on
+  the row (they are switched while working). The phone menu follows: `rowEntries` (Switch Back left out), Help
+  only where there is no More, the opacity segment gone (it is in More).
 
 ## Home screen (`HomeScreen.qml`, `DocumentCard.qml`)
 
