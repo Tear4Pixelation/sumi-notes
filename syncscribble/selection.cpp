@@ -489,7 +489,8 @@ Rect localElementBBox(const RulingFrame& f, Element* s)
   //  too, or reflow - which subtracts the pending offset from this box - would subtract it twice
   Transform2D pending = s->pendingDeferred() ? s->pendingTransform().tf() : Transform2D();
   path.transform(f.localTransform() * pending * s->node->totalTransform());
-  Rect r = path.getBBox();
+  // (an uneven frame's line warp is y only and monotonic, so the warped box is the box of warped points)
+  Rect r = f.warpRect(path.getBBox());
   Dim sw = s->node->getFloatAttr("stroke-width", 0);
   return sw > 0 ? r.pad(sw/2) : r;
 }
@@ -518,8 +519,26 @@ void Selection::insertSpace(Dim dx, int dline)
       (*ii)->applyTransform(tf);  //translateStroke(*ii, dx, 0);
     invalidateBBox();
   }
-  Point down = ruling.toPageDir(Point(0, dline * rulingYr(ruling)));
-  translate(down.x, down.y);
+  if(dline == 0)
+    return;
+  if(!ruling.isUneven()) {
+    Point down = ruling.toPageDir(Point(0, dline * rulingYr(ruling)));
+    translate(down.x, down.y);
+    return;
+  }
+  // uneven lines: each element goes down dline lines from where it is, so the move depends on the line it
+  //  starts on; the selection's own transform (its background) follows its first element
+  Point down;
+  for(Element* s : strokes) {
+    Point delta = ruling.pageDelta(s->com(), Point(0, dline * rulingYr(ruling)));
+    if(s == strokes.front())
+      down = delta;
+    s->applyTransform(ScribbleTransform().translate(delta.x, delta.y));
+  }
+  transform = ScribbleTransform().translate(down.x, down.y) * transform;
+  invalidateBBox();
+  if(selector)
+    selector->transform(ScribbleTransform().translate(down.x, down.y));
 }
 
 // To enable realtime reflow w/o unnecessary drawing and bounds update, we use Element.scratch to store offset
@@ -528,7 +547,9 @@ void Selection::insertSpace(Dim dx, int dline)
 static Point pendingLocalOffset(Element* s, const RulingFrame& f)
 {
   const ScribbleTransform& oldtf = s->pendingTransform();
-  return f.toLocalDir(Point(oldtf.xoffset(), oldtf.yoffset()));
+  Point offset(oldtf.xoffset(), oldtf.yoffset());
+  // com() already includes the pending move; on uneven lines the local size of a move depends on where
+  return f.localDelta(s->com() - offset, offset);
 }
 
 static Rect workingBBox(Element* s, const RulingFrame& f)
@@ -559,11 +580,8 @@ RulingFrame skippedLineFrame(const RulingFrame& frame, Point pos)
 
 RulingFrame skippedLineFrame(const RulingFrame& frame, int line)
 {
-  const Dim yr = frame.yrulingOr(Page::BLANK_Y_RULING);
-  RulingFrame skipped = frame;
-  skipped.origin = frame.toPage(Point(0, line*yr));
-  skipped.yRuling = 2*yr;
-  return skipped;
+  // (on uneven lines, the lines of the pressed line's parity; see RulingFrame::everyOtherLine)
+  return frame.everyOtherLine(line, Page::BLANK_Y_RULING);
 }
 
 // Where wrapped words start and how far apart they sit come from the writing, not the page: a dot grid has
@@ -683,7 +701,7 @@ void Selection::reflowStrokes(Dim dx, int dline, Dim minWordSep)
     const StopEdge& edge = stops->redges[currline];
     PathPointIter pts(*static_cast<SvgPath*>(s->node)->path(), tf, yruling/8);
     while(pts.hasNext()) {
-      Point p = pts.next() + shift;
+      Point p = ruling.warp(pts.next()) + shift;
       if(p.x >= edge.at(p.y, true) - pad)
         return true;
     }
@@ -773,7 +791,7 @@ void Selection::reflowStrokes(Dim dx, int dline, Dim minWordSep)
 alldone:
   for(Element* s : strokes) {
     Point olddr = Point(s->pendingTransform().xoffset(), s->pendingTransform().yoffset());
-    Point newdr = ruling.toPageDir(s->scratch);
+    Point newdr = ruling.pageDelta(s->com() - olddr, s->scratch);
     if(!approxEq(newdr, olddr, 0.01))  // numerical errors seem to accumulate for x
       s->applyTransform(ScribbleTransform().translate(newdr - olddr));
     s->scratch = Point(0, 0);
@@ -1246,7 +1264,7 @@ static bool betweenStops(const RuledRange& range, int dl, Element* s, const Rect
   const Path2D& path = *static_cast<SvgPath*>(s->node)->path();
   PathPointIter pts(path, range.frame.localTransform() * s->node->totalTransform(), range.yruling/8);
   while(pts.hasNext()) {
-    Point p = pts.next();
+    Point p = range.frame.warp(pts.next());
     if(p.x < range.lstopOver(dl, p.y, p.y) || p.x > range.rstopOver(dl, p.y, p.y))
       return false;
   }
@@ -1289,7 +1307,7 @@ static bool containedRuled(const RuledRange& range, Element* s)
   const Path2D& path = *static_cast<SvgPath*>(s->node)->path();
   PathPointIter pts(path, range.frame.localTransform() * s->node->totalTransform(), range.yruling/8);
   while(pts.hasNext()) {
-    Point p = pts.next();
+    Point p = range.frame.warp(pts.next());
     if(p.y < range.ymin || p.y >= range.ymax) {
       // require that stroke extend at least 25% of the way through line to be considered on it
       if(p.y < range.ymin - 0.25*range.yruling || p.y > range.ymax + 0.25*range.yruling)
@@ -1344,7 +1362,7 @@ static bool overlapRuled(const RuledRange& range, Element* s)
   const Path2D& path = *static_cast<SvgPath*>(s->node)->path();
   PathPointIter pts(path, range.frame.localTransform() * s->node->totalTransform(), range.yruling/8);
   while(pts.hasNext()) {
-    Point p = pts.next();
+    Point p = range.frame.warp(pts.next());
     if(p.y >= range.ymin && p.y < range.ymax) {
       int dl = floor((p.y - range.ymin)/range.yruling);
       if(p.x < range.rstopOver(dl, p.y, p.y) && p.x > range.lstopOver(dl, p.y, p.y))
@@ -1617,6 +1635,7 @@ void RuledSelector::findStops(Dim x, int linenum)
       //  upper end on a "/".
       Path2D flat = flatOutline(s->node);
       flat.transform(localtf);
+      f.warpPath(flat);
       for(int ii = 1; ii < flat.size(); ++ii) {
         if(flat.command(ii) == Path2D::MoveTo)
           continue;
@@ -1943,6 +1962,11 @@ void RuledSelector::drawBG(Painter* painter)
   }
   // close path
   path.closeSubpath();
+  // built in line space; on uneven lines each step is its own band's height (rectilinear either way)
+  if(selRange.frame.isUneven()) {
+    for(Point& p : path.points)
+      p = selRange.frame.unwarp(p);
+  }
   painter->drawPath(path);
   painter->setAntiAlias(antialias);
   painter->restore();
