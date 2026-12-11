@@ -1583,6 +1583,19 @@ asked for "about 550", but Satoshi's 550 is hardly distinguishable from 500.
 - To compare weights, render offscreen with `/usr/lib/qt6/bin/qml` and measure the grab's **alpha**
   channel (the grab has a transparent background).
 
+## Highlighter opacity in the quick settings (`HighlighterOpacityControl.qml`)
+
+With the highlighter in hand (`OptionsRow.highlighterActive`: stroke mode and `canvas.tool === SumiCanvas.Highlighter`,
+so not the pen, tape or ephemeral pen) the row gets a divider and a percent label with a `ToolbarSlider`, 10-100 in steps
+of 5, before More. It edits the one global `highlighterOpacity` preference through `canvas.setPref` (what Settings >
+General edits, [highlighter.md](highlighter.md)), which the core applies live to every highlighter stroke, not just
+new ones; no new storage. It re-reads `prefValue` on `prefsChanged`, so Settings and the slider stay in sync (the
+Settings choices show an off-preset value as "Other"). Phone: the options menu gets a "Highlighter opacity" segment with
+the same control (`optionGroups` kind `opacity`, between Thickness and the extras). The Help popup has a "Highlighter
+Opacity" entry while it shows. Traps: a bare `revision` statement in a QML binding block is optimized away and the
+binding never re-evaluates - use it in an expression; the control is built before the core is ready, hence the
+`canvas.ready` guard. Verified in the agent display (wide and 392x844).
+
 ## Pen quick settings (`OptionsRow.qml`, `ColorMenu.qml`, `PenWidthMenu.qml`, `PenOptionsMenu.qml`)
 
 The options row under the toolbar has what the ugui pen toolbar has (read

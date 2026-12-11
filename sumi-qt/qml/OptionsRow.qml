@@ -93,6 +93,9 @@ ToolbarSegment {
             if (pen.centerOffered)
                 penEntries.push({ icon: "ic_menu_toggle_ruled", title: "Center on Line",
                     desc: "Marker and tape: draws a straight line along the middle of the ruled line you start in. Long press to shift it up or down." })
+            if (highlighterActive)
+                penEntries.push({ icon: "ic_menu_highlight", title: "Highlighter Opacity",
+                    desc: "How strongly highlighter strokes color the paper. Applies to every highlighter stroke, new and old, and is the same setting as in Settings." })
             penEntries.push({ icon: "ic_menu_overflow", title: "More Options",
                 desc: "Pen tip, pressure, snap strokes to the grid or draw straight lines, and the pen settings." })
             return penEntries
@@ -109,6 +112,7 @@ ToolbarSegment {
 
     readonly property var pen: canvas.pen
     readonly property bool stroke: mode === "stroke"
+    readonly property bool highlighterActive: stroke && canvas.tool === SumiCanvas.Highlighter
     // preview bar of a width among the presets (relative to each other, Tokens.penPreviewLine)
     function presetBar(width) {
         return Tokens.penPreviewLine(width, Tokens.presetWidths(options.pen.presets))
@@ -214,6 +218,13 @@ ToolbarSegment {
         hasSecondary: true
         onClicked: options.canvas.setPenCenterOnLine(!options.pen.centerOnLine)
         onSecondaryClicked: optionsMenu.openUnder(options, moreButton)
+    }
+
+    // the highlighter's opacity (the global preference), only with the highlighter in hand
+    Divider { visible: options.highlighterActive && options.full }
+    HighlighterOpacityControl {
+        visible: options.highlighterActive && options.full
+        canvas: options.canvas
     }
 
     BarButton {

@@ -619,6 +619,8 @@ QtObject {
     readonly property int cropEdgeTouchRadius: 14      // this close to a polygon edge inserts a point there
     readonly property int cropHintWidth: 190           // fixed, so the shape bar never changes width
     readonly property int cropRadiusSliderWidth: 120
+    readonly property int highlighterSliderWidth: 120    // the highlighter opacity slider, quick settings
+    readonly property int highlighterLabelWidth: 48      // its percent label, with the toolbar padding
     readonly property real cropShadeOpacity: 0.7       // the backdrop over what the shape cuts away
     readonly property real cropHandleRestOpacity: 0.75
     // the image area (its own surface on the dialog), and the shade over the cut-away part

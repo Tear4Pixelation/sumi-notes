@@ -129,6 +129,7 @@ qt_add_qml_module(SumiQt
     qml/PlainTooltip.qml
     qml/RichTooltip.qml
     qml/HelpPopup.qml
+    qml/HighlighterOpacityControl.qml
     qml/InputDiagnostics.qml
     qml/NavigationBar.qml
     qml/EditorMenus.qml
