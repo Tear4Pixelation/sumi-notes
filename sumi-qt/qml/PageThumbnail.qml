@@ -209,8 +209,10 @@ Item {
                 cell.view.pageTapped(cell.index)
         }
         onPressAndHold: mouse => {
-            if (!dragged)
+            if (!dragged) {
+                Haptics.tick("long press")
                 cell.view.openPageMenu(cell, mouse.x, mouse.y)
+            }
         }
     }
 }

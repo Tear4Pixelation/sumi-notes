@@ -38,6 +38,8 @@ Item {
         settings.revision  // re-read after any write
         if (entry.key === "inputDiagnostics")
             return canvas.inputDiagnostics
+        if (entry.key === "haptics")
+            return canvas.haptics
         if (!pref)
             return undefined
         const stored = canvas.prefValue(pref.name, pref.type)
@@ -45,6 +47,11 @@ Item {
     }
     function write(newValue) {
         // the host's switch: kept in the core's config so it is on again from the next start
+        if (entry.key === "haptics") {
+            canvas.haptics = !!newValue
+            canvas.setConfigInt("haptics", newValue ? 1 : 0)
+            return
+        }
         if (entry.key === "inputDiagnostics") {
             canvas.inputDiagnostics = !!newValue
             canvas.setConfigInt("inputDiagnostics", newValue ? 1 : 0)

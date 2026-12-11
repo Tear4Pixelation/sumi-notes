@@ -59,3 +59,11 @@ void iosSetDarkAppearance(QWindow* window, bool dark)
   uiWindow.overrideUserInterfaceStyle = style;
   [uiWindow.rootViewController setNeedsStatusBarAppearanceUpdate];
 }
+
+void iosHapticTick()
+{
+  // UIKit feedback generators do nothing on hardware without a Taptic Engine (iPad)
+  static UIImpactFeedbackGenerator* generator = [[UIImpactFeedbackGenerator alloc]
+      initWithStyle:UIImpactFeedbackStyleLight];
+  [generator impactOccurred];
+}

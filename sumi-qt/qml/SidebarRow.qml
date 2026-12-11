@@ -148,6 +148,7 @@ Item {
                 }
                 onPressAndHold: mouse => {
                     const point = mapToItem(row, mouse.x, mouse.y)
+                    Haptics.tick("long press")
                     row.menuRequested(point.x, point.y)
                 }
             }

@@ -596,6 +596,7 @@ protected:
   Point snapHoldPos;  // where the pen has been (roughly) still since snapHoldStart
   Timestamp snapHoldStart = 0;
   bool snapHoldUsed = false;  // this hold already ran the recognizer; wait for the pen to move on
+  mutable bool angleSnapHeld = false;  // the last snapShapeAngleAt() moved its point (haptic tick on the edge)
   bool snapActive = false;  // currStroke is a snapped shape following the pen
   ShapeParams snapParams;  // the shape as recognized, before the gesture scaled it
   Point snapAnchor;  // pen position when the shape snapped

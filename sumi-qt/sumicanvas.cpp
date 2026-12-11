@@ -25,6 +25,7 @@
 #include "qthost_api.h"
 #include "pageprovider.h"
 #include "sumipane.h"
+#include "haptics.h"
 #include <QMouseEvent>
 #include <QHoverEvent>
 #include <QWheelEvent>
@@ -192,6 +193,7 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   setAcceptedMouseButtons(Qt::NoButton);
   // SUMI_INPUT_DIAGNOSTICS=1: the readout on from the start, whatever the setting (testing)
   m_inputDiagnostics = qEnvironmentVariableIntValue("SUMI_INPUT_DIAGNOSTICS") != 0;
+  Haptics::setLogging(m_inputDiagnostics);
   qtFrameStats.readout = m_inputDiagnostics;
   // nothing here is drawn by a scene graph node: the core draws each pane under the scene graph
   setFlag(ItemHasContents, false);
@@ -540,6 +542,15 @@ void SumiCanvas::syncFromCore()
   takeNotices();
   const int zoomPercent = int(SumiHost::zoomLevel()*100 + 0.5f);
   const bool fitHint = SumiHost::fitHint();
+  // one tick when a pinch comes within reach of Fit (the core's hint turns on), not while it stays there
+  if(fitHint && !m_fitHint)
+    Haptics::fire(QStringLiteral("fit"));
+  // the core's own snaps (a recognized shape, a 45 degree angle), counted there
+  const unsigned long long hapticTicks = SumiHost::hapticTicks();
+  if(hapticTicks != m_hapticTicks) {
+    m_hapticTicks = hapticTicks;
+    Haptics::fire(QStringLiteral("snap"));
+  }
   if(zoomPercent != m_zoomPercent || fitHint != m_fitHint) {
     m_zoomPercent = zoomPercent;
     m_fitHint = fitHint;
@@ -1818,6 +1829,7 @@ void SumiCanvas::setInputDiagnostics(bool enabled)
   if(m_inputDiagnostics == enabled)
     return;
   m_inputDiagnostics = enabled;
+  Haptics::setLogging(enabled);
   qtFrameStats.readout = enabled;
   m_frameStatsText.clear();
   m_inputLog.clear();
@@ -1826,6 +1838,16 @@ void SumiCanvas::setInputDiagnostics(bool enabled)
   emit inputDiagnosticsChanged();
   emit inputLogChanged();
   emit frameStatsChanged();
+}
+
+bool SumiCanvas::haptics() const { return Haptics::enabled(); }
+
+void SumiCanvas::setHaptics(bool enabled)
+{
+  if(Haptics::enabled() == enabled)
+    return;
+  Haptics::setEnabled(enabled);
+  emit hapticsChanged();
 }
 
 void SumiCanvas::logInput(const QString& line, const QString& mergeKey)

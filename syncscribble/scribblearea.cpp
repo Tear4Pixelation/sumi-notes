@@ -12,6 +12,9 @@
 #include <fstream>
 #if SUMI_QT_HOST
 #include "qthost/qthost_core.h"
+#define HAPTIC_TICK() SumiHost::hapticTick()
+#else
+#define HAPTIC_TICK() ((void)0)
 #endif
 
 
@@ -1813,7 +1816,13 @@ Point ScribbleArea::snapShapeAngleAt(const ShapeParams& params, int index, Point
   if(currPen()->hasFlag(ScribblePen::SNAP_TO_GRID))
     return pos;
   Dim tolerance = angleSnapTolerance(cfg->Float("shapeAngleSnap"));
-  return snapShapeAngle(params, index, pos, tolerance, SHAPE_ANGLE_SNAP_DIST/mScale*localPerPage);
+  Point snapped = snapShapeAngle(params, index, pos, tolerance, SHAPE_ANGLE_SNAP_DIST/mScale*localPerPage);
+  // one haptic tick on the way into the snapped state, not on every move while it holds
+  const bool moved = snapped.x != pos.x || snapped.y != pos.y;
+  if(moved && !angleSnapHeld)
+    HAPTIC_TICK();
+  angleSnapHeld = moved;
+  return snapped;
 }
 
 Point ScribbleArea::snapRecognizedAngleAt(const ShapeParams& params, int index, Point pos) const
@@ -1963,6 +1972,7 @@ void ScribbleArea::startShapeSnap(Point pos)
 {
   stopShapeSnap();
   snapActive = false;
+  angleSnapHeld = false;
   const ScribblePen* pen = currPen();
   // a grid-snapped or centre-on-line pen is already making straight lines its own way (a Draw Lines pen
   //  never gets here: its press is the Line shape gesture)
@@ -2184,6 +2194,8 @@ bool ScribbleArea::snapStroke()
   snapParams = currStroke->shapeParams();
   snapAnchor = snapSamples.back();
   snapActive = true;
+  HAPTIC_TICK();  // once: the hold's snap, snapActive stays set until the pen lifts
+  angleSnapHeld = true;  // the snap's own tick covers the angle it landed on
   scribbleDoc->updateCurrStroke(currStroke->bbox());
   return true;
 }

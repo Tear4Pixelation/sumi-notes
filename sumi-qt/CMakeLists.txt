@@ -63,6 +63,7 @@ qt_add_executable(SumiQt
   pageprovider.h pageprovider.cpp
   materialcolors.h materialcolors.cpp
   touchtest.h touchtest.cpp
+  haptics.h haptics.cpp
 )
 # synthetic touch input for the agent display (touchtest.h), left out of a Release build
 #  (GuiPrivate: QWindowSystemInterface::registerInputDevice for its stylus device; skipped without it)

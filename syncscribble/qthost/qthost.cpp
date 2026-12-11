@@ -942,6 +942,12 @@ float zoomLevel()
   return area ? float(area->getZoom()) : 1;
 }
 
+static unsigned long long hapticTickCount = 0;
+
+void hapticTick() { ++hapticTickCount; }
+
+unsigned long long hapticTicks() { return hapticTickCount; }
+
 bool fitHint()
 {
   ScribbleArea* area = activeArea();
