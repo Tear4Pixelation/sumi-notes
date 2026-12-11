@@ -13,13 +13,22 @@ class Page;
 
 // what a capture includes; the paper itself never is - it belongs to the page copied from
 // SHOT_KEEP_WHITE (only with SHOT_BACKGROUND) skips the white-to-alpha step, so the PDF page keeps its white
-enum ScreenshotLayers { SHOT_RULING = 1, SHOT_BACKGROUND = 2, SHOT_INK = 4, SHOT_KEEP_WHITE = 8,
+// SHOT_IMAGES: the <image> elements among the ink (a scan placed or converted onto the page), and nothing
+//  else of it - no ink, no Paper Patch - for line detection
+enum ScreenshotLayers { SHOT_RULING = 1, SHOT_BACKGROUND = 2, SHOT_INK = 4, SHOT_KEEP_WHITE = 8, SHOT_IMAGES = 16,
     SHOT_DEFAULT = SHOT_BACKGROUND | SHOT_INK };
 
 // Renders `region` (page units) of `page` at `scale` pixels per unit, in the document's own colors
 //  (never night mode), with white turned into transparency.  `layers`: ruling lines, the page's PDF or
 //  scan image, and the ink.
 Image renderPageRegion(Page* page, const Rect& region, Dim scale, int layers = SHOT_DEFAULT);
+// Detect lines (an uneven Paper Patch, docs/agent/ruling-regions.md): the horizontal projection of what is
+//  behind `region` - the page's scan or PDF image and images among the ink, never ink or patches - in the
+//  region's own frame (so a tilted patch projects along its own lines), inside its outline.  Rows are
+//  `rowStep` local units apart from the outline's top in affine local y, returned in `localTopOut`; each is
+//  the mean darkness (0 white .. 1 black).  Empty when nothing could be rendered.
+struct RulingRegionParams;
+std::vector<float> regionBackgroundProfile(Page* page, const RulingRegionParams& region, Dim rowStep, Dim* localTopOut);
 // pixels per page unit for a region: ~300 dpi, reduced so the longer side stays within a sane size
 Dim screenshotScale(const Rect& region);
 // Color-to-alpha against white: every pixel becomes the most transparent color that, over white, looks

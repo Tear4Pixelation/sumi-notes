@@ -122,6 +122,9 @@
     "more_horiz",
     "expand_less",
     "expand_more",
-    "pentagon"
+    "pentagon",
+    "format_line_spacing",
+    "auto_fix",
+    "ink_eraser"
   ]
 }

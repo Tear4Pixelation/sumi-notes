@@ -754,6 +754,14 @@ unsigned long long uiStateHash()
       mix(hash, std::hash<float>()(value));
     mix(hash, region.kind | (region.opaque << 4) | (region.outline << 5) | (region.angled << 6) | (region.sliding << 7));
     mix(hash, std::hash<float>()(region.spacing));
+    // uneven lines: the marks move with every drag step, and the dot strip shows them
+    Point top, bottom;
+    std::vector<Dim> marks;
+    if(ScribbleApp::win->selRegionMarks(top, bottom, &marks, NULL)) {
+      mix(hash, marks.size());
+      for(Dim mark : marks)
+        mix(hash, std::hash<double>()(double(mark)));
+    }
   }
   else
     mix(hash, 0x5e1ec7ed);
@@ -1314,6 +1322,56 @@ void levelRegion()
 {
   if(ScribbleApp::win)
     ScribbleApp::win->editSelRegion([](RulingRegionParams& params){ params.angle = 0; });
+}
+
+int regionLineMarks(float* edgeOut, float* marksOut, int maxMarks, float* linesOut, int maxLines, int* lineCountOut)
+{
+  ScribbleArea* area = activeArea();
+  SvgGui* gui = Application::gui;
+  Point top, bottom;
+  std::vector<Dim> marks, lines;
+  if(!area || !gui || !ScribbleApp::win || !ScribbleApp::win->selRegionMarks(top, bottom, &marks, &lines))
+    return -1;
+  Point topGlobal = area->pageToGlobal(top), bottomGlobal = area->pageToGlobal(bottom);
+  edgeOut[0] = float(topGlobal.x/gui->inputScale);
+  edgeOut[1] = float(topGlobal.y/gui->inputScale);
+  edgeOut[2] = float(bottomGlobal.x/gui->inputScale);
+  edgeOut[3] = float(bottomGlobal.y/gui->inputScale);
+  for(int ii = 0; ii < std::min(maxMarks, int(marks.size())); ++ii)
+    marksOut[ii] = float(marks[ii]);
+  for(int ii = 0; ii < std::min(maxLines, int(lines.size())); ++ii)
+    linesOut[ii] = float(lines[ii]);
+  *lineCountOut = int(lines.size());
+  return int(marks.size());
+}
+
+void previewRegionLineMarks(const float* fractions, int count)
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->previewSelRegionMarks(std::vector<Dim>(fractions, fractions + std::max(0, count)));
+}
+
+void endRegionLineMarks()
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->endSelRegionMarks();
+}
+
+void setRegionLineMarks(const float* fractions, int count)
+{
+  if(ScribbleApp::win)
+    ScribbleApp::win->setSelRegionMarks(std::vector<Dim>(fractions, fractions + std::max(0, count)));
+}
+
+int detectRegionLines()
+{
+  if(!ScribbleApp::win || !ScribbleApp::app)
+    return 0;
+  std::string report;
+  int found = ScribbleApp::win->detectSelRegionLines(&report);
+  PLATFORM_LOG("Detect lines: %s\n", report.c_str());
+  postStatus(found > 0 ? fstring(_("Found %d lines"), found).c_str() : _("No lines found behind the patch"));
+  return found;
 }
 
 void deleteRegion()

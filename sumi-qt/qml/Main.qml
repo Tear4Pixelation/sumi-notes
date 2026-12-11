@@ -381,8 +381,15 @@ Window {
         }
 
         RegionPanel {
+            id: regionPanel
             canvas: canvas
             paneHere: canvas.activePane < 2
+        }
+
+        // the uneven Paper Patch's line marks, on the patch's edge while the panel's Mark Lines is on
+        RegionLineMarks {
+            canvas: canvas
+            active: regionPanel.marking
         }
 
         // floating: closes on a press anywhere else over the canvas, which still goes on to the canvas (as in

@@ -2455,7 +2455,8 @@ void ScribbleArea::groupStrokes(Element* b)
     // a group is measured against the ruling it was written on, and a stroke on a different ruling (in
     //  or out of a region) ends it
     const RulingFrame groupFrame = currPage->rulingAt(recentStrokes.front()->com());
-    const Dim yruling = groupFrame.yrulingOr(Page::BLANK_Y_RULING);
+    // page distances, so on uneven lines the height of the line the group is on
+    const Dim yruling = groupFrame.lineHeightAt(recentStrokes.front()->com(), Page::BLANK_Y_RULING);
     const Dim GROUP_DX_MIN = -0.25*yruling;
     const Dim GROUP_DX_MAX = 1.5*yruling;
     const Dim GROUP_DY_MIN = -1.25*yruling;
@@ -3639,7 +3640,7 @@ ScribblePen ScribbleArea::resolvedPen(Point at) const
     else if(at.isNaN())
       pen.width *= currPage->yruling(true);
     else  // inside a ruling region, "a line" means the region's line
-      pen.width *= currPage->rulingAt(at).yrulingOr(Page::BLANK_Y_RULING);
+      pen.width *= currPage->rulingAt(at).lineHeightAt(at, Page::BLANK_Y_RULING);  // that line's own height
     // the dash pattern is sized in the width's unit (ScribblePen::dashFor), so it resolves with it
     pen.setDashStyle(currPen()->dashStyle());
   }
@@ -3831,6 +3832,19 @@ void ScribbleArea::ruledInsSpaceSelect()
     insSpaceEraseSelection->ruling = gestureFrame;
     insSpaceEraseSelector = new RuledSelector(insSpaceEraseSelection, colMode);
   }
+}
+
+// Centre on line: the local y a stroke `width` thick runs along in band `line`.  The pen width is page units
+//  and so is the room it has, so on uneven lines it is worked out in the band's real height and mapped back
+//  into line space, where the band is yRuling tall.
+static Dim centerLineY(const RulingFrame& frame, int line, Dim width, Dim offset)
+{
+  const Dim top = frame.yForLine(line, Page::BLANK_Y_RULING);
+  const Dim yr = frame.yrulingOr(Page::BLANK_Y_RULING);
+  if(!frame.isUneven())
+    return CenterOffset::centerY(top, yr, width, offset);
+  const Dim height = frame.bandHeight(line, Page::BLANK_Y_RULING);
+  return top + CenterOffset::centerY(0, height, width, offset)*yr/height;
 }
 
 void ScribbleArea::doPressEvent(const InputEvent& event)
@@ -4061,9 +4075,7 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
       // centred on the ruled line the press lands in, as the marker is, so the strip covers that line
       tapeCentered = pen->hasFlag(ScribblePen::CENTER_ON_LINE);
       if(tapeCentered) {
-        Dim yr = gestureFrame.yrulingOr(Page::BLANK_Y_RULING);
-        centerLineLocalY = CenterOffset::centerY(gestureFrame.yForLine(prevLine, Page::BLANK_Y_RULING),
-            yr, pen->width, pen->centerOffset());
+        centerLineLocalY = centerLineY(gestureFrame, prevLine, pen->width, pen->centerOffset());
         pos = gestureFrame.toPage(Point(lx, centerLineLocalY));
       }
       tapeStart = pos;
@@ -4075,9 +4087,7 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     // the whole stroke runs along the middle of the ruled line the press lands in - in a tilted region,
     //  that line is tilted too, and so is the stroke
     if(pen->hasFlag(ScribblePen::CENTER_ON_LINE)) {
-      Dim yr = gestureFrame.yrulingOr(Page::BLANK_Y_RULING);
-      centerLineLocalY = CenterOffset::centerY(gestureFrame.yForLine(prevLine, Page::BLANK_Y_RULING),
-          yr, pen->width, pen->centerOffset());
+      centerLineLocalY = centerLineY(gestureFrame, prevLine, pen->width, pen->centerOffset());
       pos = gestureFrame.toPage(Point(lx, centerLineLocalY));
     }
     //Dim w = cfg->Bool("scalePenWithZoom") ? pen->width/mZoom : pen->width;
@@ -4630,7 +4640,8 @@ void ScribbleArea::doMoveEvent(const InputEvent& event)
       Point l = f.toLocal(pos), l0 = f.toLocal(initialPos);
       Point step(f.xRuling > 0 ? f.xRuling * (int(l.x/f.xRuling) - int(l0.x/f.xRuling)) : l.x - l0.x,
           f.yRuling > 0 ? f.yRuling * (int(l.y/f.yRuling) - int(l0.y/f.yRuling)) : l.y - l0.y);
-      Point d = f.toPageDir(step);
+      // (uneven lines: the move a whole-line step makes at the press point; the selection moves rigidly)
+      Point d = f.pageDelta(initialPos, step);
       dx = d.x;
       dy = d.y;
     }

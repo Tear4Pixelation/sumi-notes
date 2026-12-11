@@ -89,6 +89,12 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(bool regionOpaque READ regionOpaque NOTIFY uiChanged)
   Q_PROPERTY(bool regionOutline READ regionOutline NOTIFY uiChanged)
   Q_PROPERTY(bool regionAngled READ regionAngled NOTIFY uiChanged)
+  // uneven lines (RegionLineMarks.qml): the patch's left edge in canvas px, its marks and all its lines as
+  //  fractions down that edge (SumiHost::regionLineMarks)
+  Q_PROPERTY(QPointF regionEdgeTop READ regionEdgeTop NOTIFY uiChanged)
+  Q_PROPERTY(QPointF regionEdgeBottom READ regionEdgeBottom NOTIFY uiChanged)
+  Q_PROPERTY(QVariantList regionMarks READ regionMarks NOTIFY uiChanged)
+  Q_PROPERTY(QVariantList regionLines READ regionLines NOTIFY uiChanged)
   Q_PROPERTY(bool editorTabBar READ editorTabBar NOTIFY uiChanged)
   // the sidebar's lists, kept only while `listsWanted` (building the outline loads every page, once per
   //  document, so it is not done while no sidebar shows it).  outline: {title, level, page, hasChildren}
@@ -232,6 +238,10 @@ public:
   bool regionOpaque() const { return m_regionOpaque; }
   bool regionOutline() const { return m_regionOutline; }
   bool regionAngled() const { return m_regionAngled; }
+  QPointF regionEdgeTop() const { return m_regionEdgeTop; }
+  QPointF regionEdgeBottom() const { return m_regionEdgeBottom; }
+  QVariantList regionMarks() const { return m_regionMarks; }
+  QVariantList regionLines() const { return m_regionLines; }
   bool listsWanted() const { return m_listsWanted; }
   void setListsWanted(bool wanted);
   QVariantList outline() const { return m_outline; }
@@ -314,6 +324,12 @@ public:
   Q_INVOKABLE void toggleRegionOutline();
   Q_INVOKABLE void levelRegion();
   Q_INVOKABLE void deleteRegion();
+  // uneven lines: fractions down the patch's left edge; a drag previews then ends as one undo step, an add
+  //  or remove (the whole new list) is one step; detect returns the number of lines found (0: none)
+  Q_INVOKABLE void previewRegionMarks(const QVariantList& fractions);
+  Q_INVOKABLE void endRegionMarks();
+  Q_INVOKABLE void setRegionMarks(const QVariantList& fractions);
+  Q_INVOKABLE int detectRegionLines();
   // the History panel (HistoryPanel.qml): undo steps behind and ahead of now, read once per gesture, and a
   //  step in either lane; each step returns the part of delta that could not be applied (qthost_api.h)
   Q_INVOKABLE int historyStepsBack() const;
@@ -743,6 +759,8 @@ private:
   bool m_regionOpaque = false;
   bool m_regionOutline = false;
   bool m_regionAngled = false;
+  QPointF m_regionEdgeTop, m_regionEdgeBottom;
+  QVariantList m_regionMarks, m_regionLines;
   bool m_listsWanted = false;
   QVariantList m_outline;
   QVariantList m_layers;

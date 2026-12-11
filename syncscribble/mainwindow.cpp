@@ -13,6 +13,7 @@
 #include "configdialog.h"
 #include "sidebar.h"
 #include "topbar.h"
+#include "screenshot.h"
 #include "usvg/svgparser.h"
 
 // SVG for main window, preferences info
@@ -708,6 +709,9 @@ void MainWindow::setSelRegionKind(int kind)
   // a pitch the conversion changes is scaled about the red handle, as the spacing slider does
   Point handle = area ? area->pinSelRegionHandle() : Point(NaN, NaN);
   editSelRegion([kind, handle](RulingRegionParams& p){
+    // uneven lines are lined paper only: any other kind is even again, at the lines' median pitch
+    if(kind != REGION_LINED)
+      p.setLineMarks({});
     // a staff's yRuling is a whole band, a line pitch's multiple, so switching to or from music
     //  converts rather than keeping the number
     bool wasStaff = p.staff;
@@ -775,6 +779,121 @@ void MainWindow::endSelRegionSlide()
     if(dragged.yRuling != start->yRuling || dragged.xRuling != start->xRuling)
       area->setSelRegionParams(dragged);
   }
+}
+
+// Uneven lines.  The outline's box in the patch's affine frame: marks are affine local y from the origin, so
+//  a fraction f along the left edge is local y top + f*(bottom - top)
+static bool regionEdge(const RulingRegionParams& params, Dim& left, Dim& top, Dim& bottom)
+{
+  if(!params.isValid())
+    return false;
+  RulingFrame frame = params.frame();
+  Rect box;
+  for(const Point& corner : params.corners)
+    box.rectUnion(frame.toLocalAffine(corner));
+  left = box.left;
+  top = box.top;
+  bottom = box.bottom;
+  return bottom > top;
+}
+
+static RulingRegionParams withMarkFractions(const RulingRegionParams& start, const std::vector<Dim>& fractions)
+{
+  RulingRegionParams params = start;
+  Dim left, top, bottom;
+  if(!regionEdge(start, left, top, bottom))
+    return params;
+  std::vector<Dim> marks;
+  for(Dim fraction : fractions)
+    marks.push_back(top + std::min(std::max(fraction, Dim(0)), Dim(1))*(bottom - top));
+  params.setLineMarks(marks);
+  params.sanitize();
+  return params;
+}
+
+bool MainWindow::selRegionMarks(Point& edgeTop, Point& edgeBottom, std::vector<Dim>* marks, std::vector<Dim>* lines) const
+{
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  Dim left, top, bottom;
+  if(!region || !regionEdge(region->regionParams(), left, top, bottom))
+    return false;
+  const RulingRegionParams& params = region->regionParams();
+  RulingFrame frame = params.frame();
+  edgeTop = frame.toPageAffine(Point(left, top));
+  edgeBottom = frame.toPageAffine(Point(left, bottom));
+  auto toFractions = [&](const std::vector<Dim>& ys, std::vector<Dim>* out) {
+    if(!out)
+      return;
+    out->clear();
+    for(Dim y : ys)
+      out->push_back((y - top)/(bottom - top));
+  };
+  toFractions(params.lineMarks, marks);
+  toFractions(params.unevenLineYs(), lines);
+  return true;
+}
+
+void MainWindow::previewSelRegionMarks(const std::vector<Dim>& fractions)
+{
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  if(!region)
+    return;
+  if(!regionMarksStart)
+    regionMarksStart.reset(new RulingRegionParams(region->regionParams()));
+  // always from the drag's start, like the spacing slider
+  area->previewSelRegionParams(withMarkFractions(*regionMarksStart, fractions));
+}
+
+void MainWindow::endSelRegionMarks()
+{
+  if(!regionMarksStart)
+    return;
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  std::unique_ptr<RulingRegionParams> start = std::move(regionMarksStart);
+  if(region) {
+    RulingRegionParams dragged = region->regionParams();
+    area->previewSelRegionParams(*start);  // the undo item records what is there when it is made
+    if(dragged.lineMarks != start->lineMarks || dragged.origin != start->origin)
+      area->setSelRegionParams(dragged);
+  }
+}
+
+void MainWindow::setSelRegionMarks(const std::vector<Dim>& fractions)
+{
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  if(!region)
+    return;
+  regionMarksStart.reset();
+  area->setSelRegionParams(withMarkFractions(region->regionParams(), fractions));
+}
+
+// half a unit per row: a printed line is two or three rows, sharp enough to place a mark within a unit
+static constexpr Dim DETECT_ROW_STEP = 0.5;
+
+int MainWindow::detectSelRegionLines(std::string* report)
+{
+  ScribbleArea* area = app->activeArea();
+  Element* region = area ? area->selectedRegion() : NULL;
+  const Selection* sel = area ? area->selection() : NULL;
+  if(!region || !sel || !sel->page)
+    return 0;
+  const RulingRegionParams& params = region->regionParams();
+  Dim localTop = 0;
+  std::vector<float> profile = regionBackgroundProfile(sel->page, params, DETECT_ROW_STEP, &localTop);
+  std::vector<Dim> found = detectRuleLines(profile, DETECT_ROW_STEP, report);
+  if(found.empty())
+    return 0;
+  for(Dim& y : found)
+    y += localTop;
+  RulingRegionParams detected = params;
+  detected.setLineMarks(found);
+  detected.sanitize();
+  area->setSelRegionParams(detected);
+  return int(found.size());
 }
 
 // The selection popup's layer list, rebuilt each time the popup opens (never while it is open, since its

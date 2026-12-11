@@ -271,6 +271,20 @@ public:
   Dim slideSelRegionSpacing(real pos);
   void endSelRegionSlide();
   bool selRegionSliding() const { return bool(regionSlideStart); }
+  // Uneven lines (docs/agent/ruling-regions.md, "Uneven Paper Patch"): the selected patch's line marks as
+  //  fractions 0..1 along its outline's left edge (top to bottom in the patch's frame), which a change of
+  //  marks never moves - the outline stays, only the origin rebases.  selRegionMarks() gives that edge's
+  //  ends in page coordinates, the marks and all the lines (marks plus the gap rule's) as fractions.  A
+  //  drag of a mark previews each step from its start (previewSelRegionMarks) and endSelRegionMarks
+  //  records it as one undo step, as the spacing slider does; setSelRegionMarks (a mark added or removed)
+  //  is one step.  detectSelRegionLines sets the marks from the background behind the patch: one step,
+  //  returns the number of lines found (0: nothing changed) and what the detector saw in `report`.
+  bool selRegionMarks(Point& edgeTop, Point& edgeBottom, std::vector<Dim>* marks, std::vector<Dim>* lines) const;
+  void previewSelRegionMarks(const std::vector<Dim>& fractions);
+  void endSelRegionMarks();
+  void setSelRegionMarks(const std::vector<Dim>& fractions);
+  int detectSelRegionLines(std::string* report = NULL);
+  std::unique_ptr<RulingRegionParams> regionMarksStart;
   // the panel's readouts: kind of a region's ruling, its title, the slider position of a spacing
   static int regionKindOf(const RulingRegionParams& params);
   static const char* regionKindName(int kind);

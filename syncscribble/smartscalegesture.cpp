@@ -111,6 +111,7 @@ void ScribbleArea::smartScaleStart()
         const Path2D* path = static_cast<SvgPath*>(s->node)->path();
         Path2D flat = path->isSimple() ? *path : path->toFlat();
         flat.transform(frame.localTransform() * s->node->totalTransform());
+        frame.warpPath(flat);
         pts = flat.points;
       }
       else {
@@ -210,8 +211,21 @@ void ScribbleArea::smartScaleMove(Point pos)
     for(size_t i = 0; i < gesture.strokes.size(); ++i) {
       const Point& from = layout.from[i];
       const Point& to = layout.to[i];
-      Transform2D local(scale, 0, 0, scale, to.x - scale*from.x, to.y - scale*from.y);
-      place(gesture.strokes[i], frame.pageTransform() * local * frame.localTransform());
+      if(!frame.isUneven()) {
+        Transform2D local(scale, 0, 0, scale, to.x - scale*from.x, to.y - scale*from.y);
+        place(gesture.strokes[i], frame.pageTransform() * local * frame.localTransform());
+        continue;
+      }
+      // Uneven lines: the layout is in line space, where every band is yRuling tall.  On the page the word
+      //  goes from its anchor to the target's, scaled by the layout's scale times the ratio of the two
+      //  bands' real heights, so it fills its new line as it filled its old one.  Uniform, so it commutes
+      //  with the frame's rotation.
+      const Dim yr = frame.yRuling;
+      auto bandOf = [yr](Point lineSpace) { return int(std::floor(lineSpace.y/yr - 0.5)); };
+      Point pageFrom = frame.toPage(from), pageTo = frame.toPage(to);
+      Dim realScale = scale*frame.bandHeight(bandOf(to), yr)/frame.bandHeight(bandOf(from), yr);
+      place(gesture.strokes[i], Transform2D(realScale, 0, 0, realScale,
+          pageTo.x - realScale*pageFrom.x, pageTo.y - realScale*pageFrom.y));
     }
     // later content follows: down by the lines grown text took, up by the lines shrunk text freed - but
     //  not past other ink left on those lines
@@ -220,8 +234,14 @@ void ScribbleArea::smartScaleMove(Point pos)
       dLines = std::min(0, std::max(layout.newLastLine, gesture.blockedLine) - layout.oldLastLine);
     if(tempSelection) {
       Transform2D down = Transform2D::translating(frame.toPageDir(Point(0, dLines*frame.yRuling)));
-      for(Element* s : tempSelection->strokes)
+      for(Element* s : tempSelection->strokes) {
+        if(frame.isUneven()) {
+          // by whole lines from where it was before the gesture, which depends on the line (uneven)
+          Point start = s->pendingTransform().inverse().map(s->com());
+          down = Transform2D::translating(frame.pageDelta(start, Point(0, dLines*frame.yRuling)));
+        }
         place(s, down);
+      }
       tempSelection->invalidateBBox();
     }
   }

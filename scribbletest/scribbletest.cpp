@@ -7685,6 +7685,166 @@ int ScribbleTest::rulingRegionTest()
 // Convert to Subpage (docs/agent/ruling-regions.md).  The placement itself is checked in regiontest.cpp; this
 //  is the document side: what lands on the new page, where, on which layer, and that undo gives back the
 //  original page.
+// Uneven Paper Patch (ruling-regions.md): a tilted patch whose marks leave a gap.  rulingAt() answers with
+//  the uneven frame, centre on line centres in each band's own height, ruled select takes one uneven line,
+//  insert space moves ink by one *uneven* line, the marks are one undo step, and they survive save and
+//  reload next to the even fallback an older build reads.  The marks are 0, 20, 40 | gap | 190, 220, 250
+//  (true local y from the first): the gap lies between spacings of 20 and 30, so it is filled with six
+//  spacings 20, 22, ... 30 (lines at 60, 82, 106, 132, 160) and the median pitch is 26 - a value no band
+//  near the top has, so code that still steps by yRuling lands visibly off.
+int ScribbleTest::unevenRegionTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: uneven patch: %s\n", what); }
+  };
+  auto at = [&](Point pagept, int ev) {
+    Point scr = scribbleArea->dimToScreen(scribbleArea->pageDimToDim(pagept));
+    ie(scr.x, scr.y, 0, pen, ev);
+  };
+  auto stroke = [&](const std::vector<Point>& pts) -> Element* {
+    scribbleMode->setMode(MODE_STROKE);
+    at(pts.front(), press);
+    for(size_t ii = 1; ii < pts.size(); ++ii) at(pts[ii], INPUTEVENT_MOVE);
+    at(pts.back(), release);
+    Element* last = NULL;
+    for(Element* s : scribbleArea->currPage->children()) last = s;
+    return last;
+  };
+  auto pathOf = [](Element* s) { return *static_cast<SvgPath*>(s->node)->path(); };
+  auto findRegion = [&]() -> Element* {
+    Element* found = NULL;
+    for(Element* s : scribbleArea->currPage->children()) { if(s->isRulingRegion()) found = s; }
+    return found;
+  };
+
+  scribbleDoc->newDocument();
+  Page* page = scribbleArea->currPage;
+  scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+  Element* region = scribbleArea->addRulingRegion(Rect::ltrb(100, 200, 500, 640));
+  check(region && region->isRulingRegion(), "a patch is made");
+  if(!region) return nbad;
+  RulingRegionParams params = region->regionParams();
+  params.transform(Transform2D().rotate(0.2, Point(300, 420)));
+  scribbleArea->setSelRegionParams(params);
+  // marks from 30 below the patch's top edge, in its own (tilted) frame
+  RulingFrame tilted = params.frame();
+  Dim top = MAX_DIM;
+  for(const Point& corner : params.corners) top = std::min(top, tilted.toLocalAffine(corner).y);
+  params.setLineMarks({top + 30, top + 50, top + 70, top + 220, top + 250, top + 280});
+  size_t steps = scribbleDoc->history->undoSteps();
+  scribbleArea->setSelRegionParams(params);
+  check(scribbleDoc->history->undoSteps() == steps + 1, "setting marks is one undo step");
+  scribbleDoc->clearSelection();
+
+  const std::vector<Dim> expectLines = {0, 20, 40, 60, 82, 106, 132, 160, 190, 220, 250};
+  const std::vector<Dim> lines = region->regionParams().unevenLineYs();
+  bool linesOk = lines.size() == expectLines.size();
+  for(size_t ii = 0; linesOk && ii < lines.size(); ++ii) linesOk = std::abs(lines[ii] - expectLines[ii]) < 1E-6;
+  check(linesOk, "the gap is filled 20, 22, ... 30, both marks kept");
+  check(std::abs(region->regionParams().yRuling - 26) < 1E-6, "the nominal pitch is the median spacing, 26");
+
+  // undo takes the marks off (even lines), redo puts them back
+  scribbleDoc->doUndoRedo(false);
+  check(!region->regionParams().isUneven(), "undo of the marks gives even lines again");
+  scribbleDoc->doUndoRedo(true);
+  check(region->regionParams().isUneven() && region->regionParams().unevenLineYs() == lines, "redo brings the marks back");
+  scribbleDoc->clearSelection();
+
+  RulingFrame affineFrame = region->regionParams().frame();
+  auto pagePt = [&](Dim x, Dim trueY) { return affineFrame.toPageAffine(Point(x, trueY)); };
+  RulingFrame frame = page->rulingAt(pagePt(150, 205));
+  check(frame.region == region && frame.isUneven(), "rulingAt() in the patch is its uneven frame");
+  check(frame.line(pagePt(150, 205), Page::BLANK_Y_RULING) == 8, "a point 205 down is on line 8 (190..220)");
+  check(frame.line(pagePt(150, 30), Page::BLANK_Y_RULING) == 1, "a point 30 down is on line 1 (20..40)");
+  check(std::abs(frame.lineHeightAt(pagePt(150, 205), 40) - 30) < 1E-6
+      && std::abs(frame.lineHeightAt(pagePt(150, 30), 40) - 20) < 1E-6, "each band reports its own height");
+
+  // centre on line: in band 8 the middle is 205, in band 1 it is 30 - each band's own middle
+  scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND | ScribblePen::CENTER_ON_LINE));
+  auto centredAt = [&](Dim pressY, Dim wantY, const char* what) {
+    Element* s = stroke({pagePt(60, pressY), pagePt(160, pressY + 5), pagePt(240, pressY + 3)});
+    Path2D path = pathOf(s);
+    bool ok = path.size() >= 2;
+    for(int ii = 0; ii < path.size(); ++ii)
+      ok = ok && std::abs(frame.toLocalAffine(path.point(ii)).y - wantY) < 1E-3;
+    check(ok, what);
+    return s;
+  };
+  Element* wide = centredAt(197, 205, "centre on line in a 30 tall band runs 15 below its top line");
+  // offset +1 puts a 6 wide stroke's top edge on the top line: 3 below it in a band of any height.  Worked
+  //  in line space (pitch 26) instead it would land 3/26 of the band down: 3.46 in a 30 band, 2.31 in a 20
+  {
+    ScribblePen offsetPen(Color::BLACK, 6, ScribblePen::TIP_ROUND | ScribblePen::CENTER_ON_LINE);
+    offsetPen.setCenterOffset(1);
+    scribbleDoc->app->setPen(offsetPen);
+    centredAt(197, 193, "centre offset in a 30 tall band is measured in page units (3 below the line)");
+    centredAt(24, 23, "centre offset in a 20 tall band is measured in page units (3 below the line)");
+    scribbleDoc->doUndoRedo(false);
+    scribbleDoc->doUndoRedo(false);
+    scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND | ScribblePen::CENTER_ON_LINE));
+  }
+  Element* narrow = centredAt(24, 30, "centre on line in a 20 tall band runs 10 below its top line");
+  scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 2, ScribblePen::TIP_ROUND));
+
+  // ruled select along band 8 takes that line's ink only
+  scribbleMode->setMode(MODE_SELECTRULED);
+  at(pagePt(40, 205), press);
+  at(pagePt(150, 205), INPUTEVENT_MOVE);
+  at(pagePt(280, 205), INPUTEVENT_MOVE);
+  at(pagePt(280, 205), release);
+  {
+    Selection* sel = scribbleArea->currSelection;
+    check(sel && wide->isSelected(sel) && !narrow->isSelected(sel), "ruled select takes the ink of one uneven line");
+  }
+  scribbleDoc->clearSelection();
+
+  // insert space one line down: the stroke centred in band 1 (20..40) goes to the middle of band 2 (40..60),
+  //  20 down - not the nominal 26
+  {
+    Point startCom = narrow->com();
+    Selection* sel = new Selection(page, Selection::STROKEDRAW_NONE);
+    sel->ruling = frame;
+    sel->strokes.push_back(narrow);
+    sel->insertSpace(0, 1);
+    Dim moved = frame.toLocalAffine(narrow->com()).y - frame.toLocalAffine(startCom).y;
+    check(std::abs(moved - 20) < 1E-3, "insert space moves ink down by its own line's height (20, not 26)");
+    sel->insertSpace(0, -1);
+    check(approxEq(narrow->com(), startCom, 1E-3), "...and back up by the same line");
+    sel->strokes.clear();
+    delete sel;
+  }
+
+  // save and reload: the marks come back, and the even attributes an older build reads are the median
+  //  pitch from the first mark
+  RulingRegionParams saved = region->regionParams();
+  std::string file = outPath + "/uneven_patch_out.html";
+  check(scribbleDoc->saveDocument(file.c_str()), "saving succeeds");
+  {
+    Element* reg = findRegion();
+    // (a numeric attribute: getStringAttr would not see it)
+    Dim yr = reg ? reg->node->getFloatAttr("__rryruling", 0) : 0;
+    const char* marks = reg ? reg->node->getStringAttr("__rrlines") : NULL;
+    check(std::abs(yr - 26) < 1E-6, "the file's __rryruling is the median pitch (what an older build draws)");
+    check(marks && std::string(marks) == "0 20 40 190 220 250", "the file's __rrlines are the marks, from the first");
+  }
+  scribbleDoc->newDocument();
+  check(scribbleDoc->openDocument(file.c_str()) == Document::LOAD_OK, "reloading succeeds");
+  removeFile(file.c_str());
+  {
+    Element* reg = findRegion();
+    auto near = [](const std::vector<Dim>& a, const std::vector<Dim>& b) {
+      bool same = a.size() == b.size();
+      for(size_t ii = 0; same && ii < a.size(); ++ii) same = std::abs(a[ii] - b[ii]) < 1E-4;
+      return same;
+    };
+    check(reg && near(reg->regionParams().lineMarks, saved.lineMarks) && near(reg->regionParams().unevenLineYs(), saved.unevenLineYs())
+        && approxEq(reg->regionParams().origin, saved.origin, 1E-4), "marks and lines survive save and reload");
+  }
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 int ScribbleTest::subpageTest()
 {
   int nbad = 0;
@@ -8039,6 +8199,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += interactCullTest();
   nUnitFailed += rulingRegionTest();
   nUnitFailed += subpageTest();
+  nUnitFailed += unevenRegionTest();
   nUnitFailed += reflowIndentTest();
   nUnitFailed += smartScaleTest();
   nUnitFailed += skippedLinesTest();

@@ -6,6 +6,8 @@
 #include "basics.h"
 #include "page.h"
 #include "element.h"
+#include "document.h"
+#include "rulingregion.h"
 #include "scribbleapp.h"
 #include "mainwindow.h"
 #include "tagdoclist.h"
@@ -97,6 +99,13 @@ Image renderPageRegion(Page* page, const Rect& region, Dim scale, int layers)
     }
     if(page->contentNode && (layers & SHOT_INK))
       svgPainter.drawNode(page->contentNode, region);
+    else if(page->contentNode && (layers & SHOT_IMAGES)) {
+      for(Element* s : page->children()) {
+        bool hidden = page->document && page->document->layers.isHidden(s->layer());
+        if(s->node->type() == SvgNode::IMAGE && !hidden)
+          svgPainter.drawNode(s->node, region);
+      }
+    }
     Element::FORCE_NORMAL_DRAW = forceNormal;
     painter.endFrame();
   }
@@ -105,6 +114,67 @@ Image renderPageRegion(Page* page, const Rect& region, Dim scale, int layers)
   return image;
 }
 
+
+std::vector<float> regionBackgroundProfile(Page* page, const RulingRegionParams& region, Dim rowStep, Dim* localTopOut)
+{
+  std::vector<float> profile;
+  Rect bounds = region.bounds();
+  if(!region.isValid() || !bounds.isValid() || !(rowStep > 0))
+    return profile;
+  // rendered at one pixel per row step (capped), so a thin printed line is a pixel or two
+  Dim scale = std::min(1/rowStep, Dim(SHOT_MAX_DIM)/std::max(bounds.width(), bounds.height()));
+  Image image = renderPageRegion(page, bounds, scale, SHOT_BACKGROUND | SHOT_IMAGES | SHOT_KEEP_WHITE);
+  if(image.width < 2 || image.height < 2)
+    return profile;
+  const unsigned char* pixels = image.bytes();
+  RulingFrame frame = region.frame();
+  std::vector<Point> local;
+  Rect localBox;
+  for(const Point& corner : region.corners) {
+    local.push_back(frame.toLocalAffine(corner));
+    localBox.rectUnion(local.back());
+  }
+  *localTopOut = localBox.top;
+  // luminance at a page point, bilinear; outside the image is white paper
+  auto darkness = [&](Point pagePoint) {
+    Dim px = (pagePoint.x - bounds.left)*scale - 0.5, py = (pagePoint.y - bounds.top)*scale - 0.5;
+    int x0 = int(std::floor(px)), y0 = int(std::floor(py));
+    Dim fx = px - x0, fy = py - y0;
+    auto lum = [&](int x, int y) -> Dim {
+      if(x < 0 || y < 0 || x >= image.width || y >= image.height)
+        return 1;
+      const unsigned char* rgba = pixels + 4*(size_t(y)*image.width + x);
+      return (0.2126*rgba[0] + 0.7152*rgba[1] + 0.0722*rgba[2])/255;
+    };
+    Dim top = (1 - fx)*lum(x0, y0) + fx*lum(x0 + 1, y0);
+    Dim bottom = (1 - fx)*lum(x0, y0 + 1) + fx*lum(x0 + 1, y0 + 1);
+    return 1 - ((1 - fy)*top + fy*bottom);
+  };
+  int rows = int(localBox.height()/rowStep);
+  profile.resize(std::max(0, rows), 0);
+  for(int row = 0; row < rows; ++row) {
+    Dim y = localBox.top + (row + 0.5)*rowStep;
+    // the outline's inside along this row (a tilted or skewed outline is narrower than its box)
+    std::vector<Dim> xs;
+    for(size_t ii = 0, jj = local.size() - 1; ii < local.size(); jj = ii++) {
+      const Point& a = local[jj];
+      const Point& b = local[ii];
+      if((a.y <= y) != (b.y <= y))
+        xs.push_back(a.x + (y - a.y)*(b.x - a.x)/(b.y - a.y));
+    }
+    std::sort(xs.begin(), xs.end());
+    Dim sum = 0;
+    int count = 0;
+    for(size_t ii = 0; ii + 1 < xs.size(); ii += 2) {
+      for(Dim x = xs[ii] + rowStep/2; x < xs[ii+1]; x += rowStep) {
+        sum += darkness(frame.toPageAffine(Point(x, y)));
+        ++count;
+      }
+    }
+    profile[row] = count > 0 ? float(sum/count) : 0;
+  }
+  return profile;
+}
 
 // Original pixels (screenshot.md): an edited image carries the shape and its original, so the next edit
 //  starts from the whole picture.  Underscored like __layer: attributes of ours on standard SVG elements.

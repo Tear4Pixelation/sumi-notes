@@ -12,8 +12,8 @@ selection in `RegionSelector` (`selection.cpp`), the UI in `ScribbleArea` and th
 
 - **Outline and ruling are separate.** `corners` is a free quad (drag a corner: reshapes the outline only,
   lines and ink stay); `origin`/`angle`/pitches are the ruling, whose lines are always parallel and evenly
-  spaced - bending them to a skewed outline would give "line N" no single height. The red handle slides
-  the lines (origin); Level resets the angle.
+  spaced - bending them to a skewed outline would give "line N" no single height (an uneven patch keeps them
+  parallel but lets the spacing vary, see below). The red handle slides the lines (origin); Level resets the angle.
 - **The region is a `<g class="write-ruling-region">` in `contentNode`**, parameters as `__rr*` attributes,
   children (paper fill + rule lines/dots) a regenerated cache like a shape's path. So undo (`StrokeAdded/
   Deleted/Transform`), sync (`<addstroke>`) and copying pages need nothing new, and an older Write draws it
@@ -188,6 +188,95 @@ selection in `RegionSelector` (`selection.cpp`), the UI in `ScribbleArea` and th
   All handles (shape, scale, rotate, crop) are hit-tested in page coordinates with no page-bounds check, so
   they work off-page once the edge pan is out of the way. Not covered by an automated test (needs the app).
 
+## Uneven Paper Patch
+
+A lined patch whose lines are not evenly spaced, to match the printed lines of a scan or photo (perspective,
+a page bent in the scanner, a worksheet), so every ruled tool lines up with the scan: reflow, insert space,
+smart scale, centre on line, ruled select/erase, relative widths. The user puts one dot ("mark") per printed
+line along the patch's left edge; big gaps between marks are filled with lines.
+
+- **Storage**: `__rrlines="0 20 40 190 220 250"` on the region element - the user's marks, true local y in
+  the region's frame, measured from `__rrorigin`, which always sits on the first mark (`setLineMarks()`
+  rebases it). The lines are *derived* from the marks on load (`fillLineGaps`), never stored, so the gap rule
+  below is part of the format and **frozen**. Written only when there are marks, so an even patch is
+  byte-identical to before. Wire: `lines` on `<regionchanged>` and in undo persistence. `RulingRegionParams::
+  lineMarks` is the data, `lineTable` (shared `UnevenLines`) the derived lines; `sanitize()` (every load, wire
+  and undo-persist path) re-derives them and forces the patch lined (no x ruling, dots, staff or axes).
+- **Older builds**: `__rryruling` is the lines' **median** spacing and the origin the first mark, so an
+  older Sumi or Write draws even lines at the typical pitch from the first printed line - close, never
+  absurd. It keeps `__rrlines` on the node untouched (unknown attribute) unless it rewrites the region; a
+  peer too old to send `lines` in `<regionchanged>` clears the marks (its region has none), which is the
+  honest outcome.
+- **Gap rule** (`fillLineGaps`, `rulingregion.h` has the exact statement): a spacing is a *unit* when it is at
+  most `LINE_GAP_UNIT_FACTOR` (1.6) times the smaller neighbouring spacing (the smallest spacing always is
+  one). Any other spacing s gets references a / b = the nearest unit spacing before / after it (one missing:
+  the other). It holds n = round(s / ((a+b)/2)) lines' worth, clamped into [s/max(a,b), s/min(a,b)] when that
+  range holds an integer, at least 1; n = 1 is no gap. A gap of n is filled with n spacings in arithmetic
+  progression with mean s/n, spread as widely as staying within [a, b] allows (exactly a ... b when s/n is
+  their mean). So both marks stay exactly put, the line count is an integer, and the spacing goes
+  monotonically from the spacing before the gap to the one after it. Example (regiontest): marks 0, 10, 20 |
+  170, 190, 210 -> 150 between pitch 10 and 20 -> 10 spacings 10, 11.1, ... 20. A jump in spacing without
+  a long spacing (0, 10, 20, 40, 60) fills nothing. Beyond the first/last mark the end spacing goes on, both
+  in what is drawn and in what the tools see.
+- **Line space, the one idea behind every consumer**: an uneven `RulingFrame` (`lines` set) warps local y
+  monotonically, linearly within each band, so line k is at k*yRuling exactly as on an even frame.
+  `toLocal()`/`toPage()` include the warp, so the ruled tools' local arithmetic (line numbers, ranges, stops,
+  reflow layout, smart scale layout, Insert Lines' snap) is unchanged. What crosses the warp needed care,
+  each found by grepping `localTransform|pageTransform|toPageDir|toLocalDir|yRuling` (all listed here so the
+  next change knows): `localTransform()`/`pageTransform()` are the affine part only - path points from
+  `PathPointIter` are `warp()`ed (`betweenStops`, `containedRuled`, `overlapRuled`, reflow's `overflows`),
+  flattened outlines `warpPath()`ed (`findStops`, smart scale's ink), path bboxes `warpRect()`ed
+  (`localElementBBox`), the ruled selection's staircase `unwarp()`ed before drawing; a *move* by a local
+  delta depends on where it starts, so it is `pageDelta(anchor, delta)` / `localDelta()` from the element's
+  com (`Selection::insertSpace`, reflow's final offsets and `pendingLocalOffset`, smart scale's "later
+  content follows", ruled move - which moves the selection rigidly by the step at the press point); Skip
+  Lines is `everyOtherLine()` (the table's lines of the pressed line's parity); smart scale places each word
+  with a similarity scaled by the ratio of the target and source bands' real heights; centre on line
+  (`centerLineY` in scribblearea.cpp) and relative widths (`lineHeightAt()`, also the stroke grouping
+  distances) use the band's own height in page units, not the nominal pitch. Even frames: every warp is the
+  identity and every one of these returns exactly what it did before (`testN` fixtures unchanged).
+- **Mark Lines** (Qt panel, `RegionPanel.qml` + `RegionLineMarks.qml`): a toggle (`format_line_spacing`) shows
+  a strip on the patch's left edge, tilted with it, half outside the outline. Tap the strip: a mark there;
+  drag a mark: it moves (each step previewed from the drag's start, one undo step on release, like the
+  spacing slider); tap a mark: removed (one step). Filled lines show as ticks, marks as dots, and the core
+  draws the lines live. Positions travel as fractions down the edge (`MainWindow::selRegionMarks`,
+  `previewSelRegionMarks`/`endSelRegionMarks`/`setSelRegionMarks`; host `regionLineMarks` etc.), which marks
+  never move - only the origin rebases. A row under the slider while marking: **Detect lines** (`auto_fix`),
+  **Clear** (back to even lines at the median pitch), and a one-line hint. The kind menu picking anything but
+  Lined drops the marks; the spacing slider scales the marks about the red handle (`setPitchesAbout`). One
+  mark only phases even lines through it. The ugui panel has no marks UI.
+- **Detect lines** (`detectRuleLines`, `regionBackgroundProfile` in screenshot.cpp): renders what is behind the
+  patch - the rule layer's scan/PDF image and `<image>` elements among the ink (`SHOT_IMAGES`), never ink or
+  patches - at 2 px per unit, and projects it along the patch's own (affine) rows inside the outline. Then:
+  thin dark rows = darker than the paper both just above *and* just below (larger of two side medians; a
+  centred median let the top edge of a row of handwriting pass as a thin line); peaks no wider than 4
+  units; start pitch = median neighbour spacing; follow lines up and down from the strongest, the expected
+  pitch tracking the last spacing (so perspective is followed), choosing the strongest candidate
+  discounted by distance, up to 2 missing lines in a row (they become gaps the gap rule fills). Accepted
+  only with >= 4 lines, coverage >= 0.6, >= 50% of all thin-row strength on the chain, and a median
+  spacing change <= 12% per line; otherwise nothing changes and a status says "No lines found behind the
+  patch" - detection is a proposal, never required. Measured on copies of the user's library (harness:
+  profile of a page rectangle -> `detectRuleLines`): lined Noteful page with handwriting 30/30 lines,
+  spacing spread 52.01-52.15; the same page perspective-warped (spacing 40 -> 61) 26 of 28 true lines, all
+  within 0.05 units, the two missed at the rectangle's bottom edge; vertically warped copy 29/30 within 0.1,
+  one taken 5.6 off by handwriting; squared vocabulary and maths pages 36 and 31 lines (spread < 0.3); a
+  worksheet's answer column 13 lines plus one 2-line gap; printed text pages and a worksheet table
+  rejected. It does not detect the lines' **angle**: Level/rotate the patch onto the lines first (a tilt
+  of a degree over a wide patch smears thin lines out of the profile).
+- Tests: `runRegionTests()` (`runUnevenTests` in regiontest.cpp: the user's example, a jump, warp round
+  trip and band numbers, `pageDelta`, drawn lines, Skip Lines, transform, sanitize of a hand-made file,
+  attribute round trip, detection on a synthetic uneven scan with handwriting, blank and two-line
+  rejections) and `ScribbleTest::unevenRegionTest()` (tilted patch with a gap: one undo step, undo/redo,
+  `rulingAt`, centre on line in a 20 and a 30 band - with offset 0 and with a +1 offset, which only band-height
+  arithmetic gets right (offset 0 lands mid-band through the warp either way) -, ruled select of one uneven
+  line, insert space by 20 not the nominal 26, the saved fallback attributes, save/reload). Mutation-checked:
+  standalone, no gap fill fails 5 checks, an identity warp 4, `pageDelta` as a plain direction 1, detection
+  off 1 (the two-sided background median is *not* pinned: a centred median still passes the synthetic
+  scan); in-app, with the consumer changes reversed, insert space and the offset checks fail.
+- Known gaps: ruled move (drag a ruled selection) moves rigidly by the press point's step; ink moved
+  between bands of different height keeps its size (only smart scale rescales); a word moved by insert space
+  keeps its position as a fraction of the band only for its com; the marks UI is Qt-only.
+
 ## Convert to Subpage
 
 Overflow menu > **Convert to Subpage...** (`actionConvert_Subpage` -> `ScribbleApp::convertToSubpage()` ->
@@ -238,8 +327,8 @@ another ruling, so there is room around it for notes.
 Known gaps: page-level ruled insert space does not move regions below it (vertical/horizontal insert space
 do); content pushed past a region's edge by ruled insert space leaves it; a corner drag can make a
 self-intersecting outline; the hover cursor for a relative-width marker uses the page's line height; regions
-on PDF/scan pages take the default new-page rule color (see Patch line color on image pages); no detection of a scan's lines yet
-(`quaddetect`'s Hough pass could fill pitch and angle). Tested by `ScribbleTest::rulingRegionTest()`
+on PDF/scan pages take the default new-page rule color (see Patch line color on image pages); line
+detection proposes marks but not the angle (Uneven Paper Patch below). Tested by `ScribbleTest::rulingRegionTest()`
 (mutation-tested, see the file) and `runRegionTests()`.
 
 - **Paper Patch is single use and returns to the pen.** After the drag the tool does not stay on the Shapes

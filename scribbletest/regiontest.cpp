@@ -28,6 +28,178 @@ static bool nearPt(Point a, Point b, Dim eps = 1E-6) { return std::abs(a.x - b.x
 // number of line segments (moveTo/lineTo pairs) in a path built from addLine
 static int segmentCount(const Path2D& path) { return path.size()/2; }
 
+// A synthetic scan strip for detection: `width` x `height` pixels at one local unit each, white paper with
+//  1.5 unit dark rule lines at `lineYs`, optional handwriting-like blobs (short thick strokes between the
+//  lines) and deterministic noise.  Returns the horizontal projection (mean darkness per row).
+static std::vector<float> syntheticProfile(const std::vector<Dim>& lineYs, int width, int height, bool handwriting)
+{
+  std::vector<float> image(size_t(width)*height, 0.0f);
+  unsigned seed = 12345;
+  auto rnd = [&seed]() { seed = seed*1103515245u + 12345u; return ((seed >> 16) & 0x7fff)/32767.0f; };
+  for(int y = 0; y < height; ++y) {
+    for(int x = 0; x < width; ++x) {
+      float dark = 0.04f*rnd();  // paper grain
+      for(Dim ly : lineYs) {
+        Dim dist = std::abs(y + 0.5 - ly);
+        if(dist < 0.75)
+          dark = std::max(dark, 0.55f);
+        else if(dist < 1.5)
+          dark = std::max(dark, 0.2f);
+      }
+      image[size_t(y)*width + x] = dark;
+    }
+  }
+  if(handwriting) {
+    // letters: 40% of the width covered, sitting on every line, a third of a line tall
+    for(size_t ii = 0; ii + 1 < lineYs.size(); ++ii) {
+      int pitch = int(lineYs[ii+1] - lineYs[ii]);
+      for(int x = 0; x < width*2/5; ++x) {
+        int top = int(lineYs[ii+1]) - pitch/3 + int(3*rnd());
+        for(int y = top; y < int(lineYs[ii+1]) - 1; ++y) {
+          if(y >= 0 && y < height && rnd() < 0.5f)
+            image[size_t(y)*width + x] = 0.9f;
+        }
+      }
+    }
+  }
+  std::vector<float> profile(height, 0.0f);
+  for(int y = 0; y < height; ++y) {
+    double sum = 0;
+    for(int x = 0; x < width; ++x)
+      sum += image[size_t(y)*width + x];
+    profile[y] = float(sum/width);
+  }
+  return profile;
+}
+
+// Uneven Paper Patch: gap rule, warp, marks, lines, detection (docs/agent/ruling-regions.md)
+static void runUnevenTests()
+{
+  // the user's example: three close marks, a long gap, three far apart ones
+  {
+    std::vector<Dim> marks = {0, 10, 20, 170, 190, 210};
+    std::vector<Dim> lines = fillLineGaps(marks);
+    bool monotonic = true;
+    for(size_t ii = 2; ii < lines.size(); ++ii)
+      monotonic = monotonic && lines[ii] - lines[ii-1] >= lines[ii-1] - lines[ii-2] - 1E-9;
+    regionCheck(lines.size() == 6 + 9, "gap: 150 between pitch 10 and 20 holds 10 lines' worth (9 new lines)");
+    regionCheck(monotonic, "gap: spacing never shrinks from the close marks to the far ones");
+    bool marksKept = true;
+    for(Dim mark : marks)
+      marksKept = marksKept && std::find(lines.begin(), lines.end(), mark) != lines.end();
+    regionCheck(marksKept, "gap: every mark is a line, exactly");
+    regionCheck(lines.size() >= 4 && std::abs((lines[3] - lines[2]) - 10) < 1E-9,
+        "gap: the first filled spacing is the spacing before the gap");
+    size_t far = std::find(lines.begin(), lines.end(), Dim(170)) - lines.begin();
+    regionCheck(far < lines.size() && std::abs((lines[far] - lines[far-1]) - 20) < 1E-9,
+        "gap: the last filled spacing is the spacing after it");
+  }
+  {
+    // no gap: a step from 10 to 20 with no long spacing between is two runs, nothing filled
+    std::vector<Dim> step = fillLineGaps({0, 10, 20, 40, 60});
+    regionCheck(step.size() == 5, "gap: a jump in spacing without a long spacing fills nothing");
+    // a gap between equal spacings of 10, 45 long: 4.5 lines, so not monotonic-clampable; whole lines, exact ends
+    std::vector<Dim> even = fillLineGaps({0, 10, 20, 65, 75, 85});
+    regionCheck(even.size() == 6 + 3 || even.size() == 6 + 4, "gap: 45 between pitch 10 is 4 or 5 lines");
+    regionCheck(std::find(even.begin(), even.end(), Dim(65)) != even.end(), "gap: the mark after it stays put");
+    // two marks: one spacing, a unit
+    regionCheck(fillLineGaps({5, 30}).size() == 2, "gap: two marks are two lines");
+  }
+
+  // the warp: an uneven frame puts line k at k*yRuling in local coordinates, and back
+  {
+    RulingRegionParams region = RulingRegionParams::fromRect(Rect::ltrb(100, 100, 400, 400), 0, 30);
+    region.setLineMarks({20, 40, 70, 110});   // spacings 20, 30, 40: no gaps
+    RulingFrame frame = region.frame();
+    regionCheck(frame.isUneven(), "marks: two or more marks make the frame uneven");
+    regionCheck(nearPt(region.origin, Point(100, 120)), "marks: the origin moves to the first mark");
+    regionCheck(region.lineMarks.size() == 4 && region.lineMarks[0] == 0 && region.lineMarks[3] == 90,
+        "marks: stored relative to the first");
+    regionCheck(std::abs(region.yRuling - 30) < 1E-9, "marks: yRuling is the median spacing");
+    // page y 100+20+20+15 = mid band 1 (between the marks at 40 and 70)
+    regionCheck(frame.line(Point(200, 100 + 40 + 15), 40) == 1, "warp: a point between marks 2 and 3 is on line 1");
+    regionCheck(frame.line(Point(200, 100 + 70 + 1), 40) == 2, "warp: just under the third mark is line 2");
+    regionCheck(frame.line(Point(200, 100 + 110 + 39), 40) == 3, "warp: past the last mark the last spacing goes on");
+    regionCheck(frame.line(Point(200, 100 + 110 + 41), 40) == 4, "warp: ... for another line");
+    regionCheck(frame.line(Point(200, 100 + 19), 40) == -1, "warp: above the first mark, the first spacing");
+    Point mid = frame.toPage(Point(10, 2*frame.yRuling));
+    regionCheck(nearPt(mid, Point(110, 170)), "warp: line 2 in line space is the third mark on the page");
+    bool roundTrip = true;
+    for(Dim y = 60; y < 300; y += 7.3)
+      roundTrip = roundTrip && nearPt(frame.toPage(frame.toLocal(Point(150, y))), Point(150, y), 1E-6);
+    regionCheck(roundTrip, "warp: toPage(toLocal(p)) == p");
+    regionCheck(std::abs(frame.bandHeight(2, 40) - 40) < 1E-9 && std::abs(frame.lineHeightAt(Point(150, 125), 40) - 20) < 1E-9,
+        "warp: band heights are each band's own spacing");
+    // a move by one line from inside band 0 lands at the same fraction of band 1
+    Point moved = Point(150, 130) + frame.pageDelta(Point(150, 130), Point(0, frame.yRuling));
+    regionCheck(nearPt(moved, Point(150, 100 + 40 + 15)), "warp: pageDelta moves by a line, keeping the band fraction");
+    // the lines drawn are the table's lines inside the outline: marks at 120,140,170,210 and the last
+    //  spacing (40) going on at 250, 290, 330, 370; the first spacing (20) going on above: 100 is the border
+    Path2D lines = region.linesPath();
+    std::vector<Dim> drawnY;
+    for(int ii = 0; ii + 1 < lines.size(); ii += 2)
+      drawnY.push_back(lines.point(ii).y);
+    std::vector<Dim> expectY = {120, 140, 170, 210, 250, 290, 330, 370};
+    bool same = drawnY.size() == expectY.size();
+    for(size_t ii = 0; same && ii < drawnY.size(); ++ii)
+      same = std::abs(drawnY[ii] - expectY[ii]) < 1E-6;
+    regionCheck(same, "lines: drawn at the marks, then the last spacing on to the edge");
+    // every other line (Skip Lines) from line 1: lines 1, 3, 5... are line 0, 1, 2
+    RulingFrame skipped = frame.everyOtherLine(1, 40);
+    regionCheck(skipped.line(Point(150, 100 + 40 + 5), 40) == 0 && skipped.line(Point(150, 100 + 70 + 5), 40) == 0
+        && skipped.line(Point(150, 100 + 110 + 5), 40) == 1, "skip lines: a text line plus the blank one below is one line");
+    // transform: the marks follow a scale with the outline
+    RulingRegionParams scaled = region;
+    scaled.transform(Transform2D().scale(2));
+    regionCheck(scaled.isUneven() && std::abs(scaled.lineMarks[3] - 180) < 1E-9 && std::abs(scaled.yRuling - 60) < 1E-9,
+        "transform: a scale of 2 doubles the marks and the nominal pitch");
+    // a hand-made file: unsorted marks, not starting at 0; sanitize gives the same lines
+    RulingRegionParams loaded = RulingRegionParams::fromRect(Rect::ltrb(100, 100, 400, 400), 0, 30);
+    loaded.lineMarks = {70, 20, 110, 40, NaN};
+    loaded.sanitize();
+    regionCheck(loaded.isUneven() && nearPt(loaded.origin, region.origin) && loaded.lineMarks == region.lineMarks,
+        "sanitize: unsorted, offset, non-finite marks normalize to the same patch");
+    // marks make it lined
+    RulingRegionParams squared = RulingRegionParams::fromRect(Rect::ltrb(0, 0, 100, 100), 20, 20, 2);
+    squared.setLineMarks({0, 25, 45});
+    regionCheck(squared.xRuling == 0 && squared.dotRadius == 0, "marks: an uneven patch is lined");
+    squared.setLineMarks({});
+    regionCheck(!squared.isUneven() && squared.lineMarks.empty(), "marks: no marks, even lines again");
+    // round trip of the attribute text
+    std::vector<Dim> parsed;
+    parseRegionValues(serializeRegionValues({0, 21.5, 43.25, 1000.125}).c_str(), parsed);
+    regionCheck(parsed == std::vector<Dim>({0, 21.5, 43.25, 1000.125}), "marks: serialize and parse round trip");
+  }
+
+  // detection on a synthetic scan: uneven lines (spacing growing 30 -> 42, as on a photographed page)
+  {
+    std::vector<Dim> truth;
+    for(Dim y = 20, pitch = 30; y < 580; y += pitch, pitch += 0.8)
+      truth.push_back(y);
+    std::string why;
+    std::vector<Dim> found = detectRuleLines(syntheticProfile(truth, 400, 600, true), 1, &why);
+    int matched = 0;
+    for(Dim y : truth) {
+      for(Dim f : found) {
+        if(std::abs(f - y) <= 1.5) { ++matched; break; }
+      }
+    }
+    if(matched != int(truth.size())) {
+      for(size_t ii = 0; ii < std::max(truth.size(), found.size()); ++ii)
+        printf("  truth %.2f found %.2f\n", ii < truth.size() ? double(truth[ii]) : -1.0, ii < found.size() ? double(found[ii]) : -1.0);
+    }
+    regionCheck(found.size() == truth.size() && matched == int(truth.size()),
+        ("detect: every uneven line found within 1.5 units, nothing else (" + std::to_string(matched) + " of "
+        + std::to_string(truth.size()) + " matched, " + std::to_string(found.size()) + " found; " + why + ")").c_str());
+    // blank paper and handwriting alone propose nothing
+    std::vector<float> blank = syntheticProfile(std::vector<Dim>(), 400, 600, false);
+    regionCheck(detectRuleLines(blank, 1).empty(), "detect: blank paper proposes no lines");
+    std::vector<Dim> twoLines = {100, 400};
+    regionCheck(detectRuleLines(syntheticProfile(twoLines, 400, 600, false), 1).empty(),
+        "detect: two lines are not a ruling");
+  }
+}
+
 int runRegionTests()
 {
   nRegionChecksFailed = 0;
@@ -419,6 +591,7 @@ int runRegionTests()
     regionCheck(fitsWithMargin(plain, 1000, 1000), "subpage: unruled fits");
   }
 
+  runUnevenTests();
   return nRegionChecksFailed;
 }
 

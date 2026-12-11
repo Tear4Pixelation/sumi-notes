@@ -526,6 +526,8 @@ public:
   // the selected region's outline and this view, in window coordinates, to place the region panel
   Rect selRegionGlobalRect() const;
   Rect globalViewRect() const;
+  // a page point (of the current page's coordinates, as region parameters are) in window coordinates
+  Point pageToGlobal(Point pagePoint) const { return screenToGlobal(dimToScreen(pageDimToDim(pagePoint))); }
   // create a region over `r` on the current page, with the page's ruling, and select it
   Element* addRulingRegion(const Rect& r);
 

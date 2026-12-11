@@ -1019,6 +1019,8 @@ void Element::updateFromNode()
     params.opaque = toReal(node->getStringAttr("__rropaque"), 1) != 0;
     params.outline = toReal(node->getStringAttr("__rroutline"), 0) != 0;
     params.axes = toReal(node->getStringAttr("__rraxes"), 0) != 0;
+    // uneven lines: the user's marks; sanitize() derives the lines by the gap rule
+    parseRegionValues(node->getStringAttr("__rrlines"), params.lineMarks);
     // a build that saw only a plain <g> may have moved it with a transform attribute; fold that into the
     //  parameters, which are otherwise always in page coordinates
     if(node->hasTransform()) {
@@ -1491,6 +1493,12 @@ void Element::serializeAttr(SvgWriter* writer)
       node->setAttr("__rraxes", "1");
     else
       node->removeAttr("__rraxes");
+    // Uneven lines: the marks, written only when there are any.  __rryruling and __rrorigin still hold a
+    //  sensible even ruling (median pitch, from the first mark), which is what an older build draws.
+    if(!region.lineMarks.empty())
+      node->setAttr("__rrlines", serializeRegionValues(region.lineMarks).c_str());
+    else
+      node->removeAttr("__rrlines");
   }
   // written only when non-default, so an unlayered document gains no attributes at all.  A region has
   //  one too (it used to be on no layer and draw below every layer, behind a lower layer's image)

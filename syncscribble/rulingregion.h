@@ -21,12 +21,32 @@
 //  moves both, together with the ink on it, so handwriting stays registered to its lines.
 
 #include <functional>
+#include <memory>
 #include "basics.h"
 #include "ulib/path2d.h"
+
+// Uneven lines (an "uneven Paper Patch", docs/agent/ruling-regions.md): the rule lines of a region whose
+//  lines are not evenly spaced, as true local y values (the frame's rotated coordinates, before the line
+//  warp below), ascending, at least two.  Line number `base` is ys[0].  Beyond either end the lines go on
+//  at the end spacing.
+struct UnevenLines
+{
+  std::vector<Dim> ys;
+  int base = 0;
+};
 
 // The ruling in effect at a point.  Local coordinates are the frame's own: lines of the y ruling are
 //  horizontal there, at local y = k*yRuling, and the x ruling's are vertical at local x = k*xRuling.
 //  The page's own ruling is the frame with angle 0 and origin (0, yRuleOffset).
+//
+// An uneven frame (`lines` set) keeps that promise by warping local y: toLocal() rotates into the frame
+//  ("affine local") and then maps y monotonically, linearly within each band, so line k lands at
+//  k*yRuling exactly as on an even frame ("line space"); yRuling is then the nominal pitch (the lines'
+//  median spacing).  Every ruled tool works in line space unchanged.  What needs care is anything that
+//  takes a *transform* or a *direction* across the warp: localTransform()/pageTransform() are the affine
+//  part only (follow with warp()/unwarp(), or warpPath()), and a move by a local delta depends on where
+//  it starts (pageDelta()/localDelta() instead of toPageDir()/toLocalDir()).  For an even frame every
+//  warp is the identity and every one of these is what it always was.
 struct RulingFrame
 {
   Point origin;
@@ -38,26 +58,49 @@ struct RulingFrame
   bool staff = false;
   // the region this frame belongs to (an Element*, opaque here); NULL for the page's own ruling
   const void* region = NULL;
+  // uneven lines, NULL for evenly spaced ones (shared: frames are copied freely)
+  std::shared_ptr<const UnevenLines> lines;
 
   RulingFrame() {}
   RulingFrame(Point o, Dim a, Dim xr, Dim yr, Dim dr = 0, const void* rg = NULL, bool st = false)
       : origin(o), angle(a), xRuling(xr), yRuling(yr), dotRadius(dr), staff(st), region(rg) {}
 
-  Point toLocal(Point p) const;
-  Point toPage(Point local) const;
-  // a direction (not a position) in page coords, e.g. toPageDir(Point(0, 1)) is "down the lines"
+  Point toLocal(Point p) const { return warp(toLocalAffine(p)); }
+  Point toPage(Point local) const { return toPageAffine(unwarp(local)); }
+  // the rotation alone, without the line warp
+  Point toLocalAffine(Point p) const;
+  Point toPageAffine(Point affineLocal) const;
+  // a direction (not a position) in page coords, e.g. toPageDir(Point(0, 1)) is "down the lines"; affine,
+  //  so for an uneven frame a move of ink is pageDelta(), not this
   Point toPageDir(Point localdir) const;
   Point toLocalDir(Point pagedir) const;
-  // the same maps as transforms, for PathPointIter and friends
+  // the page move that takes the point at `pageAnchor` by `localDelta` in line space, and back
+  Point pageDelta(Point pageAnchor, Point localDelta) const;
+  Point localDelta(Point pageAnchor, Point pageDelta) const;
+  // the affine maps as transforms, for PathPointIter and friends (see the note above for uneven frames)
   Transform2D localTransform() const;
   Transform2D pageTransform() const;
+  // the line warp, affine local <-> line space; y only, monotonic, identity for an even frame
+  bool isUneven() const { return bool(lines); }
+  Dim warpY(Dim affineY) const;
+  Dim unwarpY(Dim lineY) const;
+  Point warp(Point affineLocal) const { return lines ? Point(affineLocal.x, warpY(affineLocal.y)) : affineLocal; }
+  Point unwarp(Point local) const { return lines ? Point(local.x, unwarpY(local.y)) : local; }
+  Rect warpRect(const Rect& affineRect) const;
+  // every point of an affine-local path into line space
+  void warpPath(Path2D& affinePath) const;
   // bounding box, in local coordinates, of a page-space rect (exact for an unrotated frame)
   Rect localBBox(const Rect& pagerect) const;
   // bounding box, in page coordinates, of a local rect
   Rect pageBBox(const Rect& localrect) const;
   bool isRotated() const { return angle != 0; }
-  // line height, with the blank-page fallback every ruled tool has always used
+  // line height, with the blank-page fallback every ruled tool has always used; the nominal pitch of an
+  //  uneven frame
   Dim yrulingOr(Dim fallback) const { return yRuling > 0 ? yRuling : fallback; }
+  // the real height (page units) of band `line`, and of the band at page point p: yrulingOr() but for
+  //  uneven lines the band's own spacing - what a size measured "in lines" (relative pen width) wants
+  Dim bandHeight(int line, Dim fallback) const;
+  Dim lineHeightAt(Point p, Dim fallback) const;
   // index of the line band containing p: band k is local y in [k*yr, (k+1)*yr)
   int line(Point p, Dim fallback) const;
   // local y of the top of band `line`
@@ -66,7 +109,34 @@ struct RulingFrame
   std::vector<Point> bandPolygon(int line, Dim x0, Dim x1, Dim fallback) const;
   // nearest grid point, in page coords; pitches <= 0 fall back to yr
   Point snapToGrid(Point p, Dim fallback) const;
+  // Skip Lines: every second line from `line` is a line, so a "line" is a text line plus the blank one
+  //  below it, starting with `line` as line 0
+  RulingFrame everyOtherLine(int line, Dim fallback) const;
 };
+
+// The uneven patch's gap rule (frozen: the file stores the user's marks, and this turns them into lines,
+//  so changing it moves every saved uneven patch's lines).  `marks` are the user's dots, one per line,
+//  as local y, ascending.  Each spacing between neighbouring marks is either one line or a gap of several:
+//  - a spacing is a *unit* if it is no more than LINE_GAP_UNIT_FACTOR times the smaller of its neighbouring
+//    spacings (a spacing with no neighbours is a unit).  The smallest spacing is always a unit.
+//  - any other spacing s is a gap candidate.  Its references are a, the nearest unit spacing before it, and
+//    b, the nearest after it (one side missing: that side takes the other's).  It holds n lines' worth of
+//    spacing: n is round(s/((a+b)/2)), clamped into [s/max(a,b), s/min(a,b)] when that range holds an
+//    integer (so the fill's mean pitch lies between a and b), and at least 1.  n == 1 is no gap.
+//  - a gap of n is filled with n spacings in arithmetic progression with mean s/n (so they sum to s: both
+//    marks stay exactly where they are), spread as widely as staying between a and b allows - from a to b
+//    exactly when s/n is their mean - so the spacing goes monotonically from the one before the gap to the
+//    one after it.
+//  Returns every line: the marks plus the filled-in ones.  Fewer than two marks: the marks.
+constexpr Dim LINE_GAP_UNIT_FACTOR = 1.6;
+std::vector<Dim> fillLineGaps(const std::vector<Dim>& marks);
+
+// Rule line detection for "Detect lines".  `profile` is a horizontal projection of the background inside a
+//  patch: darkness (0 white .. 1 black) averaged across each row, rows `rowStep` local units apart, row i
+//  covering local y [i*rowStep, (i+1)*rowStep).  Returns the detected lines' local y (to feed the patch as marks), ascending, or nothing when
+//  there is no clear periodic pattern of thin lines - detection is a proposal, never required.
+//  `reportOut`, when given, gets a one-line account of what was found and why it was accepted or not.
+std::vector<Dim> detectRuleLines(const std::vector<float>& profile, Dim rowStep, std::string* reportOut = NULL);
 
 // Where Insert Lines (ruled insert space held to Down) takes the text from.  `localY` is the press in a frame
 //  of single pitch `yr`; the result is the line (band) the moved text starts on, in that frame, and whether
@@ -144,15 +214,35 @@ struct RulingRegionParams
   bool opaque = true;          // paper-colored fill hides the page's ruling (or scan) behind it
   bool outline = false;        // a border in the rule color, a little heavier than a rule line
   bool axes = false;           // coordinate system: grid plus axes through origin (see AXIS_TICK_CELLS)
+  // Uneven lines: the user's line marks (dots), true local y from `origin`, ascending, the first at 0 (the
+  //  origin sits on the first mark, so an older build draws even lines at the median pitch from there).
+  //  Empty: even lines.  One mark only phases even lines through it.  Two or more: the lines are
+  //  fillLineGaps(lineMarks), held in `lineTable`, and yRuling is their median spacing.  Lined only.
+  std::vector<Dim> lineMarks;
+  std::shared_ptr<const UnevenLines> lineTable;
 
   bool isValid() const { return corners.size() >= 3; }
+  bool isUneven() const { return bool(lineTable); }
+  // Set the marks, as true local y relative to the current origin, in any order: sorted, a mark closer
+  //  than MIN_PITCH to the one before it dropped, the origin moved to the first, the table and yRuling
+  //  derived; a patch with marks is lined (no x ruling, dots, staff or axes).  Empty: back to even lines
+  //  at the current yRuling.
+  void setLineMarks(std::vector<Dim> marks);
+  // the derived state (lineTable, yRuling) from lineMarks as they are; sanitize() and transform() call it
+  void updateLineTable();
+  // all the region's rule lines in true local y (marks plus gap fill), empty when even
+  const std::vector<Dim>& unevenLineYs() const;
   // Clamp what came from a file or a peer to something drawable: finite numbers, and a pitch no finer
   //  than MIN_PITCH (a pitch of 1e-9 would otherwise ask for billions of lines).  A non-finite outline
   //  is cleared, which makes the params invalid.
   void sanitize();
   static constexpr Dim MIN_PITCH = 2;
   RulingFrame frame(const void* region = NULL) const
-      { return RulingFrame(origin, angle, xRuling, yRuling, dotRadius, region, staff); }
+  {
+    RulingFrame f(origin, angle, xRuling, yRuling, dotRadius, region, staff);
+    f.lines = lineTable;
+    return f;
+  }
   bool contains(Point p) const;
   // p itself when inside the outline, else the nearest point on it - what keeps a stroke begun in the
   //  region from leaving it
@@ -198,6 +288,9 @@ struct RulingRegionParams
 // serialization helpers for the __rr* attributes
 std::string serializeRegionPoints(const std::vector<Point>& points);
 void parseRegionPoints(const char* str, std::vector<Point>& points);
+// __rrlines / the wire's `lines`: the line marks, space separated
+std::string serializeRegionValues(const std::vector<Dim>& values);
+void parseRegionValues(const char* str, std::vector<Dim>& values);
 
 // Convert to Subpage (docs/agent/ruling-regions.md): a page of size innerW x innerH is put on a new page of
 //  at least pageW x pageH with ruling xRuling/yRuling.  The new page grows to hold it with `margin` on every
