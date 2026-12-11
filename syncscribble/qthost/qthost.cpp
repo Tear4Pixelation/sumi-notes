@@ -2368,6 +2368,19 @@ bool movePages(const int* pages, int count, int after, int* destOut)
   return true;
 }
 
+bool duplicatePages(const int* pages, int count, int* destOut)
+{
+  ScribbleDoc* doc = activeDoc();
+  std::vector<int> source = pageList(pages, count);
+  int dest = 0;
+  if(!doc || source.empty() || !doc->duplicatePages(source, &dest))
+    return false;
+  refreshAfterEdit(doc);
+  if(destOut)
+    *destOut = dest;
+  return true;
+}
+
 bool deletePages(const int* pages, int count)
 {
   ScribbleDoc* doc = activeDoc();

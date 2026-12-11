@@ -63,6 +63,11 @@ public:
   bool movePages(std::vector<int> pages, int after, int* destOut = NULL);
   // the page order movePages() produces, as old page numbers in their new order; empty if it is refused
   static std::vector<int> movedPageOrder(int npages, std::vector<int> pages, int after);
+  // Duplicate Page: a full copy of each listed page (any order, duplicates ignored) right after its original,
+  //  as one undo step - background / PDF image, ruling and patches, ink, layers, page tags, outline entry.
+  //  Fresh on the copy: Page::uid, and no link anchor (`__pageid` names one page; the copy gets its own on
+  //  its first link).  destOut gets the first copy's page number.  False if nothing valid was listed.
+  bool duplicatePages(std::vector<int> pages, int* destOut = NULL);
   // delete the listed pages as one undo step; deleting every page leaves one blank page, as deletePages()
   void deletePageList(const std::vector<int>& pages);
   // write the listed pages, in that order, to a new document at `path` (format by extension), with this
