@@ -91,6 +91,32 @@ std::vector<Point> capsulePolygon(Point a, Point b, Dim radius, int capSegs)
   return poly;
 }
 
+std::vector<Point> clipToConvex(const std::vector<Point>& subject, const std::vector<Point>& clip)
+{
+  Dim clipArea2 = 0;
+  for(size_t ii = 0, prev = clip.size() - 1; ii < clip.size(); prev = ii++)
+    clipArea2 += cross2(clip[prev], clip[ii]);
+  if(clip.size() < 3 || clipArea2 == 0)
+    return {};
+  const Dim winding = clipArea2 > 0 ? 1 : -1;
+  std::vector<Point> result = subject;
+  for(size_t ii = 0, prev = clip.size() - 1; ii < clip.size() && !result.empty(); prev = ii++) {
+    const Point edge0 = clip[prev], edgeDir = clip[ii] - clip[prev];
+    auto side = [&](Point pt) { return winding*cross2(edgeDir, pt - edge0); };
+    std::vector<Point> input;
+    input.swap(result);
+    for(size_t jj = 0, jprev = input.size() - 1; jj < input.size(); jprev = jj++) {
+      const Point from = input[jprev], to = input[jj];
+      const Dim sideFrom = side(from), sideTo = side(to);
+      if((sideFrom >= 0) != (sideTo >= 0))
+        result.push_back(from + (sideFrom/(sideFrom - sideTo))*(to - from));
+      if(sideTo >= 0)
+        result.push_back(to);
+    }
+  }
+  return result.size() >= 3 ? result : std::vector<Point>();
+}
+
 static Dim segLength(Point s0, Point s1) { return std::sqrt(dot2(s1 - s0, s1 - s0)); }
 
 // length of segment s0-s1 inside the polygon: cut it where it crosses the polygon's edges and test the

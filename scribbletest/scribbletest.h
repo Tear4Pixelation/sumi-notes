@@ -117,6 +117,11 @@ public:
   // the ruled stroke eraser takes whatever path select would; a scratch-out takes ink by the fraction of
   //  its length under it, not by where its box's centre is
   int eraseLikeSelectTest();
+  // every eraser (stroke, ruled, free, ruled free) hits exactly at the ink's edge at the size picked on the
+  //  options row, as path select does at its radius: thin, thick and pressure strokes, two zooms
+  int eraserEdgeTest();
+  // the ruled erasers leave ink of the line above or below that reaches into the pointer's line
+  int ruledEraseLineTest();
   int interactCullTest();
   // ruling regions: the ruled tools follow a (tilted) region's lines, the region stays below all ink and
   // out of reach of ink selection and erasers, moves with its ink, and survives undo, reload and sync

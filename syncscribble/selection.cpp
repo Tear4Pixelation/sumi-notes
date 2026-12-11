@@ -1388,9 +1388,9 @@ bool RuledSelector::ruledCannotHit(Element* s) const
 
 bool RuledSelector::selectHit(Element* s)
 {
-  // the ruled eraser takes everything under the pointer as path select would, whatever line or ruling the
-  //  ink belongs to
-  if(useSweep && sweep.hits(s))
+  // the ruled eraser takes what is under the pointer as path select would, if it belongs to the
+  //  pointer's line: ink of the line above or below reaching into it is left
+  if(useSweep && sweep.hits(s) && sweepOwns(s))
     return true;
   if(!rangeSet)
     return false;
@@ -1462,11 +1462,45 @@ void RuledSelector::selectRuled(Dim x0, int line0, Dim x1, int line1)
   bgDirty = true;
 }
 
-void RuledSelector::sweepTo(Point pos, Dim radius)
+void RuledSelector::setSweep(Point pos, Dim radius, int line0, int line1)
 {
   useSweep = true;
   sweep.advance(pos, radius, selection);
+  sweepLine0 = std::min(line0, line1);
+  sweepLine1 = std::max(line0, line1);
+}
+
+void RuledSelector::sweepTo(Point pos, Dim radius, int line0, int line1)
+{
+  setSweep(pos, radius, line0, line1);
+  clearRange();
   selection->doSelect();
+}
+
+void RuledSelector::clearRange()
+{
+  rangeSet = false;
+  selRange = RuledRange(MAX_DIM, MAX_DIM, MIN_DIM, MIN_DIM, 0, 0);
+}
+
+bool inkBelongsToLines(const RulingFrame& frame, int line0, int line1, Element* s)
+{
+  if(!(frame.yRuling > 0))
+    return true;
+  // the lines, the whole width: which column the ink is in does not matter, only its line
+  RuledRange lines(MIN_DIM, frame.yForLine(std::min(line0, line1), frame.yRuling), MAX_DIM,
+      frame.yForLine(std::max(line0, line1) + 1, frame.yRuling), frame.xRuling, frame.yRuling, frame);
+  return overlapRuled(lines, s);
+}
+
+bool RuledSelector::sweepOwns(Element* s) const
+{
+  const RulingFrame& f = selection->ruling;
+  if(!(f.yRuling > 0))
+    return true;
+  if(sameRulingOnly && f.region != selection->page->regionAt(s->com()))
+    return false;
+  return inkBelongsToLines(f, sweepLine0, sweepLine1, s);
 }
 
 void RuledSelector::selectRuled(const RuledRange& range)

@@ -23,6 +23,7 @@
 #include "topbar.h"  // topBarStateTest
 #include "screenshot.h"  // imageCropTest
 #include "addpagemenu.h"  // addPageLayoutTest
+#include "erasegeom.h"  // eraserEdgeTest
 #include "usvg/svgwriter.h"
 #include "miniz/miniz_zip.h"
 
@@ -5950,8 +5951,7 @@ int ScribbleTest::eraserHitTest()
   const Point left(100, 300), right(700, 300);  // a long line: two points, 600 apart
   for(int mode : {MODE_ERASESTROKE, MODE_ERASEFREE}) {
     const char* name = mode == MODE_ERASESTROKE ? "stroke eraser" : "free eraser";
-    const Dim r = (mode == MODE_ERASESTROKE ? ScribbleArea::ERASESTROKE_RADIUS
-        : ScribbleArea::ERASEFREE_RADIUS)/scribbleArea->mZoom;
+    const Dim r = ScribbleArea::ERASER_RADIUS/scribbleArea->mZoom;
     char what[160];
 
     // crossing the middle of a long line in a single move, far from both of its points
@@ -5991,7 +5991,7 @@ int ScribbleTest::eraserHitTest()
   fresh();
   line(left, right, 2*halfWidth);
   {
-    const Dim r = ScribbleArea::ERASEFREE_RADIUS/scribbleArea->mZoom;
+    const Dim r = ScribbleArea::ERASER_RADIUS/scribbleArea->mZoom;
     sweep(MODE_ERASEFREE, Point(400, 300), Point(400, 301));
     Dim gapLeft = MAX_DIM, gapRight = -MAX_DIM;
     for(Element* s : page->children()) {
@@ -6011,12 +6011,14 @@ int ScribbleTest::eraserHitTest()
 }
 
 // The default eraser is the ruled stroke eraser, which took a stroke only if the stroke's centre was on the
-//  pointer's line and its box reached the x the pointer had reached - so ink right under the eraser was
-//  left whenever it belonged to the next line or the pointer stopped at its edge, while path select (the
+//  pointer's line and its box reached the x the pointer had reached - so ink of the pointer's line right
+//  under the eraser was left when the pointer stopped at its edge or tapped it, while path select (the
 //  same capsule test the stroke eraser uses) took it.  Each case runs path select, then the ruled eraser,
-//  over the same ink with the same motion: whatever was selected must be erased.  The scratch-out took
-//  ink by its box's centre; it now takes it by the fraction of its length inside the hull.  Against the
-//  old code the "next line", "edge" and "tap" checks and both scratch-out "length" checks fail.
+//  over the same ink with the same motion: whatever was selected must be erased - for ink of the pointer's
+//  own line.  Ink of the next line under the eraser is selected but not erased (ruledEraseLineTest()).
+//  The scratch-out took ink by its box's centre; it now takes it by the fraction of its length inside the
+//  hull.  Against the code before f65f7a2 the "edge" and "tap" checks and both scratch-out "length" checks
+//  fail.
 int ScribbleTest::eraseLikeSelectTest()
 {
   int nbad = 0;
@@ -6059,9 +6061,9 @@ int ScribbleTest::eraseLikeSelectTest()
   };
 
   scribbleDoc->cfg->set("greedyRuledErase", 1);
-  const Dim r = ScribbleArea::ERASESTROKE_RADIUS/scribbleArea->mZoom;
+  const Dim r = ScribbleArea::ERASER_RADIUS/scribbleArea->mZoom;
   const Dim halfWidth = 1;
-  struct Case { const char* name; std::vector<Point> ink; Point from, to; };
+  struct Case { const char* name; std::vector<Point> ink; Point from, to; bool sameLine; };
   fresh();
   const RulingFrame frame = page->pageFrame();
   const Dim pitch = frame.yrulingOr(Page::BLANK_Y_RULING);
@@ -6071,16 +6073,17 @@ int ScribbleTest::eraseLikeSelectTest()
   const Dim edgeX = 400 - halfWidth - 0.6*r;
   const Case cases[] = {
     // a short upright stroke from line 6 into line 7, its centre on line 6, crossed in line 7
+    //  - selected, but the ruled eraser leaves it: it belongs to line 6
     {"crossing the part of a stroke on the next line", {onLine(6, 0.3, 400), onLine(6, 1.5, 400)},
-        onLine(6, 1.3, 360), onLine(6, 1.3, 440)},
+        onLine(6, 1.3, 360), onLine(6, 1.3, 440), false},
     // an upright stroke reached only with the eraser's edge, the pointer stopping short of it
     {"stopping with the eraser's edge on a stroke", {onLine(6, 0.3, 400), onLine(6, 0.8, 400)},
-        onLine(6, 0.5, 340), onLine(6, 0.5, edgeX)},
+        onLine(6, 0.5, 340), onLine(6, 0.5, edgeX), true},
     // a tap on a stroke
-    {"tapping a stroke", {onLine(6, 0.5, 380), onLine(6, 0.5, 420)}, onLine(6, 0.5, 400), onLine(6, 0.5, 400)},
+    {"tapping a stroke", {onLine(6, 0.5, 380), onLine(6, 0.5, 420)}, onLine(6, 0.5, 400), onLine(6, 0.5, 400), true},
     // and one clear of the ink, which neither may take
     {"passing clear of a stroke", {onLine(6, 0.3, 400), onLine(6, 0.8, 400)},
-        onLine(6, 0.5, 340), onLine(6, 0.5, 400 - halfWidth - 1.5*r)},
+        onLine(6, 0.5, 340), onLine(6, 0.5, 400 - halfWidth - 1.5*r), true},
   };
   for(const Case& testcase : cases) {
     char what[200];
@@ -6092,9 +6095,9 @@ int ScribbleTest::eraseLikeSelectTest()
     polyline(testcase.ink, 2*halfWidth);
     sweep(MODE_ERASERULED, testcase.from, testcase.to);
     bool erased = page->strokeCount() == 0;
-    snprintf(what, sizeof(what), "%s: the ruled eraser erases what path select selects (selected %d, erased %d)",
-        testcase.name, selected, erased);
-    check(selected == erased, what);
+    snprintf(what, sizeof(what), "%s: the ruled eraser erases what path select selects%s (selected %d, erased %d)",
+        testcase.name, testcase.sameLine ? "" : " - unless it is another line's", selected, erased);
+    check(testcase.sameLine ? selected == erased : !erased, what);
     bool clear = std::strcmp(testcase.name, "passing clear of a stroke") == 0;
     snprintf(what, sizeof(what), "%s: path select %s it", testcase.name, clear ? "does not take" : "takes");
     check(selected != clear, what);
@@ -6134,6 +6137,222 @@ int ScribbleTest::eraseLikeSelectTest()
   check(contains(ring), "scratch-out: a ring around it, with none of its length under it, is left (length, not box centre)");
   check(contains(grazed), "scratch-out: a stroke it grazes (under 2% of its length) is left");
 
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
+// The eraser's hitbox is the ink: every eraser mode takes (or cuts) a stroke when the ring the user sees -
+//  the eraser size picked on its options row - reaches the ink, and not before, exactly as path select does
+//  at its radius.  Each case draws a real stroke (thin, thick, pressure), then taps or sweeps parallel to
+//  it at 0.95 and at 1.05 of the radius from the ink, measured against the stroke's own flattened geometry
+//  (not the eraser's test), at zoom 1 and 2, and at both the default size (7, path select's radius) and the
+//  large one (12).  Against the old code: the stroke and ruled erasers ignored the size (always 7), so every
+//  "inside" check at size 12 fails; the ruled eraser's range took the stroke on a sweep well clear of it
+//  (it reached the line's x range), and the ruled free eraser cut the whole row - the "outside" checks fail.
+int ScribbleTest::eraserEdgeTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: eraser edge: %s\n", what); }
+  };
+  MainWindow* win = ScribbleApp::win;
+  if(!win) {
+    printf("eraser edge: no main window, skipped\n");
+    return 0;
+  }
+  auto at = [&](Point pagept, int ev, Dim pressure) {
+    Point scr = scribbleArea->dimToScreen(scribbleArea->pageDimToDim(pagept));
+    ie(scr.x, scr.y, pressure, pen, ev);
+    return scr;
+  };
+  Page* page = NULL;
+  auto contains = [&](Element* target) {
+    for(Element* s : page->children())
+      if(s == target) return true;
+    return false;
+  };
+  // distance from the segment a-b to the ink of s: the flattened path in page coordinates, less half the
+  //  stroke width for a stroked path; a filled outline's closing edges count
+  auto inkDistance = [](Element* s, Point a, Point b) {
+    SvgNode* node = s->node;
+    const Path2D& path = *static_cast<SvgPath*>(node)->path();
+    Path2D flat = path.isSimple() ? path : path.toFlat();
+    Transform2D tf = node->totalTransform();
+    if(!tf.isIdentity())
+      flat.transform(tf);
+    bool stroked = node->getColorAttr("stroke", Color::NONE) != Color::NONE;
+    bool filled = node->getColorAttr("fill", Color::NONE) != Color::NONE;
+    Dim halfWidth = stroked ? node->getFloatAttr("stroke-width", 1)*tf.avgScale()/2 : 0;
+    Dim best2 = MAX_DIM;
+    int subpathStart = 0;
+    for(int ii = 0; ii < flat.size(); ++ii) {
+      if(ii == 0 || flat.command(ii) == Path2D::MoveTo) {
+        if(ii > 0 && filled)
+          best2 = std::min(best2, segmentDist2(a, b, flat.point(ii - 1), flat.point(subpathStart)));
+        subpathStart = ii;
+        best2 = std::min(best2, segmentDist2(a, b, flat.point(ii), flat.point(ii)));
+      }
+      else
+        best2 = std::min(best2, segmentDist2(a, b, flat.point(ii - 1), flat.point(ii)));
+    }
+    if(filled && flat.size() > 0)
+      best2 = std::min(best2, segmentDist2(a, b, flat.point(flat.size() - 1), flat.point(subpathStart)));
+    return std::sqrt(best2) - halfWidth;
+  };
+  // the y above the stroke at which a horizontal segment from x0 to x1 is `target` from its ink
+  auto yAtDistance = [&](Element* s, Dim x0, Dim x1, Dim target) {
+    Dim far = s->bbox().top - 4*target - 20, near = s->bbox().center().y;
+    for(int ii = 0; ii < 60; ++ii) {
+      Dim mid = (far + near)/2;
+      if(inkDistance(s, Point(x0, mid), Point(x1, mid)) > target)
+        far = mid;
+      else
+        near = mid;
+    }
+    return (far + near)/2;
+  };
+
+  struct Ink { const char* name; ScribblePen pen; bool pressure; };
+  const Ink inks[] = {
+    {"thin", ScribblePen(Color::BLACK, 1, ScribblePen::TIP_ROUND), false},
+    {"thick", ScribblePen(Color::BLACK, 10, ScribblePen::TIP_ROUND), false},
+    {"pressure", ScribblePen(Color::BLACK, 8, ScribblePen::TIP_ROUND | ScribblePen::WIDTH_PR, 0.8, 2), true},
+  };
+  struct Tool { const char* name; int mode; };
+  const Tool tools[] = { {"path select", MODE_SELECTPATH}, {"stroke eraser", MODE_ERASESTROKE},
+      {"ruled eraser", MODE_ERASERULED}, {"free eraser", MODE_ERASEFREE}, {"ruled free eraser", MODE_ERASEFREERULED} };
+  // the options row's size presets (mainwindow.cpp ERASER_RADII) by index, and path select's radius
+  const int sizeIndex[] = {1, 2};
+  const Dim sizeRadius[] = {7, 12};
+  const Dim selectRadius = 7;
+  // line 4 of a 40 pitch ruling (160..200), right of the 100 margin
+  PageProperties ruled(768, 1024, 0, 40, 100);
+  const Dim inkY = 190, inkLeft = 150, inkRight = 350;
+  const Dim prevZoom = scribbleArea->getZoom();
+  scribbleDoc->cfg->set("greedyRuledErase", 1);
+
+  for(int sizeIdx = 0; sizeIdx < 2; ++sizeIdx) {
+    win->setEraserWidth(sizeIndex[sizeIdx]);
+    for(const Ink& ink : inks) {
+      for(Dim zoom : {Dim(1), Dim(2)}) {
+        for(const Tool& tool : tools) {
+          if(tool.mode == MODE_SELECTPATH && sizeIdx > 0)
+            continue;  // its radius is not the eraser's
+          const Dim radius = (tool.mode == MODE_SELECTPATH ? selectRadius : sizeRadius[sizeIdx])/zoom;
+          for(int tap = 0; tap < 2; ++tap) {
+            for(int inside = 0; inside < 2; ++inside) {
+              scribbleDoc->newDocument();
+              scribbleDoc->setPageProperties(&ruled, true, false, false, false);
+              page = scribbleArea->currPage;
+              scribbleArea->setZoom(zoom);
+              scribbleMode->setMode(MODE_STROKE);
+              scribbleDoc->app->setPen(ink.pen);
+              for(Dim x = inkLeft; x <= inkRight; x += 5) {
+                Dim pressure = ink.pressure ? 0.3 + 0.7*std::sin(M_PI*(x - inkLeft)/(inkRight - inkLeft)) : 1;
+                at(Point(x, inkY), x == inkLeft ? press : INPUTEVENT_MOVE, pressure);
+              }
+              at(Point(inkRight, inkY), release, ink.pressure ? 0.3 : 1);
+              Element* stroke = page->strokeCount() == 1 ? *page->children().begin() : NULL;
+              char what[240];
+              snprintf(what, sizeof(what), "%s stroke at zoom %g: drawn as one stroke", ink.name, zoom);
+              if(!stroke) {
+                check(false, what);
+                continue;
+              }
+              const Dim x0 = tap ? 250 : 220, x1 = tap ? 250 : 280;
+              const Dim fraction = inside ? 0.95 : 1.05;
+              const Dim y = yAtDistance(stroke, x0, x1, fraction*radius);
+              scribbleMode->setMode(tool.mode);
+              Point scr0 = at(Point(x0, y), press, 1);
+              Point scr1 = scr0;
+              if(!tap)
+                scr1 = at(Point(x1, y), INPUTEVENT_MOVE, 1);
+              at(Point(x1, y), release, 1);
+              bool onScreen = scr0.x > 0 && scr1.x < scribbleArea->getViewWidth() && scr0.y > 0
+                  && scr0.y < scribbleArea->getViewHeight();
+              bool hit = tool.mode == MODE_SELECTPATH
+                  ? scribbleArea->currSelection && scribbleArea->currSelection->count() > 0 : !contains(stroke);
+              snprintf(what, sizeof(what), "%s, size %g, %s stroke, zoom %g, %s %s the ink's edge (%.2f r): %s",
+                  tool.name, sizeRadius[sizeIdx], ink.name, zoom, tap ? "tap" : "sweep", inside ? "inside" : "outside",
+                  fraction, inside ? "hits" : "misses");
+              check(onScreen && hit == bool(inside), what);
+              scribbleDoc->clearSelection();
+            }
+          }
+        }
+      }
+    }
+  }
+  win->setEraserWidth(1);
+  scribbleArea->setZoom(prevZoom);
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
+// On ruled paper the ruled erasers take only ink of the pointer's line: a descender of the line above or an
+//  ascender of the line below reaching into it is left, though the eraser passes right over it; a tall
+//  stroke crossing the line belongs to it and goes.  The line is the one ruled select gives the ink (com for
+//  a stroke under 1.75 lines tall).  Against the old code (f65f7a2: the ruled eraser took whatever its
+//  capsule touched, whatever line it belonged to; the ruled free eraser cut whatever lay in the row) the
+//  "descender" and "ascender" checks of both fail.
+int ScribbleTest::ruledEraseLineTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: ruled erase line: %s\n", what); }
+  };
+  auto at = [&](Point pagept, int ev) {
+    Point scr = scribbleArea->dimToScreen(scribbleArea->pageDimToDim(pagept));
+    ie(scr.x, scr.y, 0, pen, ev);
+  };
+  Page* page = NULL;
+  auto polyline = [&](const std::vector<Point>& pts) {
+    SvgPath* node = new SvgPath();
+    node->path()->moveTo(pts.front());
+    for(size_t ii = 1; ii < pts.size(); ++ii)
+      node->path()->lineTo(pts[ii]);
+    node->setAttr<color_t>("fill", Color::NONE);
+    setSvgStrokeColor(node, Color::BLACK);
+    node->setAttr<float>("stroke-width", 2);
+    node->setAttr<int>("stroke-linecap", Painter::RoundCap);
+    node->addClass(Element::STROKE_PEN_CLASS);
+    Element* s = new Element(node);
+    page->addStroke(s);
+    return s;
+  };
+  auto contains = [&](Element* target) {
+    for(Element* s : page->children())
+      if(s == target) return true;
+    return false;
+  };
+  scribbleDoc->cfg->set("greedyRuledErase", 1);
+  for(int mode : {MODE_ERASERULED, MODE_ERASEFREERULED}) {
+    const char* name = mode == MODE_ERASERULED ? "ruled eraser" : "ruled free eraser";
+    char what[200];
+    scribbleDoc->newDocument();
+    PageProperties ruled(768, 1024, 0, 40, 100);
+    scribbleDoc->setPageProperties(&ruled, true, false, false, false);
+    page = scribbleArea->currPage;
+    scribbleArea->resetZoom();
+    // pitch 40: line 5 is 200..240; the eraser runs along it at 225
+    Element* own = polyline({Point(300, 225), Point(360, 226)});
+    Element* descender = polyline({Point(200, 170), Point(201, 222)});  // line 4's (com 196), into line 5
+    Element* ascender = polyline({Point(250, 275), Point(251, 228)});  // line 6's (com 251.5), into line 5
+    Element* tall = polyline({Point(420, 170), Point(421, 280)});  // 110 tall: lines 4 to 6
+    scribbleMode->setMode(mode);
+    at(Point(180, 225), press);
+    for(Dim x = 190; x <= 440; x += 10)
+      at(Point(x, 225), INPUTEVENT_MOVE);
+    at(Point(440, 225), release);
+    snprintf(what, sizeof(what), "%s: the line's own stroke under the eraser is erased", name);
+    check(!contains(own), what);
+    snprintf(what, sizeof(what), "%s: a tall stroke crossing the line is erased", name);
+    check(!contains(tall), what);
+    snprintf(what, sizeof(what), "%s: a descender of the line above reaching into the line is left", name);
+    check(contains(descender), what);
+    snprintf(what, sizeof(what), "%s: an ascender of the line below reaching into the line is left", name);
+    check(contains(ascender), what);
+  }
   scribbleDoc->newDocument();
   return nbad;
 }
@@ -7750,6 +7969,8 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += shapeSnapTest();
   nUnitFailed += eraserHitTest();
   nUnitFailed += eraseLikeSelectTest();
+  nUnitFailed += eraserEdgeTest();
+  nUnitFailed += ruledEraseLineTest();
   nUnitFailed += interactCullTest();
   nUnitFailed += rulingRegionTest();
   nUnitFailed += subpageTest();
