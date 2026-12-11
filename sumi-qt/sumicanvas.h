@@ -474,7 +474,12 @@ public:
   int scanRevision() const { return m_scanRevision; }
   Q_INVOKABLE QVariantMap scanState() const;
   Q_INVOKABLE bool scanQuadValid(const QVariantList& quad) const;
-  Q_INVOKABLE void scanSetQuad(const QVariantList& quad);
+  Q_INVOKABLE void scanSetQuad(const QVariantList& quad, const QVariantList& edgeBend = QVariantList());
+  // curved sides: the outline to draw and the sides' middle handles (photo pixels) for these corners and bends,
+  //  and the bend that puts a side's handle nearest a photo point
+  Q_INVOKABLE QVariantList scanOutline(const QVariantList& quad, const QVariantList& edgeBend) const;
+  Q_INVOKABLE QVariantList scanEdgeHandles(const QVariantList& quad, const QVariantList& edgeBend) const;
+  Q_INVOKABLE qreal scanEdgeBendFor(const QVariantList& quad, int edge, const QPointF& point) const;
   Q_INVOKABLE void scanSetFilter(int filter);             // the whole set's
   Q_INVOKABLE void scanRotate(const QVariantList& indices);
   Q_INVOKABLE void scanBack();

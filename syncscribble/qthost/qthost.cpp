@@ -2703,6 +2703,7 @@ bool scanState(ScanState* out)
   for(int i = 0; i < 4; ++i) {
     out->quad[2*i] = float(model.quad[i].x);
     out->quad[2*i + 1] = float(model.quad[i].y);
+    out->edgeBend[i] = float(model.edgeBend[i]);
   }
   out->filter = model.filter;
   out->pendingCount = int(model.pending.size());
@@ -2748,7 +2749,13 @@ bool scanQuadValid(const float* quadXY)
   return isConvexQuad(quad);
 }
 
-void scanSetQuad(const float* quadXY)
+static void bendsFromArray(const float* edgeBend, real* bends)
+{
+  for(int i = 0; i < 4; ++i)
+    bends[i] = edgeBend ? std::min(MAX_EDGE_BEND, std::max(-MAX_EDGE_BEND, real(edgeBend[i]))) : 0;
+}
+
+void scanSetQuad(const float* quadXY, const float* edgeBend)
 {
   if(!scanSession || !scanSession->model.hasPhoto())
     return;
@@ -2760,9 +2767,47 @@ void scanSetQuad(const float* quadXY)
     corner.x = std::min(real(model.source.width), std::max(real(0), corner.x));
     corner.y = std::min(real(model.source.height), std::max(real(0), corner.y));
   }
-  if(isConvexQuad(quad))
+  if(isConvexQuad(quad)) {
     std::copy(quad, quad + 4, model.quad);
+    bendsFromArray(edgeBend, model.edgeBend);
+  }
   scanChanged();
+}
+
+int scanOutline(const float* quadXY, const float* edgeBend, int samplesPerEdge, float* outlineXY, int maxPoints)
+{
+  Point quad[4];
+  real bends[4];
+  quadFromXY(quadXY, quad);
+  bendsFromArray(edgeBend, bends);
+  std::vector<Point> outline;
+  bentQuadOutline(quad, bends, samplesPerEdge, &outline);
+  int count = std::min(maxPoints, int(outline.size()));
+  for(int i = 0; i < count; ++i) {
+    outlineXY[2*i] = float(outline[i].x);
+    outlineXY[2*i + 1] = float(outline[i].y);
+  }
+  return count;
+}
+
+void scanEdgeHandles(const float* quadXY, const float* edgeBend, float* handlesXY)
+{
+  Point quad[4];
+  real bends[4];
+  quadFromXY(quadXY, quad);
+  bendsFromArray(edgeBend, bends);
+  for(int edge = 0; edge < 4; ++edge) {
+    Point handle = edgeHandlePoint(quad, bends, edge);
+    handlesXY[2*edge] = float(handle.x);
+    handlesXY[2*edge + 1] = float(handle.y);
+  }
+}
+
+float scanEdgeBendFor(const float* quadXY, int edge, float x, float y)
+{
+  Point quad[4];
+  quadFromXY(quadXY, quad);
+  return float(edgeBendForPoint(quad, edge, Point(x, y)));
 }
 
 // the set's filter, redone on every pending page from its photo (a set is nearly always one kind of paper)

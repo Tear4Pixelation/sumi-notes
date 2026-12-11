@@ -23,12 +23,14 @@ T.Popup {
     property int photoWidth: 1
     property int photoHeight: 1
     property var quad: []                // the corners in photo pixels, clockwise from the top left
+    // how far each side bows out (+) or in (-): top, right, bottom, left; 0 straight (a curved page)
+    property var edgeBend: [0, 0, 0, 0]
     property int filter: 1
     property int pendingCount: 0
     property int editIndex: -1           // reviewing a page reopened from the grid
     property bool asPage: false
     property var selected: []            // the grid's picked pages (indices), cleared whenever it is shown
-    property int dragIndex: -1
+    property int dragIndex: -1           // 0-3 a corner, 4-7 the middle handle of side dragIndex - 4
 
     readonly property bool cornersStep: step === 1
     readonly property bool gridStep: step === 2
@@ -49,8 +51,10 @@ T.Popup {
         photoRevision = state.photoRevision
         photoWidth = Math.max(1, state.photoWidth)
         photoHeight = Math.max(1, state.photoHeight)
-        if (dragIndex < 0)
+        if (dragIndex < 0) {
             quad = state.quad.map(corner => Qt.point(corner.x, corner.y))
+            edgeBend = state.edgeBend ? state.edgeBend.slice() : [0, 0, 0, 0]
+        }
         filter = state.filter
         pendingCount = state.pendingCount
         editIndex = state.editIndex
@@ -158,18 +162,25 @@ T.Popup {
             readonly property real originX: (width - dialog.photoWidth * imageScale) / 2
             readonly property real originY: (height - dialog.photoHeight * imageScale) / 2
             function toWidget(point) { return Qt.point(originX + point.x * imageScale, originY + point.y * imageScale) }
-            readonly property var outlinePath: {
-                const path = dialog.quad.map(corner => toWidget(corner))
-                if (path.length > 0)
-                    path.push(path[0])
-                return path
+            // the outline with its curved sides and each side's middle handle, from the core (ulib's curve
+            //  model), redone live while a corner or a side is dragged
+            readonly property var outlinePath: dialog.quad.length === 4
+                ? dialog.canvas.scanOutline(dialog.quad, dialog.edgeBend).map(point => toWidget(point)) : []
+            readonly property var edgeHandles: dialog.quad.length === 4
+                ? dialog.canvas.scanEdgeHandles(dialog.quad, dialog.edgeBend) : []
+            // corners 0-3, then the side handles 4-7, all in photo pixels
+            function handlePoint(index) { return index < 4 ? dialog.quad[index] : edgeHandles[index - 4] }
+            function setEdgeBend(edge, bend) {
+                const bends = dialog.edgeBend.slice()
+                bends[edge] = bend
+                dialog.edgeBend = bends
             }
-            // a press anywhere grabs the nearest corner, so the finger never has to land on the handle
-            function nearestCorner(local) {
+            // a press anywhere grabs the nearest handle, corner or side, so the finger never has to land on it
+            function nearestHandle(local) {
                 let best = 0
                 let bestDistance = Infinity
-                for (let i = 0; i < dialog.quad.length; ++i) {
-                    const handle = toWidget(dialog.quad[i])
+                for (let i = 0; i < dialog.quad.length + edgeHandles.length; ++i) {
+                    const handle = toWidget(handlePoint(i))
                     const distance = Math.hypot(handle.x - local.x, handle.y - local.y)
                     if (distance < bestDistance) {
                         bestDistance = distance
@@ -220,11 +231,38 @@ T.Popup {
                 }
             }
 
-            // the magnifier while a corner is dragged, on the side away from it (the finger covers the corner)
+            // each side's middle handle: dragged, it bends the side (along its normal) for a curved page
+            Repeater {
+                model: photoArea.edgeHandles
+                Rectangle {
+                    required property var modelData
+                    required property int index
+                    readonly property point center: photoArea.toWidget(modelData)
+                    x: center.x - Tokens.scanHandleRadius
+                    y: center.y - Tokens.scanHandleRadius
+                    width: 2 * Tokens.scanHandleRadius
+                    height: width
+                    radius: width / 2
+                    color: Qt.alpha(Tokens.scanHandle, index + 4 === dialog.dragIndex ? 1 : Tokens.scanHandleRestOpacity)
+                    border.width: Tokens.scanHandleBorder
+                    border.color: Tokens.scanOutline
+                    // a bar along the side, so it reads as "pull this side" rather than as another corner
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Tokens.scanEdgeHandleMarkLength
+                        height: Tokens.scanEdgeHandleMarkWidth
+                        radius: height / 2
+                        color: Tokens.scanOutline
+                        rotation: index % 2 === 0 ? 0 : 90
+                    }
+                }
+            }
+
+            // the magnifier while a handle is dragged, on the side away from it (the finger covers the handle)
             Rectangle {
                 id: loupe
                 visible: dialog.dragIndex >= 0
-                readonly property point corner: dialog.dragIndex >= 0 ? dialog.quad[dialog.dragIndex] : Qt.point(0, 0)
+                readonly property point corner: dialog.dragIndex >= 0 ? photoArea.handlePoint(dialog.dragIndex) : Qt.point(0, 0)
                 readonly property bool cornerOnRight: photoArea.toWidget(corner).x > photoArea.width / 2
                 x: cornerOnRight ? Tokens.scanLoupeInset : photoArea.width - width - Tokens.scanLoupeInset
                 y: Tokens.scanLoupeInset
@@ -274,8 +312,8 @@ T.Popup {
                     if (dialog.quad.length !== 4)
                         return
                     pressPoint = Qt.point(mouse.x, mouse.y)
-                    dialog.dragIndex = photoArea.nearestCorner(pressPoint)
-                    cornerStart = dialog.quad[dialog.dragIndex]
+                    dialog.dragIndex = photoArea.nearestHandle(pressPoint)
+                    cornerStart = photoArea.handlePoint(dialog.dragIndex)
                 }
                 onPositionChanged: mouse => {
                     if (dialog.dragIndex < 0)
@@ -284,6 +322,12 @@ T.Popup {
                     const moved = Qt.point(
                         Math.min(dialog.photoWidth, Math.max(0, cornerStart.x + (mouse.x - pressPoint.x) * factor)),
                         Math.min(dialog.photoHeight, Math.max(0, cornerStart.y + (mouse.y - pressPoint.y) * factor)))
+                    // a side's handle only bends its side: the core projects the point onto the side's normal
+                    if (dialog.dragIndex >= 4) {
+                        const edge = dialog.dragIndex - 4
+                        photoArea.setEdgeBend(edge, dialog.canvas.scanEdgeBendFor(dialog.quad, edge, moved))
+                        return
+                    }
                     const corners = dialog.quad.slice()
                     corners[dialog.dragIndex] = moved
                     if (dialog.canvas.scanQuadValid(corners))
@@ -293,11 +337,52 @@ T.Popup {
                     if (dialog.dragIndex < 0)
                         return
                     dialog.dragIndex = -1
-                    dialog.canvas.scanSetQuad(dialog.quad)
+                    dialog.canvas.scanSetQuad(dialog.quad, dialog.edgeBend)
                 }
                 onCanceled: {
                     dialog.dragIndex = -1
-                    dialog.canvas.scanSetQuad(dialog.quad)
+                    dialog.canvas.scanSetQuad(dialog.quad, dialog.edgeBend)
+                }
+            }
+
+            // a bent side's reset: a small chip just inside its handle that straightens the side again; above
+            //  the drag area, so a tap on it is not a drag
+            Repeater {
+                model: photoArea.edgeHandles
+                T.Button {
+                    id: straightenButton
+                    required property var modelData
+                    required property int index
+                    readonly property point handle: photoArea.toWidget(modelData)
+                    // inward: toward the opposite side's handle
+                    readonly property point opposite: photoArea.edgeHandles.length === 4
+                        ? photoArea.toWidget(photoArea.edgeHandles[(index + 2) % 4]) : handle
+                    readonly property real inwardLength: Math.max(1, Math.hypot(opposite.x - handle.x, opposite.y - handle.y))
+                    readonly property real offset: Tokens.scanHandleRadius + Tokens.scanEdgeResetGap + width / 2
+                    visible: dialog.dragIndex < 0 && dialog.edgeBend[index] !== 0
+                    width: Tokens.scanEdgeResetSize
+                    height: width
+                    x: handle.x + (opposite.x - handle.x) / inwardLength * offset - width / 2
+                    y: handle.y + (opposite.y - handle.y) / inwardLength * offset - height / 2
+                    Accessible.name: qsTr("Straighten this side")
+                    onClicked: {
+                        photoArea.setEdgeBend(index, 0)
+                        dialog.canvas.scanSetQuad(dialog.quad, dialog.edgeBend)
+                    }
+                    background: Rectangle {
+                        radius: width / 2
+                        color: straightenButton.pressed ? Tokens.scanEdgeResetPressed : Tokens.scanEdgeReset
+                        border.width: Tokens.scanHandleBorder
+                        border.color: Tokens.scanOutline
+                    }
+                    contentItem: Item {
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "straighten"
+                            size: Tokens.scanEdgeResetIconSize
+                            color: Tokens.scanEdgeResetIcon
+                        }
+                    }
                 }
             }
         }
