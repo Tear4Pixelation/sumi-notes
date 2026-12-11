@@ -3094,6 +3094,13 @@ static bool quadToArray(const QVariantList& quad, float* out)
   return true;
 }
 
+// a side's bend for each of the four sides; anything else is straight
+static void bendsToArray(const QVariantList& edgeBend, float* out)
+{
+  for(int i = 0; i < 4; ++i)
+    out[i] = i < edgeBend.size() ? edgeBend[i].toFloat() : 0;
+}
+
 QVariantMap SumiCanvas::scanState() const
 {
   SumiHost::ScanState state;
@@ -3102,7 +3109,10 @@ QVariantMap SumiCanvas::scanState() const
   QVariantList quad;
   for(int i = 0; i < 4; ++i)
     quad.append(QPointF(state.quad[2 * i], state.quad[2 * i + 1]));
-  return {{QStringLiteral("step"), state.step}, {QStringLiteral("photoRevision"), int(state.photoRevision)},
+  QVariantList edgeBend;
+  for(int i = 0; i < 4; ++i)
+    edgeBend.append(qreal(state.edgeBend[i]));
+  return {{QStringLiteral("edgeBend"), edgeBend}, {QStringLiteral("step"), state.step}, {QStringLiteral("photoRevision"), int(state.photoRevision)},
       {QStringLiteral("photoWidth"), state.photoWidth}, {QStringLiteral("photoHeight"), state.photoHeight},
       {QStringLiteral("quad"), quad}, {QStringLiteral("filter"), state.filter},
       {QStringLiteral("pendingCount"), state.pendingCount}, {QStringLiteral("editIndex"), state.editIndex},
@@ -3115,13 +3125,50 @@ bool SumiCanvas::scanQuadValid(const QVariantList& quad) const
   return m_ready && quadToArray(quad, corners) && SumiHost::scanQuadValid(corners);
 }
 
-void SumiCanvas::scanSetQuad(const QVariantList& quad)
+void SumiCanvas::scanSetQuad(const QVariantList& quad, const QVariantList& edgeBend)
 {
-  float corners[8];
+  float corners[8], bends[4];
   if(!coreAvailable() || !quadToArray(quad, corners))
     return;
-  SumiHost::scanSetQuad(corners);
+  bendsToArray(edgeBend, bends);
+  SumiHost::scanSetQuad(corners, bends);
   syncFromCore();
+}
+
+QVariantList SumiCanvas::scanOutline(const QVariantList& quad, const QVariantList& edgeBend) const
+{
+  static const int SAMPLES_PER_EDGE = 24;
+  float corners[8], bends[4];
+  if(!m_ready || !quadToArray(quad, corners))
+    return {};
+  bendsToArray(edgeBend, bends);
+  float outlineXY[2 * (4 * SAMPLES_PER_EDGE + 1)];
+  const int count = SumiHost::scanOutline(corners, bends, SAMPLES_PER_EDGE, outlineXY, 4 * SAMPLES_PER_EDGE + 1);
+  QVariantList outline;
+  for(int i = 0; i < count; ++i)
+    outline.append(QPointF(outlineXY[2 * i], outlineXY[2 * i + 1]));
+  return outline;
+}
+
+QVariantList SumiCanvas::scanEdgeHandles(const QVariantList& quad, const QVariantList& edgeBend) const
+{
+  float corners[8], bends[4], handlesXY[8];
+  if(!m_ready || !quadToArray(quad, corners))
+    return {};
+  bendsToArray(edgeBend, bends);
+  SumiHost::scanEdgeHandles(corners, bends, handlesXY);
+  QVariantList handles;
+  for(int i = 0; i < 4; ++i)
+    handles.append(QPointF(handlesXY[2 * i], handlesXY[2 * i + 1]));
+  return handles;
+}
+
+qreal SumiCanvas::scanEdgeBendFor(const QVariantList& quad, int edge, const QPointF& point) const
+{
+  float corners[8];
+  if(!m_ready || !quadToArray(quad, corners))
+    return 0;
+  return SumiHost::scanEdgeBendFor(corners, edge, float(point.x()), float(point.y()));
 }
 
 void SumiCanvas::scanSetFilter(int filter)

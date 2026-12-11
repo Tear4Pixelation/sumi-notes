@@ -650,6 +650,16 @@ QtObject {
     // a dragged corner moves this fraction of the pointer's travel (ScanCornerWidget's DRAG_RATIO): placed more
     //  finely than a finger points, and never under the finger.  Making it 1 undoes both.
     readonly property real scanDragRatio: 0.4
+    // curved sides: each side's middle handle (a corner handle with a bar along the side) and the chip that
+    //  straightens a bent side again, just inside its handle (document-scanning.md "Curved pages")
+    readonly property int scanEdgeHandleMarkLength: 12
+    readonly property int scanEdgeHandleMarkWidth: 3
+    readonly property int scanEdgeResetSize: 36        // a touch target, larger than the handle it sits by
+    readonly property int scanEdgeResetGap: 6          // between the handle and the chip
+    readonly property int scanEdgeResetIconSize: 20
+    readonly property color scanEdgeReset: cropHandle
+    readonly property color scanEdgeResetPressed: dialogContainer
+    readonly property color scanEdgeResetIcon: cropOutline
     readonly property int scanLoupeSize: 150           // the magnifier while a corner is dragged (ugui LOUPE_SIZE)
     readonly property real scanLoupeZoom: 3            // logical px per photo px (ugui LOUPE_ZOOM)
     readonly property int scanLoupeInset: 8            // from the image area's top and side

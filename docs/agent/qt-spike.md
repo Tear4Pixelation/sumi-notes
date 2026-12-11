@@ -925,6 +925,9 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
   (`scanQuadValid` = the core's `isConvexQuad`), clamped to the photo. The quad is local while dragging and sent
   on release (`scanSetQuad`). The magnifier (150 px, 3 logical px per photo px, crosshair) sits on the side away
   from the corner, as ugui's loupe.
+- **Curved pages**: a middle handle per side bends it, a straighten chip resets a bent side; the flattening is a
+  Coons patch in the homography's rectified space, so straight sides are unchanged (document-scanning.md
+  "Curved pages").
 - **Look**: header with Back (when the core allows it) / title ("Page N" on the review, "Scan Document [as
   Page]" on the grid) / close; the photo or grid on its own `scanBackdrop` surface; the bottom row is Retake left
   (review only) and Done right with space between (the ugui rule). The grid is the Pages view's selection look

@@ -614,6 +614,7 @@ struct ScanState {
   unsigned int photoRevision;   // a new number for every photo shown on the corner step
   int photoWidth, photoHeight;  // the photo being edited, 0 on the grid
   float quad[8];                // its corners in photo pixels, x, y clockwise from the top left
+  float edgeBend[4];            // how far each side bows out (+) or in, top, right, bottom, left; 0 straight
   int filter;                   // ScanFilter: 0 Original, 1 Color document, 2 Greyscale, 3 Black and white
   int pendingCount;             // pages waiting in the set
   int editIndex;                // the pending page this review redoes (reopened, or its Retake), -1 for a new one
@@ -625,7 +626,15 @@ bool scanPhoto(ThumbnailSink sink, void* context);
 bool scanThumbnail(int index, ThumbnailSink sink, void* context);
 // a quad (photo pixels, 4 x, y pairs) that would not fold over itself: a drag to anything else is refused
 bool scanQuadValid(const float* quadXY);
-void scanSetQuad(const float* quadXY);
+// the corners and the sides' bends (4, as ScanState; NULL keeps them straight)
+void scanSetQuad(const float* quadXY, const float* edgeBend);
+// curved sides (ulib imagewarp.h): the outline to draw, samplesPerEdge segments for each bent side, as x, y
+//  pairs from the top left and closed; returns the number of points written (at most maxPoints)
+int scanOutline(const float* quadXY, const float* edgeBend, int samplesPerEdge, float* outlineXY, int maxPoints);
+// each side's middle handle in photo pixels (4 x, y pairs)
+void scanEdgeHandles(const float* quadXY, const float* edgeBend, float* handlesXY);
+// the bend that puts side `edge`'s handle nearest (x, y): it moves along the side's normal, clamped
+float scanEdgeBendFor(const float* quadXY, int edge, float x, float y);
 // the set's filter: every pending page is redone from its photo, and the next photos take it
 void scanSetFilter(int filter);
 void scanRotate(const int* indices, int count);  // a quarter turn clockwise for these pending pages
