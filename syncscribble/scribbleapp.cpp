@@ -1435,6 +1435,8 @@ void ScribbleApp::appSuspending()
     if(doc->document && doc->getActiveMode() == MODE_NONE)
       CrashJournal::flush(doc);
   }
+  // on disk before the full save starts (the worker writes it; crashjournal.cpp)
+  CrashJournal::waitForWrites();
   // save if modified or multiple file doc (to save view position)
   for(ScribbleDoc* doc : scribbleDocs) {
     if(doc->nViews > 0 && (doc->isModified() || doc->cfg->Bool("saveUnmodified") || doc->document->isEmptyFile())) {
@@ -1456,6 +1458,7 @@ void ScribbleApp::appSuspending()
   saveConfig();
   if(!disableConfigSave)
     cfg->saveConfigFile(cfgFile.c_str(), true);
+  CrashJournal::waitForWrites();  // nothing left half done when the app is suspended
 }
 
 /// clipboard ///

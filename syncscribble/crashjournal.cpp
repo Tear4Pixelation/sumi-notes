@@ -1,7 +1,14 @@
 #include "crashjournal.h"
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
+#include <thread>
 #include "atomicfile.h"
 #include "document.h"
 #include "scribbledoc.h"
@@ -14,10 +21,90 @@
 
 double CrashJournal::lastWriteMs = 0;
 size_t CrashJournal::lastWriteBytes = 0;
+static std::atomic<long long> lastFlushMicros(0);
+// bumped by the worker when a write fails: the UI side then forgets which snapshots it believes are on disk
+static std::atomic<unsigned int> writeFailures(0);
 
 static const char* MANIFEST_NAME = "manifest.xml";
 // a journal (or one set aside because it no longer matched its file) older than this is removed
 static constexpr Timestamp MAX_AGE_SECS = 60*24*3600;
+
+// One thread does every file operation of every journal - writes, fsyncs, renames, removals, moves - in the
+//  order they were asked for, so a removal after a full save can never be overtaken by an older write that
+//  would bring the journal back.  The UI thread only serializes (the page tree is not thread safe); the
+//  fsyncs, which are most of a write's cost, happen here.  Replay and anything else that reads the journal
+//  folder waits for it to be idle first.
+class JournalWorker
+{
+public:
+  static JournalWorker& get() { static JournalWorker worker; return worker; }
+
+  void post(std::function<void()> task)
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      tasks.push_back(std::move(task));
+      if(!thread.joinable())
+        thread = std::thread([this]() { run(); });
+    }
+    wake.notify_all();
+  }
+
+  void waitIdle()
+  {
+    std::unique_lock<std::mutex> lock(mutex);
+    idle.wait(lock, [this]() { return tasks.empty() && !busy; });
+  }
+
+  // at exit: whatever was asked for is done before the process goes
+  ~JournalWorker()
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      stopping = true;
+    }
+    wake.notify_all();
+    if(thread.joinable())
+      thread.join();
+  }
+
+private:
+  void run()
+  {
+    std::unique_lock<std::mutex> lock(mutex);
+    for(;;) {
+      wake.wait(lock, [this]() { return stopping || !tasks.empty(); });
+      if(tasks.empty())
+        return;  // stopping, and nothing left
+      std::function<void()> task = std::move(tasks.front());
+      tasks.pop_front();
+      busy = true;
+      lock.unlock();
+      task();
+      lock.lock();
+      busy = false;
+      if(tasks.empty())
+        idle.notify_all();
+    }
+  }
+
+  std::mutex mutex;
+  std::condition_variable wake, idle;
+  std::deque<std::function<void()>> tasks;
+  std::thread thread;
+  bool busy = false;
+  bool stopping = false;
+};
+
+void CrashJournal::waitForWrites()
+{
+  JournalWorker::get().waitIdle();
+}
+
+double CrashJournal::lastFlushMs()
+{
+  return lastFlushMicros.load()/1000.0;
+}
 
 static bool journalEnabled(ScribbleDoc* sd)
 {
@@ -59,10 +146,17 @@ std::string CrashJournal::journalDir(const std::string& docPath)
       (unsigned long long)UndoPersist::keyHash(UndoPersist::docKey(docPath))));
 }
 
-static void removeJournalDir(const std::string& dirPath)
+static void removeJournalDirNow(const std::string& dirPath)
 {
   if(!dirPath.empty() && FSPath(dirPath).exists())
     removeDir(FSPath(dirPath));
+}
+
+// on the worker, after any write still pending for it
+static void removeJournalDir(const std::string& dirPath)
+{
+  if(!dirPath.empty())
+    JournalWorker::get().post([dirPath]() { removeJournalDirNow(dirPath); });
 }
 
 // a journal that cannot be applied any more (its file was changed by something else, or it does not read)
@@ -71,8 +165,8 @@ static void setAside(const std::string& dirPath, const char* why)
 {
   std::string aside = FSPath(dirPath).filePath() + fstring(".unused-%lld/", (long long)mSecSinceEpoch());
   PLATFORM_LOG("Crash journal %s not replayed (%s); kept as %s\n", dirPath.c_str(), why, aside.c_str());
-  if(!moveFile(FSPath(dirPath), FSPath(aside)))
-    removeJournalDir(dirPath);
+  if(!moveFile(FSPath(FSPath(dirPath).filePath()), FSPath(FSPath(aside).filePath())))
+    removeJournalDirNow(dirPath);
 }
 
 void CrashJournal::tick(ScribbleDoc* sd, int64_t nowMs)
@@ -112,12 +206,17 @@ bool CrashJournal::write(ScribbleDoc* sd)
   std::string dirPath = journalDir(docPath);
   if(!sd->isModified()) {
     // undone back to the saved state: the file is the document again
-    if(state.written || FSPath(dirPath).exists())
-      removeJournalDir(dirPath);
+    removeJournalDir(dirPath);
     state.written = false;
     state.snapshots.clear();
     state.writtenStamp = current;
     return true;
+  }
+  // a write the worker could not finish: nothing it was to write can be assumed to be there
+  unsigned int failures = writeFailures.load();
+  if(failures != state.failuresSeen) {
+    state.snapshots.clear();
+    state.failuresSeen = failures;
   }
   if(state.baseFingerprint.empty())
     state.baseFingerprint = UndoPersist::fingerprint(docPath);
@@ -132,11 +231,9 @@ bool CrashJournal::write(ScribbleDoc* sd)
   if(historyResult == UndoPersist::HISTORY_BUSY)
     return false;
 
-  if(!createPath(FSPath(dirPath))) {
-    PLATFORM_LOG("Cannot create crash journal folder %s\n", dirPath.c_str());
-    return false;
-  }
   static const long long runId = mSecSinceEpoch();
+  struct FileJob { std::string name; std::string data; };
+  std::vector<FileJob> pageJobs;
   size_t bytesWritten = 0;
   pugi::xml_document manifest;
   pugi::xml_node header = manifest.append_child("journal");
@@ -157,8 +254,7 @@ bool CrashJournal::write(ScribbleDoc* sd)
     // a changed (or new) page: its snapshot, written once per revision of the page
     auto known = state.snapshots.find(page->uid);
     std::string fileName;
-    if(known != state.snapshots.end() && known->second.revision == page->revision
-        && FSPath(dirPath, known->second.fileName).exists())
+    if(known != state.snapshots.end() && known->second.revision == page->revision)
       fileName = known->second.fileName;
     else {
       MemStream pageSvg;
@@ -167,11 +263,8 @@ bool CrashJournal::write(ScribbleDoc* sd)
         return false;
       }
       fileName = fstring("p%u-%u-%llx.svg", page->uid, page->revision, runId);
-      if(!AtomicFileStream::writeFile(FSPath(dirPath, fileName).c_str(), pageSvg.data(), pageSvg.size())) {
-        PLATFORM_LOG("Crash journal: writing %s failed\n", fileName.c_str());
-        return false;
-      }
       bytesWritten += pageSvg.size();
+      pageJobs.push_back({fileName, std::string(pageSvg.data(), pageSvg.size())});
     }
     keptSnapshots[page->uid] = {page->revision, fileName};
     pageNode.append_attribute("file") = fileName.c_str();
@@ -194,22 +287,38 @@ bool CrashJournal::write(ScribbleDoc* sd)
   if(historyResult == UndoPersist::HISTORY_WRITTEN)
     text << historyText;
   std::string manifestText = text.str();
-  // the manifest last, atomically: until it is renamed into place the previous one (and the snapshots it
-  //  names, none of which is removed before this) is the journal
-  if(!AtomicFileStream::writeFile(FSPath(dirPath, MANIFEST_NAME).c_str(), manifestText)) {
-    PLATFORM_LOG("Crash journal: writing the manifest of %s failed\n", dirPath.c_str());
-    return false;
-  }
   bytesWritten += manifestText.size();
-  // snapshots the new manifest does not name (older revisions, pages since deleted or saved), and temp
-  //  files a kill left behind
   std::set<std::string> referenced;
   for(auto& entry : keptSnapshots)
     referenced.insert(entry.second.fileName);
-  for(const std::string& name : lsDirectory(FSPath(dirPath))) {
-    if(name != MANIFEST_NAME && !referenced.count(name))
-      removeFile(FSPath(dirPath, name).path);
-  }
+
+  // the files, on the worker: snapshots first, then the manifest, atomically - until it is renamed into place
+  //  the previous one (and the snapshots it names, none of which is removed before this) is the journal
+  auto pageJobsShared = std::make_shared<std::vector<FileJob>>(std::move(pageJobs));
+  auto manifestShared = std::make_shared<std::string>(std::move(manifestText));
+  JournalWorker::get().post([dirPath, pageJobsShared, manifestShared, referenced]() {
+    auto flushStart = std::chrono::steady_clock::now();
+    auto failed = [&](const char* what) {
+      PLATFORM_LOG("Crash journal: %s in %s failed\n", what, dirPath.c_str());
+      writeFailures.fetch_add(1);
+    };
+    if(!createPath(FSPath(dirPath)))
+      return failed("creating the folder");
+    for(const FileJob& job : *pageJobsShared) {
+      if(!AtomicFileStream::writeFile(FSPath(dirPath, job.name).c_str(), job.data))
+        return failed("writing a page snapshot");
+    }
+    if(!AtomicFileStream::writeFile(FSPath(dirPath, MANIFEST_NAME).c_str(), *manifestShared))
+      return failed("writing the manifest");
+    // snapshots the new manifest does not name (older revisions, pages since deleted or saved), and temp
+    //  files a kill left behind
+    for(const std::string& name : lsDirectory(FSPath(dirPath))) {
+      if(name != MANIFEST_NAME && !referenced.count(name))
+        removeFile(FSPath(dirPath, name).path);
+    }
+    lastFlushMicros = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - flushStart).count();
+  });
   state.snapshots = std::move(keptSnapshots);
   state.journalPath = docPath;
   state.written = true;
@@ -220,15 +329,23 @@ bool CrashJournal::write(ScribbleDoc* sd)
   return true;
 }
 
-bool CrashJournal::replay(ScribbleDoc* sd)
+bool CrashJournal::replay(ScribbleDoc* sd, bool loadedCleanly)
 {
   if(!journalEnabled(sd))
     return false;
+  // a journal this run is still writing (a tab reopened right after it was unloaded) must be complete first
+  waitForWrites();
   std::string docPath = sd->fileName();
   std::string dirPath = journalDir(docPath);
   std::string manifestPath = FSPath(dirPath, MANIFEST_NAME).path;
   if(dirPath.empty() || !FSPath(manifestPath).exists())
     return false;
+  // a file that loaded with errors (a page that does not parse, LOAD_NONFATAL): its pages may not be the ones
+  //  the journal indexes.  Not applied - and moved out of the way, or the next write would replace it
+  if(!loadedCleanly) {
+    setAside(dirPath, "the file did not load cleanly");
+    return false;
+  }
   Document* document = sd->document;
 
   std::string text;
@@ -384,9 +501,11 @@ void CrashJournal::documentMoved(const std::string& from, const std::string& to)
   std::string source = journalDir(from), dest = journalDir(to);
   if(source.empty() || dest.empty() || source == dest)
     return;
-  removeJournalDir(dest);
-  if(FSPath(source).exists())
-    moveFile(FSPath(FSPath(source).filePath()), FSPath(FSPath(dest).filePath()));
+  JournalWorker::get().post([source, dest]() {
+    removeJournalDirNow(dest);
+    if(FSPath(source).exists())
+      moveFile(FSPath(FSPath(source).filePath()), FSPath(FSPath(dest).filePath()));
+  });
 }
 
 void CrashJournal::documentDeleted(const std::string& path)
@@ -402,11 +521,13 @@ void CrashJournal::cleanup()
   if(cleaned || UndoPersist::dir.empty())
     return;
   cleaned = true;
+  std::string undoDir = UndoPersist::dir;
+  JournalWorker::get().post([undoDir]() {
   Timestamp now = mSecSinceEpoch()/1000;
-  for(const std::string& name : lsDirectory(FSPath(UndoPersist::dir))) {
+  for(const std::string& name : lsDirectory(FSPath(undoDir))) {
     if(name.find(".journal") == std::string::npos)
       continue;
-    FSPath journal = FSPath(UndoPersist::dir).child(name);
+    FSPath journal = FSPath(undoDir).child(name);
     if(!isDirectory(journal.c_str()))
       continue;
     std::string dirPath = journal.filePath() + "/";
@@ -415,4 +536,5 @@ void CrashJournal::cleanup()
     if(now - mtime > MAX_AGE_SECS)
       removeDir(FSPath(dirPath));
   }
+  });
 }

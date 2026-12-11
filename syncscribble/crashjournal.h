@@ -36,6 +36,7 @@ struct JournalState
   uint64_t writtenStamp = 0;
   int64_t changedAtMs = 0;
   bool written = false;
+  unsigned int failuresSeen = 0;  // the worker's failure count when last looked at
 };
 
 class CrashJournal
@@ -56,7 +57,7 @@ public:
   // the document was opened: replay a journal written against exactly this file.  Called by
   //  ScribbleDoc::openDocument() after the file is loaded; true if one was replayed (the undo history is
   //  then restored from the journal, and the sidecar must not be applied on top)
-  static bool replay(ScribbleDoc* sd);
+  static bool replay(ScribbleDoc* sd, bool loadedCleanly);
   // the document was opened and no journal replayed: the file as loaded is the base
   static void documentOpened(ScribbleDoc* sd);
   // the document was saved to its file: the file is the new base, and any journal for it - or for the path
@@ -71,9 +72,13 @@ public:
   // exposed for tests
   static std::string journalDir(const std::string& docPath);
   static constexpr int FORMAT_VERSION = 1;
-  // timing of the last write, for measurements (BENCH builds and the test log it)
+  // the files are written by a worker thread (crashjournal.cpp, JournalWorker); this waits until it is idle
+  static void waitForWrites();
+  // timing of the last write, for measurements (the test logs them): the UI thread's part (serializing),
+  //  the bytes, and the worker's part (writing, fsync, rename)
   static double lastWriteMs;
   static size_t lastWriteBytes;
+  static double lastFlushMs();
 
 private:
   static uint64_t stamp(ScribbleDoc* sd);

@@ -26,7 +26,7 @@ more often?" That is what this is.
   theme, tags, and the current view position), then the undo history records exactly as the sidecar has them
   (`UndoPersist::writeHistory()`, references resolved against the document as it is at that moment, which is
   what replay rebuilds). The history obeys the sidecar's caps (50 steps, 4 MB, the page delete grace).
-- **When**: `ScribbleApp::journalTick()` runs every second (`JOURNAL_TICK_MS`) over every loaded document, the
+- **When** (in practice 2-3 s after the pen lifts): `ScribbleApp::journalTick()` runs every second (`JOURNAL_TICK_MS`) over every loaded document, the
   background tabs included. `CrashJournal::tick()` hashes a change stamp (each page's uid, revision and dirty
   count, the document's dirty count, the history position and step counts - all bumped by every edit, undo and
   redo) and writes once the stamp has been unchanged for `WRITE_DELAY_MS` (2 s) **and no action is in progress**
@@ -39,6 +39,12 @@ more often?" That is what this is.
   rename). Snapshots are written before the manifest that names them, and nothing the old manifest names is
   removed until the new one is in place, so at every instant the folder holds one complete journal. Files the
   manifest does not name (old revisions, pages since saved or deleted, temp files a kill left) are removed after.
+- **Off the UI thread**: the UI thread only serializes (the page tree is not thread safe) - pages to strings, the
+  manifest text. Every file operation (writes, fsyncs, renames, the removals after a save, moves, the age
+  cleanup) goes to one worker thread (`JournalWorker` in crashjournal.cpp), **in order**, so a removal after a
+  full save can never be overtaken by an older write that would bring the journal back. `replay()` waits for it
+  to be idle; so does `appSuspending()`, after the journal flush and again at its end. A failed write bumps a
+  counter, and the next write forgets which snapshots it believed were on disk and writes them again.
 - **Removed** when the file is saved (`CrashJournal::documentSaved()` from `ScribbleDoc::saveDocument()`, also
   for the path a Save As left), when the document is undone back to the saved state (the next tick finds it
   unmodified; `closeDocument()` does the same for an unmodified document right away), on Discard
@@ -54,6 +60,7 @@ more often?" That is what this is.
 tag summary is applied (the summary describes the file's pages by their index in the file), before anything
 reads the config, and only for an editing open (`scribbleMode`) that loaded cleanly.
 
+- The file must have loaded cleanly (`LOAD_OK`); otherwise the journal is set aside as below.
 - The header must match: format version, the **fingerprint of the file as it is now** (`UndoPersist::fingerprint`:
   size, mtime, first and last 64 KB) and the file's page count. A mismatch means the file was written by
   something else since (another device, a cloud client, an older build): the journal's pages cannot be put
@@ -84,14 +91,25 @@ document and could not be turned off without a restart (it is now removed and re
 
 ## Cost
 
-`crashJournalTest()` ends with a timing run - a 120 page `.svgz` with 12 lines of ink per page, one stroke
-drawn, then the journal write, a second write after one more stroke, and a full save - and prints
-`crash journal: 120 pages, one page changed: journal ... ms` to the test log. **Not yet run** (2026-12-11:
-running the app was not permitted in the session that wrote this); record the numbers here when it is.
+`crashJournalTest()` ends with a timing run: a 120 page `.svgz` with 12 lines of ink per page, one stroke
+drawn, then the journal write, a second write after one more stroke, and a full save. Measured 2026-12-11 in
+the **Debug build (-O0, ASan/UBSan)** under the build gate's CPU cap (`nice 19`, three cores, the machine busy) -
+so pessimistic by several times against a Release build:
 
-The write runs on the UI thread, 2 s after the last change and never during a stroke, so it cannot stall the pen
-mid-stroke; at these numbers it is below a frame at 60 Hz. A page heavy with images (a PDF page) costs its
-encoded size per write of a changed revision of it; unchanged pages cost nothing however large.
+| | UI thread | worker (write + fsync + rename) | bytes |
+|---|---|---|---|
+| 3 page doc, first write | 9.1 ms | 35.8 ms | 6.8 KB |
+| 120 pages, first write after one stroke | 8.8 ms | 16.2 ms | 13.7 KB |
+| 120 pages, next stroke | 23.1 ms | 23.0 ms | 13.9 KB |
+| 120 pages, full save (for comparison) | 230 ms, all on the UI thread | | |
+
+Before the worker the fsyncs ran on the UI thread too: 24-76 ms per write in the same build. The UI-thread part
+that is left is mostly `UndoPersist::writeHistory()` re-serializing up to 50 undo steps (it grows with the
+history, not the document) plus the changed page's SVG. It runs once, 2 s after the last change and never
+during a stroke, so it cannot cut into a stroke; a Release build should bring it to a few ms. If it ever
+matters, cache each step's text by its header (references shift only when pages are added, removed or
+reordered). A page heavy with images (a PDF page) costs its encoded size per write of a changed revision of it;
+unchanged pages cost nothing however large.
 
 ## Traps
 
@@ -105,6 +123,10 @@ encoded size per write of a changed revision of it; unchanged pages cost nothing
   written: a journal without its history would replay edits that cannot be undone. The tick tries again.
 - **Sync sessions**: the pages and config are journaled, the history is not (`HISTORY_REFUSED`, the sidecar's
   rule); replay then restores the edits without history.
+- **The journal state belongs to one document.** `closeDocument()` resets `ScribbleDoc::journal`, and only
+  removes a journal whose `journalPath` is the document being closed. Without both, the kill in the test
+  (`newDocument()`, then `openDocument()`) carried the old document's state into the untitled one, and closing
+  *that* one deleted the journal just before the reopen that should have replayed it.
 - **`newDocument()` is not a discard.** It closes the document (`closeDocument()`) without touching a journal
   of a modified document - which is how the test simulates a kill. Discard paths must call
   `CrashJournal::discard()`; one that does not makes the discarded edits come back on the next open (annoying,
@@ -115,15 +137,24 @@ encoded size per write of a changed revision of it; unchanged pages cost nothing
 ## Tests
 
 `ScribbleTest::crashJournalTest()`, on an `.svgz`: a saved three page document, then a stroke, the middle page
-deleted and a new page with ink; the journal is written (the untouched page stays unloaded, the file is not
+deleted and a new page with ink; the journal is written (the untouched page is named by index, the file is not
 touched, two snapshots), written again unchanged (no snapshot rewritten) and after one more stroke (only that
 page's snapshot replaced). The document is then dropped without a save (a kill) and reopened: the edits are back,
-modified, with every undo step; undoing them all gives the saved document - deleted page included - unmodified,
+modified, with every undo step; undoing the session's steps gives the saved document - deleted page included - unmodified,
 and redo comes back. A second kill loses nothing; a full save removes the journal and the file then has the
 edits; an undo back to the saved state removes the journal; Discard removes it; a file appended to by another
 program does not get the journal replayed onto it, which is kept aside. Then the timing above.
 
-Against the code before the journal (no replay) the reopened document would be the saved one, so "the
-reopened document has the edits...", "is modified", "the undo history comes back" and "a second kill loses
-nothing" must fail. **Neither this nor a pass has been run yet**, nor the end-to-end check (agent display, a
-stroke, wait 3 s, `kill -9` of the app, relaunch: the stroke is there and Ctrl+Z removes it).
+Results (2026-12-11, Debug build, `nice 19` on three cores): every check passes; the only failures in the run
+are `thumbnail renderer` (fails without this change too) and the usual thumbnail pixel diffs. With `replay()`
+returning false at its top - the old behaviour - 11 of its checks fail ("the reopened document has the edits",
+"is modified", "the undo history comes back", the undo/redo and second-kill checks, ...).
+
+**End to end** (agent display, Debug ugui app, scratch `--library`): a stroke, Ctrl+S (journal gone, sidecar
+written), two more strokes, the journal appeared ~4 s after the pen lifted (2 s quiet + up to 1 s tick
+granularity + the slow build); `kill -9` of the app's pid, the file unchanged (same md5); relaunch: "Recovered
+unsaved changes ... (1 pages, 3 undo steps)", both strokes there, Ctrl+Z removed the last one.
+
+Found on the way: a file that loads with errors (`LOAD_NONFATAL`, e.g. the `test1_in.html` fixture) is not
+replayed onto - its pages may not be the ones the journal indexes - and its journal used to be left in place,
+where the first write of the new session replaced it. It is now set aside (`replay(sd, loadedCleanly)`).

@@ -63,6 +63,7 @@
   <string name="tp_ephemeral">Ephemeral</string>
   <string name="save_prompt">The document has never been saved.\nWhat would you like to do?</string>
   <string name="save_unsaveddoc">Unsaved document</string>
+  <string name="journal_recovered">Recovered unsaved changes</string>
   <string name="docs_opencopy">Open Copy</string>
   <string name="docs_covertdocs">Convert Documents</string>
   <string name="docs_savehere">Save Here</string>

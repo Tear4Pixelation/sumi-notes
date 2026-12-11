@@ -504,8 +504,11 @@ void ScribbleDoc::closeDocument()
   // closed in the saved state: a journal left from before an undo back to it must not bring the undone
   //  edits back on the next open.  A document closed *modified* keeps its journal - that is a discard,
   //  which removes it itself (ScribbleApp::maybeSave), or a save that failed, whose edits it still holds
-  if(document && history && !isModified() && journal.written)
+  if(document && history && !isModified() && journal.written && journal.journalPath == fileName())
     CrashJournal::documentSaved(this);
+  // the state belongs to the document closed here: carried over to the next one (newDocument() after a
+  //  kill-like close), closing *that* one removed this document's journal
+  journal = JournalState();
   if(scribbleSync)
     delete scribbleSync;
   for(unsigned int ii = 0; ii < views.size(); ii++)
@@ -680,7 +683,7 @@ Document::loadresult_t ScribbleDoc::openDocument(IOStream* strm, bool delayload)
   }
   // unsaved edits a crash or kill cut off (docs/agent/crash-journal.md): after the summary above, which
   //  describes the file's pages by their index in the file, and before anything reads the config
-  bool journalReplayed = res == Document::LOAD_OK && scribbleMode && CrashJournal::replay(this);
+  bool journalReplayed = scribbleMode && CrashJournal::replay(this, res == Document::LOAD_OK);
   if(!journalReplayed)
     CrashJournal::documentOpened(this);
   loadConfig(false);
