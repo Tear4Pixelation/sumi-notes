@@ -126,6 +126,6 @@
     "pentagon",
     "format_line_spacing",
     "auto_fix",
-    "ink_eraser"
+    "ink_eraser", "colorize"
   ]
 }

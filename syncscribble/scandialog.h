@@ -28,6 +28,7 @@ struct PendingScan
   real edgeBend[4] = {0, 0, 0, 0};  // curved sides (imagewarp.h), kept so reopened corners keep them
   real edgeShift[4] = {0, 0, 0, 0};
   int filter = 0;
+  PaperColor paperColor;  // what it was rendered with: the set's pick at the time, or automatic
   int quarterTurns = 0;
   bool fromCamera = false;  // taken by the camera, not imported from a file or the photo library
   Image result{0, 0};  // flattened and filtered at output size: what gets inserted
@@ -58,8 +59,13 @@ public:
   void dropPhoto();
   // Retake: the photo is dropped, and a reopened page is replaced by the next photo's result
   void retake();
-  // redoes a pending page from its photo with another filter / rotation; only while no photo is being edited
-  bool restyle(int index, int newFilter, int newQuarterTurns);
+  // redoes a pending page from its photo with another filter / paper color / rotation; only while no photo
+  //  is being edited
+  bool restyle(int index, int newFilter, int newQuarterTurns, const PaperColor& newPaperColor);
+  // the pipette: the paper's color around (x, y) on the photo being edited (photo pixels) becomes the set's
+  //  paper color.  False with no photo or off it
+  bool pickPaper(real x, real y);
+  static bool samePaperColor(const PaperColor& a, const PaperColor& b);
   // drops the pending pages whose entry in `selected` is set
   void discard(const std::vector<char>& selected);
   // the pages in order, leaving the set empty
@@ -73,6 +79,9 @@ public:
   // where along each side its handle (the curve's peak) sits: 0 the middle, up to +-MAX_EDGE_SHIFT
   real edgeShift[4] = {0, 0, 0, 0};
   int filter = SCAN_COLOR;
+  // the set's paper color, picked with the pipette (picked = false: automatic).  Like the filter it is the
+  //  set's - one notebook is one paper - and only its tint is used, so the next photo's lighting does not matter
+  PaperColor paperColor;
   int quarterTurns = 0;
   bool fromCamera = false;  // of the photo being edited
   int editIndex = -1;  // the pending scan being redone, -1 for a new photo

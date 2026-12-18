@@ -410,6 +410,93 @@ static void testFlattenIllumination()
     checkTrue(pixelBytes(page, width, 120, 90)[0] < 100, "a dark printed area should stay dark");
   }
 
+  // 6b. a picked paper color (the scan dialog's pipette).  Without it, a page mostly covered by colored
+  //    paper takes that color for the paper's (the median of bright cells) and bleaches it white, and a light
+  //    picture passes the darkness test and is bleached too.  With it, both keep their color.
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 240, 236, 220);
+    multiplyRect(page, width, 0, 50, width, height, 255, 205, 215);  // pink paper, over 70% of the page
+    PaperColor picked = samplePaperColor(page.data(), width, height, width/2, 20, 6);
+    checkTrue(picked.picked && std::abs(picked.rgb[1] - 236) < 2, "samplePaperColor should read the paper");
+    std::vector<unsigned int> automatic = page;
+    flattenIllumination(automatic.data(), width, height, false);
+    flattenIllumination(page.data(), width, height, false, picked);
+    const unsigned char* pink = pixelBytes(page, width, 120, 120);
+    const unsigned char* paper = pixelBytes(page, width, 120, 20);
+    checkTrue(pink[0] > pink[1] + 30, "with a picked paper color, colored paper should keep its color");
+    checkTrue(paper[0] >= 245 && paper[2] >= 245, "with a picked paper color, the paper itself should be white");
+    // the case the pick exists for: if this starts passing without it, the pipette is no longer needed
+    const unsigned char* bleached = pixelBytes(automatic, width, 120, 120);
+    checkTrue(bleached[0] - bleached[1] < 10, "(baseline) without a pick, majority colored paper is bleached");
+  }
+  {
+    std::vector<unsigned int> page = makePlainPage(width, height, 240, 238, 232);
+    multiplyRect(page, width, 40, 40, 200, 150, 120, 190, 130);  // a light green picture, ~40% of the page
+    for(int blockX = 10; blockX + 6 < width; blockX += 20)
+      multiplyRect(page, width, blockX, 15, blockX + 4, 25, 40, 40, 160);  // blue ink above it
+    PaperColor picked = samplePaperColor(page.data(), width, height, 10, 170, 6);
+    flattenIllumination(page.data(), width, height, false, picked);
+    const unsigned char* picture = pixelBytes(page, width, 120, 95);
+    checkTrue(picture[0] < 150 && picture[1] > 170, "with a picked paper color, a light picture should keep its color");
+    if(!(picture[0] < 150 && picture[1] > 170))
+      printf("   picture came out %d,%d,%d\n", picture[0], picture[1], picture[2]);
+    const unsigned char* ink = pixelBytes(page, width, 12, 20);
+    checkTrue(ink[2] > ink[0] + 60 && ink[0] < 80, "a pick should not change how ink is flattened");
+  }
+  {
+    // colored paper over most of a page, the only plain paper a strip at the top: the light inside the colored
+    //  area is filled in from that strip, and must stay smooth however far from it.  A fill with a fixed reach
+    //  dropped to a global value past it, and the color came out in patches with hard edges
+    const int tallWidth = 240, tallHeight = 480;
+    std::vector<unsigned int> page = makePlainPage(tallWidth, tallHeight, 236, 226, 208);
+    multiplyRect(page, tallWidth, 0, 60, tallWidth, tallHeight, 255, 204, 215);
+    // a lamp to the right: the light falls to 60% at the left edge, which the strip at the top shows
+    for(int x = 0; x < tallWidth; ++x) {
+      float light = 255*(0.6f + 0.4f*x/(tallWidth - 1));
+      multiplyRect(page, tallWidth, x, 0, x + 1, tallHeight, light, light, light);
+    }
+    PaperColor picked = samplePaperColor(page.data(), tallWidth, tallHeight, tallWidth/2, 20, 6);
+    flattenIllumination(page.data(), tallWidth, tallHeight, false, picked);
+    int lowest = 255, highest = 0;
+    for(int y = 80; y < tallHeight; y += 4) {
+      for(int x = 0; x < tallWidth; x += 4) {
+        int green = pixelBytes(page, tallWidth, x, y)[1];
+        lowest = std::min(lowest, green);
+        highest = std::max(highest, green);
+      }
+    }
+    checkTrue(highest - lowest <= 10, "colored paper far from the plain paper should come out even, not in patches");
+    if(highest - lowest > 10)
+      printf("   colored paper's green ranged %d .. %d\n", lowest, highest);
+  }
+  {
+    // a yellow note on pink paper: where the two meet, a cell of mixed pink and yellow can match the picked
+    //  paper's tint, and was taken for plain paper - its pink tint then spread into the paper estimate around
+    //  it, and the pink beside the note came out white
+    std::vector<unsigned int> page = makePlainPage(width, height, 238, 228, 210);
+    multiplyRect(page, width, 0, 40, width, height, 255, 215, 248);     // pink (240, 192, 204) below a strip of paper
+    // the note (its own color, not a tint over the pink), with the soft edge a lens gives it
+    const float note[3] = {246, 234, 150};
+    for(int y = 80; y < 160; ++y) {
+      for(int x = 112; x < width; ++x) {
+        float cover = std::max(0.0f, std::min(1.0f, (x - 112)/12.0f));
+        unsigned char* pixel = pixelBytes(page, width, x, y);
+        for(int channel = 0; channel < 3; ++channel)
+          pixel[channel] = (unsigned char)(pixel[channel]*(1 - cover) + note[channel]*cover);
+      }
+    }
+    PaperColor picked = samplePaperColor(page.data(), width, height, width/2, 15, 6);
+    flattenIllumination(page.data(), width, height, false, picked);
+    int brightestPink = 0;
+    for(int y = 90; y < 150; y += 2) {
+      for(int x = 60; x < 108; x += 2)
+        brightestPink = std::max(brightestPink, int(pixelBytes(page, width, x, y)[1]));
+    }
+    checkTrue(brightestPink < 230, "pink beside a yellow note should stay pink");
+    if(brightestPink >= 230)
+      printf("   pink beside the note came out with green up to %d\n", brightestPink);
+  }
+
   // 7. alpha must be left alone
   {
     std::vector<unsigned int> page = makeShadedPage(width, height, true);

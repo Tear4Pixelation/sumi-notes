@@ -2985,6 +2985,9 @@ bool scanState(ScanState* out)
     out->edgeShift[i] = float(model.edgeShift[i]);
   }
   out->filter = model.filter;
+  out->paperPicked = model.paperColor.picked;
+  for(int channel = 0; channel < 3; ++channel)
+    out->paperRgb[channel] = model.paperColor.picked ? model.paperColor.rgb[channel] : 255;
   out->pendingCount = int(model.pending.size());
   // the pending page this review redoes: reopened, or replaced by a Retake of a reopened page
   out->editIndex = model.editIndex >= 0 ? model.editIndex : model.replaceIndex;
@@ -3155,17 +3158,18 @@ bool scanReport()
   return true;
 }
 
-// the set's filter on every pending page that has another (a set is nearly always one kind of paper); each is
-//  redone from its photo.  Not while a photo is in hand (restyle borrows its slot): the review defers this
-//  until its page is committed or dropped
+// the set's filter and paper color on every pending page that has another (a set is nearly always one kind of
+//  paper); each is redone from its photo.  Not while a photo is in hand (restyle borrows its slot): the review
+//  defers this until its page is committed or dropped
 static void applySetFilter()
 {
   ScanModel& model = scanSession->model;
   if(model.hasPhoto())
     return;
   for(int i = 0; i < int(model.pending.size()); ++i) {
-    if(model.pending[i].filter != model.filter)
-      model.restyle(i, model.filter, model.pending[i].quarterTurns);
+    const PendingScan& scan = model.pending[i];
+    if(scan.filter != model.filter || !ScanModel::samePaperColor(scan.paperColor, model.paperColor))
+      model.restyle(i, model.filter, scan.quarterTurns, model.paperColor);
   }
 }
 
@@ -3226,6 +3230,26 @@ void scanSetFilter(int filter)
   scanChanged();
 }
 
+// The pipette picks on the photo, so only on the review; the pages already in the set follow when the review
+//  is left, as for a filter picked there.  Clearing works on the grid too, and applies at once.
+bool scanPickPaper(float x, float y)
+{
+  if(!scanSession || scanSession->step != SCAN_CORNERS || !scanSession->model.pickPaper(x, y))
+    return false;
+  scanChanged();
+  return true;
+}
+
+void scanClearPaper()
+{
+  if(!scanSession || !scanSession->model.paperColor.picked)
+    return;
+  scanSession->model.paperColor = PaperColor();
+  if(scanSession->step == SCAN_GRID)
+    applySetFilter();
+  scanChanged();
+}
+
 void scanRotate(const int* indices, int count)
 {
   if(!scanSession)
@@ -3240,7 +3264,8 @@ void scanRotate(const int* indices, int count)
   for(int i = 0; i < count; ++i) {
     int index = indices[i];
     if(index >= 0 && index < int(model.pending.size()))
-      model.restyle(index, model.pending[index].filter, model.pending[index].quarterTurns + 1);
+      model.restyle(index, model.pending[index].filter, model.pending[index].quarterTurns + 1,
+          model.pending[index].paperColor);
   }
   scanChanged();
 }

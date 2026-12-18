@@ -626,7 +626,7 @@ Image ScanModel::render(int maxDimension, bool fast) const
     warpQuadRGBA(source.constPixels(), source.width, source.height,
         flattened.pixels(), dstw, dsth, quad, &pool);
   }
-  enhanceDocument(flattened.pixels(), dstw, dsth, ScanFilter(filter));
+  enhanceDocument(flattened.pixels(), dstw, dsth, ScanFilter(filter), paperColor);
 
   int turns = quarterTurns % 4;
   if(turns == 0)
@@ -649,6 +649,7 @@ bool ScanModel::commitCurrent()
   std::copy(edgeBend, edgeBend + 4, scan.edgeBend);
   std::copy(edgeShift, edgeShift + 4, scan.edgeShift);
   scan.filter = filter;
+  scan.paperColor = paperColor;
   scan.quarterTurns = quarterTurns;
   scan.fromCamera = fromCamera;
   // a supersampled warp of the whole result is a box-filtered downscale, so text does not alias
@@ -690,6 +691,7 @@ bool ScanModel::editPending(int index)
   std::copy(scan.edgeBend, scan.edgeBend + 4, edgeBend);
   std::copy(scan.edgeShift, scan.edgeShift + 4, edgeShift);
   filter = scan.filter;
+  paperColor = scan.paperColor;
   quarterTurns = scan.quarterTurns;
   fromCamera = scan.fromCamera;
   editIndex = index;
@@ -714,22 +716,46 @@ void ScanModel::retake()
 
 // the photo slot is borrowed (decoded, rendered at output size, released again), so the set's filter and
 //  rotation for the next photo are kept
-bool ScanModel::restyle(int index, int newFilter, int newQuarterTurns)
+bool ScanModel::restyle(int index, int newFilter, int newQuarterTurns, const PaperColor& newPaperColor)
 {
   if(hasPhoto())
     return false;
   int setFilter = filter;
+  PaperColor setPaperColor = paperColor;
   bool done = editPending(index);
   if(done) {
     filter = newFilter;
+    paperColor = newPaperColor;
     quarterTurns = newQuarterTurns % 4;
     done = commitCurrent();
     if(!done)
       dropPhoto();
   }
   filter = setFilter;
+  paperColor = setPaperColor;
   quarterTurns = 0;
   return done;
+}
+
+bool ScanModel::pickPaper(real x, real y)
+{
+  if(!hasPhoto())
+    return false;
+  // a few tenths of a percent of the photo: wider than a pen line, so the median is the paper's
+  int radius = std::max(2, std::max(source.width, source.height)/250);
+  PaperColor sample = samplePaperColor(source.constPixels(), source.width, source.height,
+      int(std::floor(x)), int(std::floor(y)), radius);
+  if(!sample.picked)
+    return false;
+  paperColor = sample;
+  return true;
+}
+
+bool ScanModel::samePaperColor(const PaperColor& a, const PaperColor& b)
+{
+  if(a.picked != b.picked)
+    return false;
+  return !a.picked || (a.rgb[0] == b.rgb[0] && a.rgb[1] == b.rgb[1] && a.rgb[2] == b.rgb[2]);
 }
 
 void ScanModel::discard(const std::vector<char>& selected)

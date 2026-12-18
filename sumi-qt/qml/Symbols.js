@@ -13,6 +13,7 @@ var codepoints = {
     "chevron_left": 0xE408,
     "chevron_right": 0xE409,
     "chevron_up": 0xE5CE,
+    "colorize": 0xE3B8,
     "density_medium": 0xEB9E,
     "expand_less": 0xE5CE,
     "expand_more": 0xE5CF,
