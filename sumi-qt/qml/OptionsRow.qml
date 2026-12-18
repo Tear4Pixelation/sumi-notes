@@ -174,32 +174,175 @@ ToolbarSegment {
     }
     signal settingsRequested(string pageId)
 
-    // the phone layout (user decision 2026-12-11): the pen's colour as one swatch, which opens the saved
-    //  colours (QuickSettingsMenu "colors"; the shapes row's swatch: the colour menu, as on the wide row), and
-    //  an options button opening everything else as one vertical menu (QuickSettingsMenu "options")
+    // the phone layout (user decisions 2026-12-11, 2026-12-18): the row keeps what fits in `availableWidth`
+    //  and one options button (end of the row) opens the rest as one vertical menu (QuickSettingsMenu).  What
+    //  stays goes by priority, not row order (user 2026-12-18): the pen's row keeps 1. a colour (always, even
+    //  when nothing else fits), 2. a thickness, 3. colours and thicknesses taken in turn up to three each,
+    //  4. the other settings (Center on Line, Draw Lines, Solid Tape, More / Help), then the remaining
+    //  thicknesses, 5. the remaining swatches and Add Color.  The colour and thickness the pen is on rank first,
+    //  so they are the ones kept.  The shapes row keeps its colour (always) and width first, the other rows go
+    //  in row order.  Kept items stay in row order.  Counted from tokens, never live widths (a pressed
+    //  button's spring would make the count oscillate, as FloatingToolbar's tool collapse notes).
     property bool compact: false
     readonly property bool full: !compact
-    BarButton {
-        id: compactSwatch
-        visible: options.compact && (options.stroke || options.mode === "shapes")
-        swatch: options.canvas.penColor
-        tooltip: options.canvas.translate("Color")
-        selected: quickMenu.visible && quickMenu.section === "colors"
-        onClicked: {
-            if (options.stroke)
-                quickMenu.toggle("colors", compactSwatch)
-            else
-                colorMenu.openFor(options, compactSwatch, "pen")
+    property real availableWidth: Number.POSITIVE_INFINITY
+
+    // every item the row can show: `groups` maps its key to its group (dividers sit between groups), `rowOrder`
+    //  lists the keys as the row lays them out, `ranked` in the order they stay on the row in
+    readonly property int selectedSwatch: {
+        const swatches = canvas.swatches || []
+        for (let i = 0; i < swatches.length; ++i) {
+            if (Qt.colorEqual(swatches[i], canvas.penColor))
+                return i
         }
+        return -1
     }
-    BarButton {
-        id: compactOptionsButton
-        visible: options.compact && options.mode !== ""
-        icon: "ic_menu_settings2"
-        tooltip: options.canvas.translate("Options")
-        selected: quickMenu.visible && quickMenu.section === "options"
-        onClicked: quickMenu.toggle("options", compactOptionsButton)
+    // the group each rowEntries index is in (dividers: the group after them), after `entryGroupBase`
+    readonly property int entryGroupBase: mode === "erase" ? 1 : 0
+    readonly property var entryGroups: {
+        const result = []
+        let group = entryGroupBase
+        for (const entry of rowEntries) {
+            if (entry.divider)
+                ++group
+            result.push(group)
+        }
+        return result
     }
+    function entryKey(entry) { return "entry:" + entry.name }
+    readonly property var collapseItems: {
+        const groups = {}
+        const rowOrder = []
+        const ranked = []
+        function add(key, group) {
+            groups[key] = group
+            rowOrder.push(key)
+        }
+        // [selected, the rest in order]: the one in use ranks first
+        function selectedFirst(count, selected) {
+            const order = []
+            if (selected >= 0 && selected < count)
+                order.push(selected)
+            for (let i = 0; i < count; ++i) {
+                if (i !== selected)
+                    order.push(i)
+            }
+            return order
+        }
+        if (stroke) {
+            const swatchCount = (canvas.swatches || []).length
+            const presetCount = (pen.presets || []).length
+            for (let i = 0; i < swatchCount; ++i)
+                add("swatch:" + i, 0)
+            add("add", 0)
+            for (let i = 0; i < presetCount; ++i)
+                add("preset:" + i, 1)
+            const others = []
+            if (pen.centerOffered)
+                others.push("center")
+            if (drawLinesOffered)
+                others.push("drawLines")
+            if (tapeActive)
+                others.push("tapeSolid")
+            if (!laserActive)
+                others.push("more")
+            for (const key of others)
+                add(key, 1)
+            if (!hasMore)
+                add("help", 2)
+
+            const colors = selectedFirst(swatchCount, selectedSwatch).map(i => "swatch:" + i)
+            const widths = selectedFirst(presetCount, canvas.penWidthSelected).map(i => "preset:" + i)
+            for (let i = 0; i < 3; ++i) {
+                if (i < colors.length)
+                    ranked.push(colors[i])
+                if (i < widths.length)
+                    ranked.push(widths[i])
+            }
+            for (const key of others)
+                ranked.push(key)
+            if (!hasMore)
+                ranked.push("help")
+            for (const key of widths.slice(3))
+                ranked.push(key)
+            for (const key of colors.slice(3))
+                ranked.push(key)
+            ranked.push("add")
+        } else if (mode !== "") {
+            if (mode === "erase")
+                add("eraserSize", 0)
+            rowEntries.forEach((entry, index) => {
+                if (!entry.divider)
+                    add(entryKey(entry), entryGroups[index])
+            })
+            const lastEntryGroup = entryGroups.length > 0 ? entryGroups[entryGroups.length - 1] : entryGroupBase
+            const shapeGroup = lastEntryGroup + 1
+            if (mode === "shapes") {
+                add("shapeColor", shapeGroup)
+                add("shapeWidth", shapeGroup)
+            }
+            if (hasToolSettings)
+                add("toolMore", mode === "shapes" ? shapeGroup : lastEntryGroup)
+            if (!hasMore)
+                add("help", shapeGroup + 1)
+            if (mode === "shapes")
+                ranked.push("shapeColor", "shapeWidth")
+            for (const key of rowOrder) {
+                if (!ranked.includes(key))
+                    ranked.push(key)
+            }
+        }
+        return { groups: groups, rowOrder: rowOrder, ranked: ranked }
+    }
+    // the width a row of these keys takes, with the options button when `withOverflow`
+    function rowWidthFor(keys, withOverflow) {
+        const groupsUsed = []
+        for (const key of keys) {
+            const group = collapseItems.groups[key]
+            if (!groupsUsed.includes(group))
+                groupsUsed.push(group)
+        }
+        const dividers = Math.max(0, groupsUsed.length - 1)
+        // a Divider is 1 + 2 * spacing wide, and the row's spacing comes once more beside it
+        return Tokens.toolbarWidthFor(keys.length + (withOverflow ? 1 : 0))
+            + dividers * (1 + 3 * Tokens.buttonSpacing)
+    }
+    // the keys on the row (all of them unless compact)
+    readonly property var shownKeys: {
+        const items = collapseItems
+        if (!compact || rowWidthFor(items.rowOrder, false) <= availableWidth)
+            return items.rowOrder
+        const kept = []
+        for (const key of items.ranked) {
+            if (rowWidthFor(kept.concat([key]), true) > availableWidth)
+                break
+            kept.push(key)
+        }
+        // a colour always stays: the pen's and the shapes' rows rank it first
+        if (kept.length === 0 && items.ranked.length > 0 && (stroke || mode === "shapes"))
+            kept.push(items.ranked[0])
+        return kept
+    }
+    readonly property bool collapsed: shownKeys.length < collapseItems.rowOrder.length
+    function shows(key) { return shownKeys.includes(key) }
+    // a divider before `group`: on the wide row as it always was, on the phone only where items of
+    //  its own and an earlier group are both kept; `modeHasIt` is the wide row's condition
+    function dividerShown(group, modeHasIt) {
+        if (!modeHasIt)
+            return false
+        if (full)
+            return true
+        let before = false
+        let after = false
+        for (const key of shownKeys) {
+            if (collapseItems.groups[key] < group)
+                before = true
+            else
+                after = true
+        }
+        return before && after
+    }
+
     QuickSettingsMenu {
         id: quickMenu
         row: options
@@ -216,11 +359,12 @@ ToolbarSegment {
     // the swatches: a tap picks one; the one the pen is on, tapped again, opens its edit menu (the ugui
     //  row's selectColor), as does a right click or long press on any of them (the ugui context menu)
     Repeater {
-        model: options.stroke && options.full ? options.canvas.swatches : []
+        model: options.stroke ? options.canvas.swatches : []
         BarButton {
             id: swatchButton
             required property color modelData
             required property int index
+            visible: options.shows("swatch:" + index)
             swatch: modelData
             selected: Qt.colorEqual(modelData, options.canvas.penColor)
             // ugui: the colour's hex, and "Edit" for the right click
@@ -238,22 +382,23 @@ ToolbarSegment {
     // Add Color: the theme's colours, or a custom one
     BarButton {
         id: addColorButton
-        visible: options.stroke && options.full
+        visible: options.stroke && options.shows("add")
         icon: "ic_menu_plus"
         tooltip: options.canvas.translate("Add Color")
         selected: colorMenu.visible && colorMenu.mode === "add"
         onClicked: colorMenu.openFor(options, addColorButton, "add")
     }
 
-    Divider { visible: options.stroke && options.full }
+    Divider { visible: options.dividerShown(1, options.stroke) }
 
     // the presets: a tap sets the width; the one the pen is on, tapped again, opens the width editor on it
     Repeater {
-        model: options.stroke && options.full ? (options.pen.presets || []) : []
+        model: options.stroke ? (options.pen.presets || []) : []
         BarButton {
             id: presetButton
             required property var modelData
             required property int index
+            visible: options.shows("preset:" + index)
             lineWidth: options.presetBar(modelData.width)
             selected: options.canvas.penWidthSelected === index
             tooltip: Tooltips.penWidth(options.canvas, modelData.width, !!options.pen.relative)
@@ -268,17 +413,17 @@ ToolbarSegment {
     }
     // the marker's and the tape's Center on Line, on the row as in ugui; its offset is in More
     BarButton {
-        visible: options.stroke && options.full && !!options.pen.centerOffered
+        visible: options.stroke && !!options.pen.centerOffered && options.shows("center")
         icon: "ic_menu_toggle_ruled"
         tooltip: options.canvas.translate("Draw along the middle of the ruled line") + "\n"
             + options.canvas.translate("Long press to offset")
         selected: !!options.pen.centerOnLine
         hasSecondary: true
         onClicked: options.canvas.setPenCenterOnLine(!options.pen.centerOnLine)
-        onSecondaryClicked: options.openPenOptions(moreButton)
+        onSecondaryClicked: options.openPenOptions(options.shows("more") ? moreButton : overflowButton)
     }
     BarButton {
-        visible: options.drawLinesOffered && options.full
+        visible: options.drawLinesOffered && options.shows("drawLines")
         icon: "ic_menu_shape_line"
         tooltip: options.canvas.translate("Draw Lines")
         selected: !!options.pen.drawLines
@@ -286,7 +431,7 @@ ToolbarSegment {
     }
     // the tape: new strips solid or see-through (config tapeSolid); a tap on a strip still flips that strip
     BarButton {
-        visible: options.tapeActive && options.full
+        visible: options.tapeActive && options.shows("tapeSolid")
         icon: "ic_menu_tape"
         tooltip: qsTr("New strips are solid") + "\n" + qsTr("Off: see-through")
         selected: options.tapeSolid
@@ -296,7 +441,7 @@ ToolbarSegment {
     BarButton {
         id: moreButton
         // the laser has nothing to set beyond colour and width (no pressure, tip or snap on a fading stroke)
-        visible: options.stroke && options.full && !options.laserActive
+        visible: options.stroke && !options.laserActive && options.shows("more")
         icon: "ic_menu_overflow"
         tooltip: options.canvas.translate("More Options")
         selected: optionsMenu.visible
@@ -308,19 +453,22 @@ ToolbarSegment {
     readonly property real eraserRadius: eraserRadii.length > 0 ? eraserRadii[eraserWidthIndex] || 0 : 0
     BarButton {
         id: eraserSizeButton
-        visible: options.mode === "erase" && options.full
+        visible: options.mode === "erase" && options.shows("eraserSize")
         lineWidth: options.eraserRadii.length > 0 ? Tokens.penPreviewLine(options.eraserRadius, options.eraserRadii) : 0
         selected: eraserSizeMenu.visible
         tooltip: options.canvas.translate("Eraser size: %1").replace("%1", Math.round(2 * options.eraserRadius))
         onClicked: eraserSizeMenu.openUnder(options, eraserSizeButton)
     }
-    Divider { visible: options.mode === "erase" && options.full }
+    Divider { visible: options.dividerShown(1, options.mode === "erase") }
 
     Repeater {
-        model: options.full ? options.rowEntries : []
+        model: options.rowEntries
         Item {
             id: slot
             required property var modelData
+            required property int index
+            visible: modelData.divider ? options.dividerShown(options.entryGroups[index], true)
+                : options.shows(options.entryKey(modelData))
             implicitWidth: modelData.divider ? divider.implicitWidth : button.implicitWidth
             implicitHeight: Tokens.buttonSize
 
@@ -346,17 +494,17 @@ ToolbarSegment {
     }
 
     // the shapes row's colour and width (ugui's createSingleSwatch / createSingleWidth): the pen's
-    Divider { visible: options.mode === "shapes" && options.full }
+    Divider { visible: options.dividerShown(options.collapseItems.groups["shapeColor"], options.mode === "shapes") }
     BarButton {
         id: shapeColorButton
-        visible: options.mode === "shapes" && options.full
+        visible: options.mode === "shapes" && options.shows("shapeColor")
         swatch: options.canvas.penColor
         tooltip: options.canvas.translate("Color")
         onClicked: colorMenu.openFor(options, shapeColorButton, "pen")
     }
     BarButton {
         id: shapeWidthButton
-        visible: options.mode === "shapes" && options.full
+        visible: options.mode === "shapes" && options.shows("shapeWidth")
         lineWidth: options.presetBar(options.pen.width)
         dashStyle: options.pen.dashStyle || 0
         tooltip: options.canvas.translate("Width")
@@ -366,7 +514,7 @@ ToolbarSegment {
     // the tool's own settings (ToolSettingsMenu): the Settings rows that belong to it
     BarButton {
         id: toolMoreButton
-        visible: options.hasToolSettings && options.full
+        visible: options.hasToolSettings && options.shows("toolMore")
         icon: "ic_menu_overflow"
         tooltip: options.canvas.translate("More Options")
         selected: toolMenu.visible
@@ -375,14 +523,23 @@ ToolbarSegment {
 
     // Help (ugui's createHelpButton): the row's items explained - in the More menu where the row has one,
     //  else (the laser) at the end of the row
-    Divider { visible: options.mode !== "" && options.full && !options.hasMore }
+    Divider { visible: options.dividerShown(options.collapseItems.groups["help"], options.mode !== "" && !options.hasMore) }
     BarButton {
         id: helpButton
-        visible: options.mode !== "" && options.full && !options.hasMore
+        visible: options.mode !== "" && !options.hasMore && options.shows("help")
         icon: "ic_menu_help"
         tooltip: options.canvas.translate("Help")
         selected: helpPopup.visible
         onClicked: helpPopup.toggleUnder(options, helpButton)
+    }
+    // the phone's options button: what did not fit on the row (QuickSettingsMenu)
+    BarButton {
+        id: overflowButton
+        visible: options.collapsed
+        icon: "ic_menu_settings2"
+        tooltip: options.canvas.translate("Options")
+        selected: quickMenu.visible
+        onClicked: quickMenu.toggle(overflowButton)
     }
     readonly property bool helpOpen: helpPopup.visible
     HelpPopup {

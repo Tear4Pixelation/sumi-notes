@@ -2228,11 +2228,20 @@ the maximum difference was 3/255, which is noise.
   continuous, not tied to the breakpoint: at 760 wide, 4 tools are shown. The rest go into one overflow BarButton
   (`trailingIcon` chevron, `Tokens.overflowButtonWidth`). Its icon is the collapsed tool in hand, otherwise
   `more_horiz`. Its MenuPopup lists the collapsed tools.
-- **Quick settings** (`OptionsRow.qml`, `QuickSettingsMenu.qml`): compact shows one swatch (opens the colours
-  section; for shapes, the pen colour menu) and a tune button opening the options section. That section holds
-  presets, the mode's entry groups split at dividers as `MenuCheckRow`s, and the extras (centre, more, width,
-  help). `toggle:` entries are checkable; actions use `MenuCheckRow.selected` and close the menu. Each wide item
-  is gated on `options.full`.
+- **Quick settings** (`OptionsRow.qml`, `QuickSettingsMenu.qml`): compact keeps what fits in `availableWidth`
+  (the tool row's `fillWidth`) and a tune button at the row's end opens the rest (2026-12-18; it used to collapse
+  straight to one swatch + tune). Every row item has a key (`swatch:i`, `add`, `preset:i`, `center`, `drawLines`,
+  `tapeSolid`, `more`, `help`, `eraserSize`, `entry:<action>`, `shapeColor`, `shapeWidth`, `toolMore`) and a group
+  (dividers sit between groups, shown only where both sides keep something). `collapseItems.ranked` is the order
+  they stay in; `shownKeys` takes ranked keys greedily, widths from tokens (`rowWidthFor`), and stops at the
+  first that does not fit. **Pen priority (user 2026-12-18)**: a colour (always, even if nothing else fits), a
+  thickness, colours and thicknesses in turn up to 3 each, the other settings, then the rest of the
+  thicknesses (not in the user's list; put before swatches), the rest of the swatches, Add Color. The swatch and
+  preset the pen is on rank first, so a colour picked from the menu moves onto the row. Shapes: colour and width
+  first; other rows: row order. Kept items stay in row order. The menu shows only `!row.shows(key)`: a colours
+  segment (hidden swatches, Add Color), hidden presets, eraser sizes, hidden entries as `MenuCheckRow`s, hidden
+  extras. `toggle:` entries are checkable; actions use `MenuCheckRow.selected` and close the menu. Wide rows are
+  unchanged: not compact, `shownKeys` is every key.
 - **Library rail** (`HomeScreen.qml`): on compact the rail reparents into a `ModalDrawer` (`T.Drawer`, scrim
   `Tokens.scrim`, `dragMargin 0`, so there is no edge swipe to open it). A `menu` button in the header opens it. A
   tap outside, a swipe or `railPicked()` (All Documents, a tag outside multi-tag mode, Settings) closes it. The
