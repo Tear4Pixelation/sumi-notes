@@ -958,7 +958,7 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
 - **Review controls and source** (Dec 2026): the review has the same filter row as the grid and a floating **Rotate**
   bar over the photo's corner (`ToolbarSegment` + `BarButton`, as the grid's). Rotate (`scanRotate`, which on the
   review step ignores its indices) only bumps `ScanModel::quarterTurns` of the photo in hand; QML shows it by
-  turning a `stage` item holding photo, curved outline, corner and side handles, straighten chips and magnifier (odd turns swap its sides), so Qt maps a corner
+  turning a `stage` item holding photo, curved outline, corner and side handles, reset chips and magnifier (odd turns swap its sides), so Qt maps a corner
   drag into photo space and nothing is rendered until Done renders that one page. The **filter is the set's**, as on
   the grid: the photo in hand takes it at once (and later photos), the other pages are redone by `applySetFilter()`
   when the review is left (Done, Back, Retake) - not per click, since they are not on screen. Each page remembers
@@ -975,7 +975,7 @@ user specified; document-scanning.md "The Qt host's flow"): capture -> **review*
 - **Scan feedback** (Settings > Advanced > Expert, `SumiCanvas.scanFeedback`, config `scanFeedback`, default off): the
   review shows **Detected badly** for a fresh capture (not a page reopened with Edit Corners); see
   document-scanning.md "Scan feedback" for what it saves and where.
-- **Curved pages**: a middle handle per side bends it, a straighten chip resets a bent side; the flattening is a
+- **Curved pages**: a handle per side bends it and slides along it to move the peak, a reset chip (undo arrow) straightens and recentres it; the flattening is a
   Coons patch in the homography's rectified space, so straight sides are unchanged (document-scanning.md
   "Curved pages").
 - **Look**: header with Back (when the core allows it) / title ("Page N" on the review, "Scan Document [as

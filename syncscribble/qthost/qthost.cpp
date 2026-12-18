@@ -2982,6 +2982,7 @@ bool scanState(ScanState* out)
     out->quad[2*i] = float(model.quad[i].x);
     out->quad[2*i + 1] = float(model.quad[i].y);
     out->edgeBend[i] = float(model.edgeBend[i]);
+    out->edgeShift[i] = float(model.edgeShift[i]);
   }
   out->filter = model.filter;
   out->pendingCount = int(model.pending.size());
@@ -3044,7 +3045,13 @@ static void bendsFromArray(const float* edgeBend, real* bends)
     bends[i] = edgeBend ? std::min(MAX_EDGE_BEND, std::max(-MAX_EDGE_BEND, real(edgeBend[i]))) : 0;
 }
 
-void scanSetQuad(const float* quadXY, const float* edgeBend)
+static void shiftsFromArray(const float* edgeShift, real* shifts)
+{
+  for(int i = 0; i < 4; ++i)
+    shifts[i] = edgeShift ? std::min(MAX_EDGE_SHIFT, std::max(-MAX_EDGE_SHIFT, real(edgeShift[i]))) : 0;
+}
+
+void scanSetQuad(const float* quadXY, const float* edgeBend, const float* edgeShift)
 {
   if(!scanSession || !scanSession->model.hasPhoto())
     return;
@@ -3059,6 +3066,7 @@ void scanSetQuad(const float* quadXY, const float* edgeBend)
   if(isConvexQuad(quad)) {
     std::copy(quad, quad + 4, model.quad);
     bendsFromArray(edgeBend, model.edgeBend);
+    shiftsFromArray(edgeShift, model.edgeShift);
   }
   scanChanged();
 }
@@ -3088,7 +3096,7 @@ static std::string quadJson(const Point* quad)
   return text;
 }
 
-// the four sides' bends (top, right, bottom, left; 0 straight)
+// the four sides' bends or shifts (top, right, bottom, left; 0 straight / centred)
 static std::string bendJson(const real* bends)
 {
   char text[128];
@@ -3111,6 +3119,7 @@ static void writeScanReportJson()
   json += "  \"detectedQuad\": " + quadJson(session.detectedQuad) + ",\n";
   json += "  \"userQuad\": " + quadJson(model.quad) + ",\n";
   json += "  \"edgeBend\": " + bendJson(model.edgeBend) + ",\n";
+  json += "  \"edgeShift\": " + bendJson(model.edgeShift) + ",\n";
   json += "  \"imageWidth\": " + std::to_string(model.source.width) + ",\n";
   json += "  \"imageHeight\": " + std::to_string(model.source.height) + ",\n";
   json += "  \"filter\": " + std::to_string(model.filter) + ",\n";
@@ -3160,14 +3169,16 @@ static void applySetFilter()
   }
 }
 
-int scanOutline(const float* quadXY, const float* edgeBend, int samplesPerEdge, float* outlineXY, int maxPoints)
+int scanOutline(const float* quadXY, const float* edgeBend, const float* edgeShift, int samplesPerEdge,
+    float* outlineXY, int maxPoints)
 {
   Point quad[4];
-  real bends[4];
+  real bends[4], shifts[4];
   quadFromXY(quadXY, quad);
   bendsFromArray(edgeBend, bends);
+  shiftsFromArray(edgeShift, shifts);
   std::vector<Point> outline;
-  bentQuadOutline(quad, bends, samplesPerEdge, &outline);
+  bentQuadOutline(quad, bends, shifts, samplesPerEdge, &outline);
   int count = std::min(maxPoints, int(outline.size()));
   for(int i = 0; i < count; ++i) {
     outlineXY[2*i] = float(outline[i].x);
@@ -3176,24 +3187,30 @@ int scanOutline(const float* quadXY, const float* edgeBend, int samplesPerEdge, 
   return count;
 }
 
-void scanEdgeHandles(const float* quadXY, const float* edgeBend, float* handlesXY)
+void scanEdgeHandles(const float* quadXY, const float* edgeBend, const float* edgeShift, float* handlesXY)
 {
   Point quad[4];
-  real bends[4];
+  real bends[4], shifts[4];
   quadFromXY(quadXY, quad);
   bendsFromArray(edgeBend, bends);
+  shiftsFromArray(edgeShift, shifts);
   for(int edge = 0; edge < 4; ++edge) {
-    Point handle = edgeHandlePoint(quad, bends, edge);
+    Point handle = edgeHandlePoint(quad, bends, shifts, edge);
     handlesXY[2*edge] = float(handle.x);
     handlesXY[2*edge + 1] = float(handle.y);
   }
 }
 
-float scanEdgeBendFor(const float* quadXY, int edge, float x, float y)
+bool scanEdgeHandleFor(const float* quadXY, int edge, float x, float y, float* bend, float* shift)
 {
   Point quad[4];
   quadFromXY(quadXY, quad);
-  return float(edgeBendForPoint(quad, edge, Point(x, y)));
+  real edgeBend = 0, edgeShift = 0;
+  if(!edgeHandleForPoint(quad, edge, Point(x, y), &edgeBend, &edgeShift))
+    return false;
+  *bend = float(edgeBend);
+  *shift = float(edgeShift);
+  return true;
 }
 
 // On the grid the set's filter is applied at once.  On the review it is only noted (the photo in hand takes it

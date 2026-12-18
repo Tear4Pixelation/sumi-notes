@@ -1187,18 +1187,19 @@ static bool onGridLine(real x, real y)
 
 // (u, v) with bentUnitPoint(bend, u, v) == target, by Newton's method from target itself (the patch is close
 //  to the identity for any sensible bend); false if it does not converge
-static bool invertBentUnitPoint(const real bend[4], Point target, Point* unitPoint)
+static bool invertBentUnitPoint(const real bend[4], const real shift[4], Point target, Point* unitPoint)
 {
   Point guess = target;
   const real step = real(1e-5);
   for(int iteration = 0; iteration < 20; ++iteration) {
-    Point residual = bentUnitPoint(bend, guess.x, guess.y) - target;
+    Point residual = bentUnitPoint(bend, shift, guess.x, guess.y) - target;
     if(std::abs(residual.x) < 1e-10 && std::abs(residual.y) < 1e-10) {
       *unitPoint = guess;
       return true;
     }
-    Point alongU = (bentUnitPoint(bend, guess.x + step, guess.y) - bentUnitPoint(bend, guess.x, guess.y))*(1/step);
-    Point alongV = (bentUnitPoint(bend, guess.x, guess.y + step) - bentUnitPoint(bend, guess.x, guess.y))*(1/step);
+    Point here = bentUnitPoint(bend, shift, guess.x, guess.y);
+    Point alongU = (bentUnitPoint(bend, shift, guess.x + step, guess.y) - here)*(1/step);
+    Point alongV = (bentUnitPoint(bend, shift, guess.x, guess.y + step) - here)*(1/step);
     real det = alongU.x*alongV.y - alongV.x*alongU.y;
     if(det == 0)
       return false;
@@ -1211,7 +1212,7 @@ static bool invertBentUnitPoint(const real bend[4], Point target, Point* unitPoi
 // a photo of the flat grid page bent so that its outline is quad with these bends, on a dark background:
 //  each photo sample is pulled back through the homography and the inverse Coons patch to the flat page
 static std::vector<unsigned int> makeBentGridPhoto(int width, int height, const Point quad[4], const real bend[4],
-    int pagew, int pageh)
+    const real shift[4], int pagew, int pageh)
 {
   Transform3D photoToUnit = Transform3D::quadToUnit(quad);
   const int SUB = 3;
@@ -1222,7 +1223,7 @@ static std::vector<unsigned int> makeBentGridPhoto(int width, int height, const 
       for(int sample = 0; sample < SUB*SUB; ++sample) {
         Point photoPoint(x + (sample % SUB + real(0.5))/SUB, y + (sample/SUB + real(0.5))/SUB);
         Point unitPoint;
-        bool onPage = invertBentUnitPoint(bend, photoToUnit.map(photoPoint), &unitPoint)
+        bool onPage = invertBentUnitPoint(bend, shift, photoToUnit.map(photoPoint), &unitPoint)
             && unitPoint.x >= 0 && unitPoint.x <= 1 && unitPoint.y >= 0 && unitPoint.y <= 1;
         grey += !onPage ? 60 : onGridLine(unitPoint.x*pagew, unitPoint.y*pageh) ? 20 : 240;
       }
@@ -1270,16 +1271,16 @@ static void testBentWarp()
   // 1. every bend 0: the Coons patch is the identity and the outline is the quad
   {
     const real noBends[4] = {0, 0, 0, 0};
-    checkPointNear(bentUnitPoint(noBends, real(0.3), real(0.7)), Point(real(0.3), real(0.7)), 1e-12,
+    checkPointNear(bentUnitPoint(noBends, NULL, real(0.3), real(0.7)), Point(real(0.3), real(0.7)), 1e-12,
         "straight sides: the patch is the identity");
     std::vector<Point> outline;
-    bentQuadOutline(PERSPECTIVE_QUAD, noBends, 16, &outline);
+    bentQuadOutline(PERSPECTIVE_QUAD, noBends, NULL, 16, &outline);
     checkTrue(outline.size() == 5, "straight sides: the outline is the four corners, closed");
     for(int corner = 0; corner < 4 && corner < int(outline.size()); ++corner)
       checkPointNear(outline[corner], PERSPECTIVE_QUAD[corner], 1e-9, "straight outline corner");
     int straightWidth = 0, straightHeight = 0, bentWidth = 0, bentHeight = 0;
     quadOutputSize(PERSPECTIVE_QUAD, 2200, &straightWidth, &straightHeight);
-    bentQuadOutputSize(PERSPECTIVE_QUAD, noBends, 2200, &bentWidth, &bentHeight);
+    bentQuadOutputSize(PERSPECTIVE_QUAD, noBends, NULL, 2200, &bentWidth, &bentHeight);
     checkTrue(straightWidth == bentWidth && straightHeight == bentHeight, "straight sides: same output size");
   }
 
@@ -1302,7 +1303,7 @@ static void testBentWarp()
       ThreadPool pool(0);
       std::vector<unsigned int> homography(size_t(dstw)*dsth), coons(size_t(dstw)*dsth);
       warpQuadRGBA(source.data(), srcw, srch, homography.data(), dstw, dsth, PERSPECTIVE_QUAD, &pool);
-      warpBentQuadRGBA(source.data(), srcw, srch, coons.data(), dstw, dsth, PERSPECTIVE_QUAD, noBends, 0, &pool);
+      warpBentQuadRGBA(source.data(), srcw, srch, coons.data(), dstw, dsth, PERSPECTIVE_QUAD, noBends, NULL, 0, &pool);
       int maxDiff = 0;
       const unsigned char* homographyBytes = (const unsigned char*)homography.data();
       const unsigned char* coonsBytes = (const unsigned char*)coons.data();
@@ -1314,15 +1315,37 @@ static void testBentWarp()
     }
   }
 
-  // 3. a handle dragged to where a bend puts it gives that bend back; the handle line is clamped
+  // 3. a handle dragged to where a bend and shift put it gives them back; both are clamped
   {
     const real bends[4] = { real(0.08), real(-0.05), real(0.12), real(0.03) };
+    const real shifts[4] = { real(0.15), real(-0.2), real(0), real(0.3) };
     for(int edge = 0; edge < 4; ++edge) {
-      Point handle = edgeHandlePoint(PERSPECTIVE_QUAD, bends, edge);
-      checkNear(edgeBendForPoint(PERSPECTIVE_QUAD, edge, handle), bends[edge], 1e-6, "handle -> bend round trip");
+      Point handle = edgeHandlePoint(PERSPECTIVE_QUAD, bends, shifts, edge);
+      real bend = 99, shift = 99;
+      checkTrue(edgeHandleForPoint(PERSPECTIVE_QUAD, edge, handle, &bend, &shift), "handle on the page is accepted");
+      checkNear(bend, bends[edge], 1e-6, "handle -> bend round trip");
+      checkNear(shift, shifts[edge], 1e-6, "handle -> shift round trip");
     }
-    Point farOut = edgeHandlePoint(PERSPECTIVE_QUAD, bends, EDGE_TOP) + Point(0, -5000);
-    checkNear(edgeBendForPoint(PERSPECTIVE_QUAD, EDGE_TOP, farOut), MAX_EDGE_BEND, 1e-9, "bend clamped");
+    // a side's handle is on the side's curve, at its peak
+    for(int edge = 0; edge < 4; ++edge) {
+      std::vector<Point> outline;
+      bentQuadOutline(PERSPECTIVE_QUAD, bends, shifts, 400, &outline);
+      Point handle = edgeHandlePoint(PERSPECTIVE_QUAD, bends, shifts, edge);
+      real nearest = 1e9;
+      for(int i = edge*400; i <= (edge + 1)*400; ++i)
+        nearest = std::min(nearest, outline[i].dist(handle));
+      checkTrue(nearest < 1, "a side's handle lies on its curve");
+    }
+    Point farOut = edgeHandlePoint(PERSPECTIVE_QUAD, bends, shifts, EDGE_TOP) + Point(5000, -5000);
+    real bend = 0, shift = 0;
+    if(edgeHandleForPoint(PERSPECTIVE_QUAD, EDGE_TOP, farOut, &bend, &shift)) {
+      checkNear(bend, MAX_EDGE_BEND, 1e-9, "bend clamped");
+      checkNear(shift, MAX_EDGE_SHIFT, 1e-9, "shift clamped");
+    }
+    // centred: the old single parabola; shifted: the peak moves but no point slides along its side
+    checkNear(edgeBow(real(0.3), 0), 4*real(0.3)*real(0.7), 1e-12, "centred bow is 4t(1-t)");
+    checkNear(edgeBow(real(0.7), real(0.2)), 1, 1e-12, "shifted bow peaks at the handle");
+    checkNear(bentUnitPoint(bends, shifts, real(0.37), 0).x, real(0.37), 1e-12, "a bent side moves only across");
   }
 
   // 4. a grid page bent along all four sides (a book page: top and bottom bowed, sides less) and photographed
@@ -1332,17 +1355,25 @@ static void testBentWarp()
     const int pagew = 800, pageh = 600, photow = 1000, photoh = 800;
     const Point quad[4] = { Point(140, 150), Point(880, 110), Point(930, 690), Point(90, 640) };
     const real bends[4] = { real(0.07), real(0.04), real(0.05), real(-0.03) };
-    std::vector<unsigned int> photo = makeBentGridPhoto(photow, photoh, quad, bends, pagew, pageh);
+    // the top's peak off to the right (a page curling up toward the spine), the left side's toward the top
+    const real shifts[4] = { real(0.25), 0, real(-0.1), real(-0.3) };
+    std::vector<unsigned int> photo = makeBentGridPhoto(photow, photoh, quad, bends, shifts, pagew, pageh);
     std::vector<unsigned int> flattened(size_t(pagew)*pageh), straightOnly(size_t(pagew)*pageh);
+    std::vector<unsigned int> centredOnly(size_t(pagew)*pageh);
     ThreadPool pool(0);
-    warpBentQuadRGBA(photo.data(), photow, photoh, flattened.data(), pagew, pageh, quad, bends, 0, &pool);
+    warpBentQuadRGBA(photo.data(), photow, photoh, flattened.data(), pagew, pageh, quad, bends, shifts, 0, &pool);
+    // the same bends with every handle in the middle must not do: the shifts are what this fixture checks
+    warpBentQuadRGBA(photo.data(), photow, photoh, centredOnly.data(), pagew, pageh, quad, bends, NULL, 0, &pool);
     warpQuadRGBA(photo.data(), photow, photoh, straightOnly.data(), pagew, pageh, quad, &pool);
     real bentDeviation = gridLineDeviation(flattened, pagew, pageh);
     real straightDeviation = gridLineDeviation(straightOnly, pagew, pageh);
+    real centredDeviation = gridLineDeviation(centredOnly, pagew, pageh);
     printf("bent grid: lines off by at most %.2f px flattened with the curves, %.2f px with the homography\n",
         double(bentDeviation), double(straightDeviation));
     checkTrue(bentDeviation < 1.0, "a bent grid page flattened with its curves must have straight lines");
     checkTrue(straightDeviation > 5, "the plain homography must leave the bent grid's lines bent");
+    printf("  with every handle centred: %.2f px\n", double(centredDeviation));
+    checkTrue(centredDeviation > 2, "ignoring the handles' shifts must leave the grid's lines bent");
 #ifdef SCANTEST_MAIN
     if(getenv("SCANTEST_DUMP")) {
       std::string dir = getenv("SCANTEST_DUMP");
@@ -1363,15 +1394,15 @@ static void testBentWarp()
     const Point quad[4] = { Point(400, 300), Point(3600, 380), Point(3700, 2700), Point(300, 2650) };
     const real bends[4] = { real(0.05), real(0.02), real(0.04), real(-0.02) };
     int dstw = 0, dsth = 0;
-    bentQuadOutputSize(quad, bends, 2200, &dstw, &dsth);
+    bentQuadOutputSize(quad, bends, NULL, 2200, &dstw, &dsth);
     std::vector<unsigned int> dest(size_t(dstw)*dsth);
     ThreadPool pool(0);
     auto started = std::chrono::steady_clock::now();
     warpQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, &pool);
     auto homographyDone = std::chrono::steady_clock::now();
-    warpBentQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, bends, 0, &pool);
+    warpBentQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, bends, NULL, 0, &pool);
     auto bentDone = std::chrono::steady_clock::now();
-    warpBentQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, bends, 0, NULL);
+    warpBentQuadRGBA(source.data(), srcw, srch, dest.data(), dstw, dsth, quad, bends, NULL, 0, NULL);
     auto singleDone = std::chrono::steady_clock::now();
     auto ms = [](std::chrono::steady_clock::duration span) {
       return (long)std::chrono::duration_cast<std::chrono::milliseconds>(span).count(); };
