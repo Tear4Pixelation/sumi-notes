@@ -896,7 +896,11 @@ QtObject {
     readonly property int helpIconGap: 12
     readonly property int helpReopenGuardMs: 300   // a tap on Help right after a close does not reopen it
 
-    // --- navigation bar (NavigationBar.qml; the ugui status bar): bottom left, toolbarMargin from the edges ---
+    // --- navigation bar (NavigationBar.qml; the ugui status bar): bottom left (centred on a phone),
+    //  toolbarMargin from the side edge ---
+    // from the bottom: as little as possible (user decision 2026-12-18).  The home indicator's safe area counts
+    //  toward it rather than adding to it, so the bar sits right above the indicator (Main.qml)
+    readonly property int navigationBarBottomMargin: 8
     readonly property int navReadoutPaddingH: 8       // a readout's text from its 40 high slot's ends
     readonly property int navFieldOutlineWidth: 2     // a readout being typed in (M3 focused text field)
     // the zoom button's horizontal drag, ugui's numbers: zoom * zoomDragBase ^ (zoomDragRate * dx px)
@@ -912,7 +916,7 @@ QtObject {
     //  is also M3's compact window class (< 600 dp).  Phones in portrait (360-430) are compact, an iPad in
     //  portrait (744+) is not, nor is a desktop window unless it is dragged that narrow.
     readonly property int compactWidthMax: 600
-    readonly property int compactToolbarMargin: 8      // the toolbar row and the navigation bar from the screen's edges
+    readonly property int compactToolbarMargin: 8      // the toolbar row from the screen's edges
     // the least room between the centred tool bar and the page toolbars either side (wide); below it tools
     //  collapse.  On a phone the three are joined instead, segmentGap apart
     readonly property int toolbarRowGap: 8
