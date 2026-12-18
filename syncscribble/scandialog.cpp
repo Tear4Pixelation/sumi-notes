@@ -588,6 +588,7 @@ bool ScanModel::setPhoto(Image photo, bool photoFromCamera)
   fromCamera = photoFromCamera;
   initialQuad(source, quad);
   std::fill(edgeBend, edgeBend + 4, real(0));
+  std::fill(edgeShift, edgeShift + 4, real(0));
   quarterTurns = 0;
   editIndex = -1;
   return true;
@@ -605,7 +606,7 @@ Image ScanModel::render(int maxDimension, bool fast) const
   if(!hasPhoto())
     return Image(0, 0);
   int dstw = 0, dsth = 0;
-  bentQuadOutputSize(quad, edgeBend, maxDimension, &dstw, &dsth);
+  bentQuadOutputSize(quad, edgeBend, edgeShift, maxDimension, &dstw, &dsth);
   if(dstw <= 0 || dsth <= 0)
     return Image(0, 0);
   Image flattened(dstw, dsth, Image::JPEG);
@@ -613,7 +614,7 @@ Image ScanModel::render(int maxDimension, bool fast) const
     // curved sides take the per-pixel Coons path; straight ones keep the faster incremental homography
     std::unique_ptr<ThreadPool> pool(fast ? NULL : new ThreadPool(0));
     warpBentQuadRGBA(source.constPixels(), source.width, source.height, flattened.pixels(), dstw, dsth,
-        quad, edgeBend, fast ? 1 : 0, pool.get());
+        quad, edgeBend, edgeShift, fast ? 1 : 0, pool.get());
   }
   else if(fast) {
     Point dstQuad[4] = { Point(0, 0), Point(dstw, 0), Point(dstw, dsth), Point(0, dsth) };
@@ -646,6 +647,7 @@ bool ScanModel::commitCurrent()
     return false;
   std::copy(quad, quad + 4, scan.quad);
   std::copy(edgeBend, edgeBend + 4, scan.edgeBend);
+  std::copy(edgeShift, edgeShift + 4, scan.edgeShift);
   scan.filter = filter;
   scan.quarterTurns = quarterTurns;
   scan.fromCamera = fromCamera;
@@ -686,6 +688,7 @@ bool ScanModel::editPending(int index)
   source = std::move(photo);
   std::copy(scan.quad, scan.quad + 4, quad);
   std::copy(scan.edgeBend, scan.edgeBend + 4, edgeBend);
+  std::copy(scan.edgeShift, scan.edgeShift + 4, edgeShift);
   filter = scan.filter;
   quarterTurns = scan.quarterTurns;
   fromCamera = scan.fromCamera;
