@@ -485,8 +485,11 @@ centre.
 ![page 1 (back, forward, previous disabled); typing a page; the last page (append icon, Last Page disabled); typing a zoom](images/qt-navigation-bar.png)
 
 The ugui status bar (`MainWindow::createScribbleAreaWidget`, bottom left) brought back as three connected
-`ToolbarSegment`s, 2 apart, `toolbarMargin` from the canvas' bottom left corner, the same split as ugui's
-separators. It replaced the read-only page indicator chip (bottom right, `PageIndicator.qml`, deleted with
+`ToolbarSegment`s, 2 apart, `toolbarMargin` from the canvas' left edge (centred on a phone), the same split
+as ugui's separators. Below it the gap is minimal, `navigationBarBottomMargin` (8; user decision 2026-12-18):
+edge to edge the home indicator's safe area counts toward it instead of adding to it (an iPhone's 34 is the
+whole gap, the bar sits right on the indicator's inset), with a pinned sidebar it is measured inside the pane.
+It used to be `toolbarEdge` (24, 8 on a phone) on top of the safe area, 44-52 on an iPad. It replaced the read-only page indicator chip (bottom right, `PageIndicator.qml`, deleted with
 its `chip*` tokens): one control, as ugui had.
 
 | segment | contents | core |

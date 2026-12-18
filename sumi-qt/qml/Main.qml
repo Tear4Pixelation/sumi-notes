@@ -456,7 +456,10 @@ Window {
             historyPanel: window.compact ? navigationHistoryPanel : null
             availableWidth: parent.width - 2 * window.toolbarEdge
             x: window.compact ? Math.round((parent.width - width) / 2) : Tokens.toolbarMargin
-            y: parent.height - height - window.toolbarEdge
+            // minimal space below (Tokens.navigationBarBottomMargin): edge to edge the home indicator's safe
+            //  area below the canvas counts toward it; framed, it is measured inside the pane
+            y: parent.height - height - (window.framed ? Tokens.navigationBarBottomMargin
+                : Math.max(0, Tokens.navigationBarBottomMargin - safeArea.marginBottom))
         }
         HistoryPanel {
             id: navigationHistoryPanel
