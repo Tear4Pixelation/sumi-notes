@@ -191,6 +191,51 @@ Detection on the 200-photo randomized sweep: 196 right, 3 wrong, 1 missed, the s
 The sweep generator lives outside the repo; the fixed scenes in `testQuadDetectRealistic()` gained "finger"
 and "cream".
 
+### Paper color pipette (Dec 2026)
+
+The automatic paper estimate fails on pages with a lot of colour on them:
+- **Most of the page is colour** (a pink note sheet, a full-page picture): the paper's tint is the *median*
+  of bright cells, which is then the content's, so the content is white balanced to white.
+- **A large, fairly light picture** (lighter than 0.4 of the paper, wider than the closing) passes as
+  paper by brightness and is bleached.
+
+The pipette (Qt review step, `scanPickPaper`) samples the paper on the photo: each channel's median over a
+square ~1/250 of the photo (`samplePaperColor`). It is the **set's**, like the filter, carried to the next
+photos, and kept per page (`PendingScan::paperColor`, `restyle()` takes it). Only its **tint** is used,
+never its brightness, since the light changes across the page. With a pick (`PaperColor` into
+`enhanceDocument`), `estimatePaperBackground()` changes in four ways. Automatic is unchanged.
+
+1. **The paper's tint is the pick**, not the median.
+2. **Areas of another tint** (`otherTint`): a cell whose channel ratios are 0.12 or more from the pick's. The
+   mask is closed by 2 cells, then opened by the small closing's radius, so ink strokes drop out. The closing
+   is needed because where pink meets a yellow note, a cell mixing the two can land on the paper's tint. Taken
+   for paper, it spread pink into the estimate within the 16-cell chroma radius, and the pink beside the note
+   came out **white**.
+3. **Each connected tinted area is content or colored paper, judged at its border** (step 3b): the median
+   brightness ratio to the paper 3 cells across the border. Under 0.8 it is content (a picture) and is filled
+   from the paper around it. Otherwise it is colored paper, whose brightest channel shows the light as white
+   paper's does. Judging against paper further away (the 1/4-page envelope) failed: a lamp's falloff across
+   the page is as large as a picture's darkness, so dimly lit pink was taken for a picture.
+4. **Content is filled by push-pull** (`pushPullFill`), not the windowed `weightedBlurGrid`: a sheet over
+   most of the page is far beyond the window. Past the window that fill dropped to the page average, and
+   the colour came out in patches with hard edges (green 153 to 253 across one pink sheet).
+
+Results (`flattenIllumination` only, before `whitenPaper`'s ink gain, which boosts a large flat picture's
+contrast the same with or without a pick; target is the content over the paper, at 255):
+
+| | automatic | picked | target |
+|---|---|---|---|
+| mid green picture, 45% | 171 254 202 | 115 178 136 | 117 179 137 |
+| pastel yellow block, 60% | 253 252 251 | 253 251 170 | 260 257 174 |
+| pink paper, 70% | 252 252 252 | 252 212 248 | 255 212 249 |
+| pale blue picture, 45% | 190 231 255 | 190 230 255 | 181 218 280 |
+
+Pale blue is as bright as paper at its border, so it is judged colored paper and stays slightly brighter.
+That is the cost of rule 3. Cost of a pick: +6 ms at 2200x1509 (97 vs 91 ms). Checks in `scantest`
+(`testFlattenIllumination` 6b): majority pink, light picture, an even pink sheet under a side lamp, and pink
+beside a yellow note. Each one but the ink guard fails without its rule. A baseline check fails if
+automatic ever stops bleaching majority colour, which would make the pipette unnecessary.
+
 Corner editing (`ScanCornerWidget`) is **relative, not absolute**: a touch anywhere on the photo grabs
 the nearest corner (no hit radius), and the corner then moves `DRAG_RATIO` (0.4) of the finger's travel
 from where it went down. The corner never jumps to the finger, so it is never hidden under it and can be
@@ -267,10 +312,18 @@ different order of steps, as the user specified (Dec 2026); the ugui dialog abov
    next page (back to 1). The grid scrolls to its end whenever it is shown or its count changes, so "+" is
    in view. Selection and floating bar as the Add More grid, with **Rotate** added (Edit Corners, Rotate,
    Discard). The **filter** is a connected choice group under the grid and applies to the whole set.
+   Where the group does not fit beside the pipette (a phone), it becomes one drop-down (`filterDropdown`
+   opening a `MenuPopup`). The group is still laid out at zero width so it can be measured, and the
+   switch does not depend on its own result.
+   The **pipette** follows the group ("Paper color pipette" above). On the review it arms a pick: a tap on
+   the photo samples instead of grabbing a corner, the straighten chips and Rotate hide, and a chip "Tap the
+   page background" sits `scanHintMargin` above the photo area's bottom. Once a color is picked it is a cross
+   that goes back to automatic, which works on the grid too. Picking needs the photo, so on the grid it is
+   dimmed until there is a pick.
 4. **Done** on the grid inserts the set, one undo step (`insertScanPages()` / `insertImages()`).
 
 `ScanModel` gained two things for it:
-- `restyle(index, filter, quarterTurns)` redoes a pending page from its stored photo (decode, warp at output
+- `restyle(index, filter, quarterTurns, paperColor)` redoes a pending page from its stored photo (decode, warp at output
   size, enhance) by borrowing the photo slot: `editPending()` + `commitCurrent()`, restoring the set's filter.
   So Rotate and a filter change on the grid cost a full render per page (~0.2-0.5 s for a 12 MP photo); a
   filter change redoes only pages whose filter differs.

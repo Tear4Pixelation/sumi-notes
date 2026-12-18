@@ -537,7 +537,8 @@ public:
   Q_INVOKABLE bool acceptLink(const QColor& color, int type, int outlineIdx, int docIdx, int page, const QString& url);
   Q_INVOKABLE void cancelLink();
   // Scan Document (docs/agent/document-scanning.md; qthost_api.h "document scanning"): the session as {step,
-  //  photoRevision, photoWidth, photoHeight, quad: [4 QPointF], filter, pendingCount, editIndex, asPage}, or
+  //  photoRevision, photoWidth, photoHeight, quad: [4 QPointF], filter, paperPicked, paperColor, pendingCount,
+  //  editIndex, asPage}, or
   //  {} while closed; images are image://scan/... (ScanProvider).  Steps: 1 review a capture, 2 the pages grid.
   int scanStep() const { return m_scanStep; }
   int scanRevision() const { return m_scanRevision; }
@@ -550,6 +551,9 @@ public:
   Q_INVOKABLE QVariantList scanEdgeHandles(const QVariantList& quad, const QVariantList& edgeBend) const;
   Q_INVOKABLE qreal scanEdgeBendFor(const QVariantList& quad, int edge, const QPointF& point) const;
   Q_INVOKABLE void scanSetFilter(int filter);             // the whole set's
+  // the pipette: point in photo pixels, review step only; false off the photo.  Clear: back to automatic
+  Q_INVOKABLE bool scanPickPaper(const QPointF& point);
+  Q_INVOKABLE void scanClearPaper();
   Q_INVOKABLE void scanRotate(const QVariantList& indices);
   Q_INVOKABLE void scanReportDetectedBadly();  // scan feedback: save this photo and its corners for review
   Q_INVOKABLE void scanBack();

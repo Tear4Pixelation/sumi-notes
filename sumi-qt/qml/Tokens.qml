@@ -710,6 +710,12 @@ QtObject {
     readonly property color textOnScanChoiceSelected: textOnSettingsChoiceSelected
     readonly property color scanAddPage: scanChoice     // the "+" page: a tappable well, not a page
     readonly property color iconOnScanAddPage: textOnScanChoice
+    // the pipette: its own button after the filter group, and the hint chip over the photo while it is armed
+    //  (a snackbar's inverse surface, so it reads over any photo)
+    readonly property int scanPaperButtonGap: 8
+    readonly property int scanHintMargin: 12          // the chip's gap above the photo area's bottom edge
+    readonly property color scanHint: snackbarContainer
+    readonly property color textOnScanHint: textOnSnackbar
     // the desktop camera (CameraDialog.qml, the ugui CameraDialog)
     readonly property int cameraDialogMaxWidth: 800    // ugui's size
     readonly property int cameraDialogMaxHeight: 640

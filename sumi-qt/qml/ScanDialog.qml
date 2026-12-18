@@ -26,6 +26,12 @@ T.Popup {
     // how far each side bows out (+) or in (-): top, right, bottom, left; 0 straight (a curved page)
     property var edgeBend: [0, 0, 0, 0]
     property int filter: 1
+    // the core's ScanFilter order: the index is the filter
+    readonly property var filterNames: [qsTr("Original"), qsTr("Color document"), qsTr("Greyscale"), qsTr("Black and white")]
+    // the set's paper color: picked with the pipette (ulib imageenhance.h PaperColor), else automatic.  While
+    //  pickingPaper a tap on the photo samples it instead of grabbing a corner
+    property bool paperPicked: false
+    property bool pickingPaper: false
     property int quarterTurns: 0         // the photo in hand: clockwise quarter turns its page will get
     readonly property bool feedbackOn: canvas.scanFeedback   // the Scan feedback setting
     property bool canReport: false       // a fresh detection is on screen
@@ -66,6 +72,9 @@ T.Popup {
             edgeBend = state.edgeBend ? state.edgeBend.slice() : [0, 0, 0, 0]
         }
         filter = state.filter
+        paperPicked = state.paperPicked
+        if (state.step !== 1 || paperPicked)
+            pickingPaper = false
         quarterTurns = state.quarterTurns
         fromCamera = state.fromCamera
         canReport = state.canReport
@@ -134,6 +143,7 @@ T.Popup {
             canvas.scanCancel()
         step = 0
         dragIndex = -1
+        pickingPaper = false
         previewTarget = -1
         previewIndex = -1
     }
@@ -357,9 +367,17 @@ T.Popup {
                 MouseArea {
                     anchors.fill: parent
                     preventStealing: true
+                    cursorShape: dialog.pickingPaper ? Qt.CrossCursor : Qt.ArrowCursor
                     property point pressPoint
                     property point cornerStart
                     onPressed: mouse => {
+                        // the pipette: the press is the pick (in photo pixels: the stage is not scaled, only
+                        //  turned, and Qt has already undone the turn); off the photo it stays armed
+                        if (dialog.pickingPaper) {
+                            dialog.canvas.scanPickPaper(Qt.point((mouse.x - stage.originX) / stage.imageScale,
+                                                                 (mouse.y - stage.originY) / stage.imageScale))
+                            return
+                        }
                         if (dialog.quad.length !== 4)
                             return
                         pressPoint = Qt.point(mouse.x, mouse.y)
@@ -410,7 +428,7 @@ T.Popup {
                             ? stage.toWidget(stage.edgeHandles[(index + 2) % 4]) : handle
                         readonly property real inwardLength: Math.max(1, Math.hypot(opposite.x - handle.x, opposite.y - handle.y))
                         readonly property real offset: Tokens.scanHandleRadius + Tokens.scanEdgeResetGap + width / 2
-                        visible: dialog.dragIndex < 0 && dialog.edgeBend[index] !== 0
+                        visible: dialog.dragIndex < 0 && !dialog.pickingPaper && dialog.edgeBend[index] !== 0
                         width: Tokens.scanEdgeResetSize
                         height: width
                         x: handle.x + (opposite.x - handle.x) / inwardLength * offset - width / 2
@@ -438,8 +456,37 @@ T.Popup {
                 }
             }
 
-            // Rotate, on a floating bar over the corner as the grid's: it turns the page in hand
+            // what the pipette wants, just above the photo area's bottom edge while it is armed
+            Rectangle {
+                visible: dialog.pickingPaper
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: Tokens.scanHintMargin
+                width: Math.min(hintLabel.implicitWidth + 2 * Tokens.tagChipPaddingH,
+                                parent.width - 2 * Tokens.scanHintMargin)
+                height: Tokens.tagChipHeight
+                radius: height / 2
+                color: Tokens.scanHint
+                Text {
+                    id: hintLabel
+                    anchors.fill: parent
+                    anchors.leftMargin: Tokens.tagChipPaddingH
+                    anchors.rightMargin: Tokens.tagChipPaddingH
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    text: qsTr("Tap the page background")
+                    color: Tokens.textOnScanHint
+                    font.family: Tokens.fontFamily
+                    font.pixelSize: Tokens.labelLargeSize
+                    font.weight: Tokens.labelLargeWeight
+                }
+            }
+
+            // Rotate, on a floating bar over the corner as the grid's: it turns the page in hand.  Hidden while
+            //  the pipette is armed - the hint chip needs the room on a phone, and a turn then is a stray tap
             Row {
+                visible: !dialog.pickingPaper
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: Tokens.scanBarMargin
@@ -608,25 +655,88 @@ T.Popup {
         // the set's filter, a connected group under the grid and the review: every page gets it, and the next
         //  photos take it (a set is nearly always one kind of paper).  On the review it is the photo in hand
         //  that changes now; the other pages follow once it is done
-        Row {
+        // Where the group does not fit beside the pipette (a phone), it is one drop-down showing the filter in
+        //  use.  The group is measured even while the drop-down shows (laid out at zero width, transparent), so
+        //  the choice between them does not depend on itself; the room for a check is added, as the widest the
+        //  group gets is with the check on its longest label.
+        Item {
+            id: filterRow
             visible: dialog.gridStep || dialog.cornersStep
-            Layout.alignment: Qt.AlignHCenter
-            spacing: Tokens.segmentGap
-            Repeater {
-                // the core's ScanFilter order: the index is the filter
-                model: [qsTr("Original"), qsTr("Color document"), qsTr("Greyscale"), qsTr("Black and white")]
+            Layout.fillWidth: true
+            implicitHeight: Tokens.choiceHeight
+            readonly property bool filtersEnabled: dialog.cornersStep || dialog.pendingCount > 0
+            readonly property bool compact: choicesRow.implicitWidth + Tokens.tagChipIconSize + Tokens.menuIconLabelGap
+                + Tokens.scanPaperButtonGap + paperButton.width > width
+
+            Row {
+                anchors.centerIn: parent
+                spacing: Tokens.scanPaperButtonGap
+                Item {
+                    width: filterRow.compact ? 0 : choicesRow.implicitWidth
+                    height: choicesRow.implicitHeight
+                    opacity: filterRow.compact ? 0 : 1
+                    enabled: !filterRow.compact
+                    Row {
+                        id: choicesRow
+                        spacing: Tokens.segmentGap
+                        Repeater {
+                            model: dialog.filterNames
+                            ScanChoice {
+                                required property string modelData
+                                required property int index
+                                text: modelData
+                                selected: dialog.filter === index
+                                first: index === 0
+                                last: index === dialog.filterNames.length - 1
+                                enabled: filterRow.filtersEnabled
+                                opacity: enabled ? 1 : Tokens.disabledContentOpacity
+                                onClicked: dialog.canvas.scanSetFilter(index)
+                            }
+                        }
+                    }
+                }
                 ScanChoice {
-                    required property string modelData
-                    required property int index
-                    text: modelData
-                    selected: dialog.filter === index
-                    first: index === 0
-                    last: index === 3
-                    enabled: dialog.cornersStep || dialog.pendingCount > 0
+                    id: filterDropdown
+                    visible: filterRow.compact
+                    text: dialog.filterNames[dialog.filter] || ""
+                    trailingIconName: "expand_more"
+                    first: true
+                    last: true
+                    enabled: filterRow.filtersEnabled
                     opacity: enabled ? 1 : Tokens.disabledContentOpacity
-                    onClicked: dialog.canvas.scanSetFilter(index)
+                    Accessible.name: qsTr("Filter")
+                    onClicked: filterMenu.openBelow(filterDropdown)
+                }
+                // the pipette: tap it, then the paper on the photo.  Once picked it is a cross, back to automatic.
+                //  Picking needs the photo, so only on the review; the cross works on the grid too
+                ScanChoice {
+                    id: paperButton
+                    iconName: dialog.paperPicked ? "ic_menu_cancel" : "colorize"
+                    selected: dialog.pickingPaper
+                    first: true
+                    last: true
+                    enabled: dialog.cornersStep || dialog.paperPicked
+                    opacity: enabled ? 1 : Tokens.disabledContentOpacity
+                    Accessible.name: dialog.paperPicked ? qsTr("Automatic paper color") : qsTr("Pick the paper color")
+                    onClicked: {
+                        if (dialog.paperPicked) {
+                            dialog.pickingPaper = false
+                            dialog.canvas.scanClearPaper()
+                        } else
+                            dialog.pickingPaper = !dialog.pickingPaper
+                    }
                 }
             }
+        }
+
+        MenuPopup {
+            id: filterMenu
+            canvas: dialog.canvas
+            groups: [dialog.filterNames.map((name, index) => ({
+                text: name,
+                checked: () => dialog.filter === index,
+                onTriggered: () => dialog.canvas.scanSetFilter(index)
+            }))]
         }
 
         // Retake at the left (the review only), Done at the right, space between (the ugui rule: a thumb
@@ -815,6 +925,7 @@ T.Popup {
         id: choice
         property string text: ""
         property string iconName: ""
+        property string trailingIconName: ""
         property bool selected: false
         property bool first: false
         property bool last: false
@@ -858,12 +969,21 @@ T.Popup {
                 size: Tokens.tagChipIconSize
             }
             Text {
+                visible: choice.text !== ""   // an icon-only choice (the pipette) has no gap after its icon
                 anchors.verticalCenter: parent.verticalCenter
                 text: choice.text
                 color: choice.contentColor
                 font.family: Tokens.fontFamily
                 font.pixelSize: Tokens.labelLargeSize
                 font.weight: Tokens.labelLargeWeight
+            }
+            // after the label: the drop-down's arrow
+            Icon {
+                visible: choice.trailingIconName !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                name: choice.trailingIconName
+                color: choice.contentColor
+                size: Tokens.tagChipIconSize
             }
         }
         MouseArea {

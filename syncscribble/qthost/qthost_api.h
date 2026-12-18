@@ -700,6 +700,8 @@ struct ScanState {
   float quad[8];                // its corners in photo pixels, x, y clockwise from the top left
   float edgeBend[4];            // how far each side bows out (+) or in, top, right, bottom, left; 0 straight
   int filter;                   // ScanFilter: 0 Original, 1 Color document, 2 Greyscale, 3 Black and white
+  bool paperPicked;             // the set's paper color was picked with the pipette (else automatic)...
+  float paperRgb[3];            // ... and is this, 0-255 (white when automatic)
   int pendingCount;             // pages waiting in the set
   int editIndex;                // the pending page this review redoes (reopened, or its Retake), -1 for a new one
   int quarterTurns;             // the photo being edited: clockwise quarter turns its page will get (0..3)
@@ -729,6 +731,11 @@ float scanEdgeBendFor(const float* quadXY, int edge, float x, float y);
 //  step only the photo in hand follows at once (nothing is rendered); the other pages follow when it is
 //  committed, or when the review is left
 void scanSetFilter(int filter);
+// the pipette (review step only): the paper's color around (x, y), photo pixels, becomes the set's paper color
+//  (ulib imageenhance.h PaperColor: its tint decides what is paper, so a large picture or colored paper keeps
+//  its color).  False off the photo.  Clear goes back to automatic, at once on the grid
+bool scanPickPaper(float x, float y);
+void scanClearPaper();
 void scanRotate(const int* indices, int count);  // a quarter turn clockwise for these pending pages; on the
                                                 //  review step the one photo in hand (indices ignored), not rendered yet
 // Detected badly (scan feedback): the original photo and a JSON sidecar into the report folder (iOS Documents/Scan

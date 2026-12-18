@@ -3615,6 +3615,8 @@ QVariantMap SumiCanvas::scanState() const
   return {{QStringLiteral("edgeBend"), edgeBend}, {QStringLiteral("step"), state.step}, {QStringLiteral("photoRevision"), int(state.photoRevision)},
       {QStringLiteral("photoWidth"), state.photoWidth}, {QStringLiteral("photoHeight"), state.photoHeight},
       {QStringLiteral("quad"), quad}, {QStringLiteral("filter"), state.filter},
+      {QStringLiteral("paperPicked"), state.paperPicked},
+      {QStringLiteral("paperColor"), QColor(qRound(state.paperRgb[0]), qRound(state.paperRgb[1]), qRound(state.paperRgb[2]))},
       {QStringLiteral("pendingCount"), state.pendingCount}, {QStringLiteral("editIndex"), state.editIndex},
       {QStringLiteral("quarterTurns"), state.quarterTurns}, {QStringLiteral("fromCamera"), state.fromCamera},
       {QStringLiteral("canReport"), state.canReport}, {QStringLiteral("reported"), state.reported},
@@ -3677,6 +3679,17 @@ void SumiCanvas::scanSetFilter(int filter)
 {
   if(coreAvailable())
     afterCore((SumiHost::scanSetFilter(filter), 0));
+}
+
+bool SumiCanvas::scanPickPaper(const QPointF& point)
+{
+  return coreAvailable() && afterCore(SumiHost::scanPickPaper(float(point.x()), float(point.y())));
+}
+
+void SumiCanvas::scanClearPaper()
+{
+  if(coreAvailable())
+    afterCore((SumiHost::scanClearPaper(), 0));
 }
 
 static std::vector<int> scanIndices(const QVariantList& indices)
