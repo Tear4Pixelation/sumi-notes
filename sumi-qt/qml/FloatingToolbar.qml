@@ -210,6 +210,8 @@ Item {
             canvas: toolbar.canvas
             mode: toolbar.mode
             compact: toolbar.compact
+            // compact: it keeps what fits under the tool row, the rest goes into its options menu
+            availableWidth: toolbar.compact && toolbar.fillWidth > 0 ? toolbar.fillWidth : Number.POSITIVE_INFINITY
             onSettingsRequested: pageId => toolbar.settingsRequested(pageId)
             joinTop: true
             // as wide as the bar, which is as wide as this row when that is the wider
