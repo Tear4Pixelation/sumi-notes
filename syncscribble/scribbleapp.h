@@ -68,6 +68,9 @@ public:
   void sendPageImage();
   // share an image as a PNG: share sheet on mobile, download in the browser, Save As dialog on desktop
   void shareImage(const Image& image, const std::string& name);
+  // save already encoded image bytes as name.ext: Save As dialog on desktop, share sheet on mobile (which
+  //  offers Save Image), download in the browser
+  void saveImageFile(const Image::EncodeBuff& bytes, const std::string& name, const char* ext);
   void sendPDF();
   void sendDocument();
   void about();

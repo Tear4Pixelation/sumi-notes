@@ -6,7 +6,7 @@ import Sumi
 //  whenever a selection exists and is not being dragged, scaled or rotated (qthost.cpp selectionPopup); it
 //  follows the selection through pans and zooms.  Two
 //  connected toolbars as in the ugui popup's two groups: the clipboard (Cut, Copy, Duplicate, Delete) and
-//  the tools (Resize Handwriting and its Skip Lines, Create Link, Screenshot, Edit Image), then the
+//  the tools (Resize Handwriting and its Skip Lines, Create Link, Screenshot, Edit Image, Save Image), then the
 //  selection's style: its colour and width, each opening a row stacked under the bar (the swatches; the
 //  thickness presets and solid/dashed/dotted; each row ends in ugui's palette / typed width as a menu), Move
 //  to Layer, a menu of the layers, and More (Select All, Select Similar, Invert, Ungroup).  A tap on empty
@@ -124,6 +124,12 @@ Item {
             CommandButton { canvas: selectionBar.canvas; name: "actionScreenshot"; icon: "ic_menu_screenshot" }
             CommandButton {
                 canvas: selectionBar.canvas; name: "actionEditImage"; icon: "ic_menu_image"
+                visible: !selectionBar.pasteOnly && !!selectionBar.selection.image
+            }
+            // the image as shown, to a file: the save dialog on desktop, the share sheet on iOS
+            //  (ScribbleArea::saveSelectedImage, docs/agent/screenshot.md)
+            CommandButton {
+                canvas: selectionBar.canvas; name: "actionSaveImage"; icon: "ic_menu_download"
                 visible: !selectionBar.pasteOnly && !!selectionBar.selection.image
             }
         }

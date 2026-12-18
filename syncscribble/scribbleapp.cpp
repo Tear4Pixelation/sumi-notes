@@ -4330,6 +4330,38 @@ void ScribbleApp::shareImage(const Image& image, const std::string& name)
 #endif
 }
 
+void ScribbleApp::saveImageFile(const Image::EncodeBuff& bytes, const std::string& name, const char* ext)
+{
+  auto shared = std::make_shared<Image::EncodeBuff>(bytes);  // the desktop dialog is async
+  auto write = [shared](const std::string& path){
+    std::ofstream strm(PLATFORM_STR(path.c_str()), std::ios::binary);
+    if(!strm)
+      return false;
+    strm.write((const char*)shared->data(), shared->size());
+    return bool(strm);
+  };
+  std::string filename = name + "." + ext;
+#if PLATFORM_MOBILE || PLATFORM_EMSCRIPTEN
+  std::string path = FSPath(tempPath).childPath(filename);
+  if(!write(path)) {
+    messageBox(Error, _("Save Image"), _("Error saving image."));
+    return;
+  }
+#if PLATFORM_EMSCRIPTEN
+  downloadFile(path);
+#else
+  sendFile(_("See attached image"), path);
+#endif
+#else
+  FilePicker::saveFile(_("Save Image"), filename, ext, [write](const std::string& path){
+    if(write(path))
+      return true;
+    messageBox(Error, _("Save Image"), _("Error saving image. Please try a different folder."));
+    return false;
+  });
+#endif
+}
+
 void ScribbleApp::sendPDF()
 {
   std::string basename = activeDoc()->fileName()[0] ?

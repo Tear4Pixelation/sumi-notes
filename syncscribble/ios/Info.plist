@@ -105,7 +105,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Sumi uses the camera to scan paper pages into your notes.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Sumi can save an image of the document to your photo library for easy sharing.</string>
+	<string>Sumi can save images from your notes, and images of your pages, to your photo library.</string>
 	<key>DTSDKName</key>
 	<string>iphoneos13.2</string>
 	<key>DTXcode</key>

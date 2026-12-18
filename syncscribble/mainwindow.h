@@ -168,6 +168,7 @@ public:
   Action* actionPreferences;
   Action* actionCreate_Link;
   Action* actionScreenshot;
+  Action* actionSaveImage;  // the one selected image to a file (Save As / share sheet)
   Action* actionEditImage;  // the crop dialog on the one selected image (screenshot.md)
   Action* actionSmart_Scale;  // Resize Handwriting (smart-scale.md), on the selection popup only
   Action* actionUngroup;
@@ -232,6 +233,7 @@ public:
   std::vector<Button*> selInkButtons;
   // Edit image on the selection popup, shown only when the selection is a single image
   Button* editImageBtn = NULL;
+  Button* saveImageBtn = NULL;
   Button* selPasteBtn = NULL;
   ArrowPopup* moveLayerPopup = NULL;
   // color and width on the selection popup, shown only for an ink selection (PenToolbar::SELECTION_MODE)
