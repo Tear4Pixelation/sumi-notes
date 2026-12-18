@@ -95,6 +95,7 @@ public:
   //  are in the document, not a link), opened in the crop dialog; Apply replaces it as one undo step
   Element* selectedImage() const;
   void editSelectedImage();
+  void saveSelectedImage();
   Element* applyImageEdit(const Image& original, const CropShape& result, const Rect& shownPx,
       const std::string& keptOrig = "");
   // Both flows in two halves around the crop dialog, so the Qt host's QML dialog (docs/agent/qt-spike.md

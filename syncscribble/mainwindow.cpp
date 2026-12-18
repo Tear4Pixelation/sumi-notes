@@ -936,6 +936,8 @@ void MainWindow::refreshSelPopup(bool pasteOnly)
     selWidthItem->setVisible(false);
     if(editImageBtn)
       editImageBtn->setVisible(false);
+    if(saveImageBtn)
+      saveImageBtn->setVisible(false);
     selPasteBtn->setVisible(true);
     actionScreenshot->setVisible(false);
     return;
@@ -955,6 +957,8 @@ void MainWindow::refreshSelPopup(bool pasteOnly)
   actionScreenshot->setEnabled(area && (area->hasShotRegion() || hasInk));
   if(editImageBtn)
     editImageBtn->setVisible(area && area->selectedImage());
+  if(saveImageBtn)
+    saveImageBtn->setVisible(area && area->selectedImage());
   actionSmart_Scale->setEnabled(area && area->canSmartScale());
   actionSmart_Scale->setChecked(area && area->smartScaleOn());
   selSkipLinesBtn->setVisible(hasInk && area && area->smartScaleOn());
@@ -1879,6 +1883,7 @@ void MainWindow::setupUI(ScribbleApp* a)
   selToolbar->addAction(actionScreenshot);
   // crop, reshape or uncrop a single selected image in the screenshot's dialog (screenshot.md)
   editImageBtn = selToolbar->addAction(actionEditImage);
+  saveImageBtn = selToolbar->addAction(actionSaveImage);
   // Move to Layer: a labeled dropdown listing the layers, filled in by refreshSelPopup() on each open.
   //  Added with addWidget rather than Menubar::addButton, whose release handler closes the menu tree -
   //  which would take the layer list down with it the moment it opened.
@@ -2722,6 +2727,8 @@ void MainWindow::setupActions()
       [this](){ if(app->activeArea()) app->activeArea()->pasteAtTap(); });
   actionEditImage = createAction("actionEditImage", "Edit Image", ":/icons/ic_menu_image.svg", "",
       [this](){ if(app->activeArea()) app->activeArea()->editSelectedImage(); });
+  actionSaveImage = createAction("actionSaveImage", "Save Image", ":/icons/ic_menu_download.svg", "",
+      [this](){ if(app->activeArea()) app->activeArea()->saveSelectedImage(); });
   // a toggle on the selection: its handle then resizes the handwriting on its lines (smart-scale.md)
   actionSmart_Scale = createAction("actionSmart_Scale", "Resize Handwriting", ":/icons/ic_menu_smart_scale.svg", "",
       SLOT(doCommand(ID_SMARTSCALE)));

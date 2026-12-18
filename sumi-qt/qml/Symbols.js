@@ -39,6 +39,7 @@ var codepoints = {
     "ic_menu_discard": 0xE872,
     "ic_menu_doctext": 0xE873,
     "ic_menu_document": 0xE873,
+    "ic_menu_download": 0xE171,
     "ic_menu_draw": 0xF604,
     "ic_menu_duplicate": 0xE173,
     "ic_menu_editbox": 0xE150,

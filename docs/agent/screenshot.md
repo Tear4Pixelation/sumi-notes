@@ -104,6 +104,19 @@ The new bounds keep the original's pixel grid where it was on the page: `shownPx
 the old bounds showed) maps pixels to the image's coordinates, so shrinking the crop leaves the rest in
 place and widening it brings back what was cut away, in its old position.
 
+**Save Image** (`actionSaveImage`, icon `ic_menu_download`: Material Symbols `download`, made by
+`scribbleres/material_icon.py`) sits right after Edit Image
+and shows for the same selections. `saveSelectedImage()` writes the image as it shows on the page: with no
+handle crop (`srcRect`) its encoded bytes as they are (a JPEG stays the identical JPEG, `.jpg` picked from
+the bytes' magic), else the cut-out pixels as PNG. The edited result is what is saved, not `__croporig`.
+`ScribbleApp::saveImageFile()` routes the bytes: Save As dialog on desktop, share sheet on mobile, download
+on wasm. On iOS that is the share sheet screenshots already use: Save Image goes to Photos, which needs
+`NSPhotoLibraryAddUsageDescription` (present in both `ios/*Info.plist`; without it iOS kills the app). Verified in the agent display with `SUMI_FILE_PICKER=fixed:<path>` (PNG and JPEG byte-identical to
+their sources); the `srcRect` crop path was not exercised there.
+The Qt UI's selection bar (`sumi-qt/qml/SelectionBar.qml`) fires the same core action by name, after Edit Image;
+its glyph is `download` in the icon font (`sumi-qt/tools/symbols.json`, `make-symbols.py`). Verified there too
+(JPEG byte-identical).
+
 ### Original pixels (decision)
 
 An edited image keeps its original **in the document**, as two attributes on the `<image>`:

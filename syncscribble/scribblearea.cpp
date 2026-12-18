@@ -3447,6 +3447,31 @@ void ScribbleArea::editSelectedImage()
 #endif
 }
 
+// Save Image: the selected image as it shows on the page.  Uncropped, its encoded bytes are written as they
+//  are (a photo stays the JPEG it was inserted as); a crop made with its handles (srcRect) is cut out and
+//  saved as a PNG, so the crop costs no further JPEG loss.
+void ScribbleArea::saveSelectedImage()
+{
+  Element* target = selectedImage();
+  if(!target)
+    return;
+  const SvgImage* imageNode = static_cast<const SvgImage*>(target->node);
+  const Image& image = imageNode->m_image;
+  Rect whole = Rect::wh(image.width, image.height);
+  Rect shown = imageNode->srcRect.isValid() ? Rect(imageNode->srcRect).rectIntersect(whole) : whole;
+  Image::EncodeBuff bytes;
+  if(shown != whole)
+    bytes = image.cropped(shown).encodePNG();
+  else
+    bytes = image.encData.empty() ? image.encodePNG() : image.encData;
+  if(bytes.size() < 4)
+    return;
+  // the extension from the bytes themselves, since encData is whatever the image was loaded from
+  bool isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8;
+  std::string name = scribbleDoc && scribbleDoc->fileName()[0] ? FSPath(scribbleDoc->fileName()).baseName() : std::string("Image");
+  app->saveImageFile(bytes, name + "-image", isJpeg ? "jpg" : "png");
+}
+
 // The selected image (selectedImage()) becomes `original` cut to `result`; `shownPx` is the part of the
 //  original its bounds show now, which fixes where the new pixels go.  One undo step.
 Element* ScribbleArea::applyImageEdit(const Image& original, const CropShape& result, const Rect& shownPx,
