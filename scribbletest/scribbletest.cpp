@@ -8122,6 +8122,59 @@ int ScribbleTest::rulingRegionTest()
     check(approxEq(localSize(region->regionParams()), size0, 1E-3), "undo puts the old size back");
   }
 
+  // the red handle is the lines' anchor: it stops at the outline and the lines stop with it.  Dragged into
+  //  the top-left corner and on past it, nothing moves past either edge; from the corner, a drag up-left
+  //  moves nothing, and a drag right-and-up slides the dot (and the lines) along the top edge only
+  {
+    scribbleArea->selectRegion(region);
+    RegionSelector* sel = scribbleArea->regionSelector;
+    check(sel != NULL, "the region is selected for the origin drag");
+    if(sel) {
+      RulingRegionParams start = region->regionParams();
+      // the top-left corner in the region's (tilted) frame
+      Point corner = start.corners[0];
+      for(Point p : start.corners) {
+        Point lp = frame.toLocal(p), lc = frame.toLocal(corner);
+        if(lp.x + lp.y < lc.x + lc.y) corner = p;
+      }
+      Point dot = sel->originHandlePos();
+      Point beyond = corner + frame.toPageDir(Point(-70, -55));
+      size_t steps0 = scribbleDoc->history->undoSteps();
+      scribbleMode->setMode(MODE_STROKE);
+      at(dot, press);
+      at(corner, INPUTEVENT_MOVE);
+      at(beyond, INPUTEVENT_MOVE);
+      at(beyond, release);
+      check(approxEq(region->regionParams().origin - start.origin, corner - dot, 1E-3),
+          "dragged into a corner and past it, the lines stop where the dot stops (at the corner)");
+      check(approxEq(sel->originHandlePos(), corner, 1E-3), "...and the dot sits in the corner");
+      check(scribbleDoc->history->undoSteps() == steps0 + 1, "dragging the origin handle is one undo step");
+      // from the corner, outward both ways: nothing moves
+      Point origin2 = region->regionParams().origin;
+      Point out = corner + frame.toPageDir(Point(-40, -30));
+      at(corner, press);
+      at(corner + frame.toPageDir(Point(-20, -15)), INPUTEVENT_MOVE);
+      at(out, INPUTEVENT_MOVE);
+      at(out, release);
+      check(approxEq(region->regionParams().origin, origin2, 1E-3),
+          "from the corner, a drag out past both edges moves no line");
+      // along the top edge and up past it: only the slide along the edge counts
+      Point along = corner + frame.toPageDir(Point(60, -40));
+      at(corner, press);
+      at(corner + frame.toPageDir(Point(30, -20)), INPUTEVENT_MOVE);
+      at(along, INPUTEVENT_MOVE);
+      at(along, release);
+      check(approxEq(region->regionParams().origin - origin2, frame.toPageDir(Point(60, 0)), 1E-3),
+          "along an edge and past it, the lines move only along the edge, with the dot");
+      check(approxEq(sel->originHandlePos(), corner + frame.toPageDir(Point(60, 0)), 1E-3),
+          "...and the dot stays on the edge");
+      scribbleDoc->clearSelection();
+      while(scribbleDoc->history->undoSteps() > steps0)
+        scribbleDoc->doUndoRedo(false);
+      check(approxEq(region->regionParams().origin, start.origin, 1E-6), "undo puts the lines back");
+    }
+  }
+
   // deleting a region keeps its ink
   ncount = page->strokeCount();
   scribbleArea->selectRegion(region);

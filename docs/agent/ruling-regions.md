@@ -143,7 +143,15 @@ selection in `RegionSelector` (`selection.cpp`), the UI in `ScribbleArea` and th
   drop that). Dragging the handle itself still slides the origin, and the handle rides along with
   the pointer *exactly* (no snapping): the drag pins a default handle at its spot (`setHandlePos`) on every
   move, since an unpinned default is re-derived on the first line and looked like it snapped to the ruling.
-  Nothing in the docs asked for that snap; coordinate systems excepted (handle = origin). **Transient by decision**: the position lives in the selector (page coordinates, mapped by
+  Nothing in the docs asked for that snap; coordinate systems excepted (handle = origin).
+  **The dot stops at the outline and the lines stop with it** (user decision, Dec 2026): the origin moves
+  by how far the *clamped* dot moved (`clampInside(startHandle + pointer delta) - startHandle`), never by
+  the raw pointer delta. In a corner nothing moves past either edge (top-right: no movement up or right),
+  on an edge only the slide along it counts. Before, the lines followed the raw pointer while the dot sat
+  clipped on the outline, so the dot stopped marking where the lines were. The one-line trap is adding
+  `pos - regionHandleStartPos` back onto the origin. Pinned by the in-app `rulingRegionTest` (tilted patch:
+  into the corner and past it, out of the corner, along the top edge and up); those checks fail on the old
+  code. **Transient by decision**: the position lives in the selector (page coordinates, mapped by
   `transform()` when the region moves, clamped inside the outline by `clampInside` at use), so deselecting
   resets it to the left edge. Storing it would need an attribute plus a `<regionchanged>` field for no
   persistent meaning. The standalone regiontest does not cover it (selector needs the app); checked with

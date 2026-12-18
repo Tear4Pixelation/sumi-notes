@@ -4664,11 +4664,16 @@ void ScribbleArea::doMoveEvent(const InputEvent& event)
             REGION_CORNER_SNAP_SCREEN/mScale);
       else if(shapeHandleIdx == int(params.corners.size()))
       {
-        params.origin = params.origin + (pos - regionHandleStartPos);
-        // the handle rides along with the lines it is dragging, so it follows the pointer exactly.  A default
-        //  handle would otherwise be re-derived on the first line and appear to snap to the ruling.
+        // The dot is the lines' anchor: it stops at the outline and the lines stop with it.  So the lines
+        //  move by how far the *clamped* dot moved, not the pointer - at a corner nothing moves past either
+        //  edge, on an edge only the slide along it counts.  (Moving them by the raw pointer delta let the
+        //  lines run on while the dot sat clipped, so the dot no longer marked where the lines were.)
+        Point dot = regionHandleStart.clampInside(regionHandleStartHandle + (pos - regionHandleStartPos));
+        params.origin = params.origin + (dot - regionHandleStartHandle);
+        // the handle rides along with the lines it is dragging.  A default handle would otherwise be
+        //  re-derived on the first line and appear to snap to the ruling.
         if(!params.axes)
-          regionSelector->setHandlePos(regionHandleStartHandle + (pos - regionHandleStartPos));
+          regionSelector->setHandlePos(dot);
       }
       else if(shapeHandleIdx == regionSelector->resizeHandleIndex()
           || shapeHandleIdx == regionSelector->resizeHandleTopLeftIndex())
