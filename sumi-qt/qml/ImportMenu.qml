@@ -1,16 +1,22 @@
 import QtQuick
 import Sumi
 
-// The import choices the ugui library's Import popup carries under its formats (tagdoclist.cpp, the
-//  importFab popup; docs/agent/noteful-import.md): whether a Noteful export's folders become tags, and a cap
-//  on the memory a PDF or Noteful import may take on top of what Sumi already uses (PdfImport::MemoryBudget;
-//  pages that would not fit come out at a lower resolution).  The same config keys as ugui - notefulFolderTags,
-//  importLimitMemory, importMemoryLimitMB - each written at once; a toggle keeps the menu open, as there.
-//  Opened from the home screen's split FAB menu, above the FAB.
+// Import, the ugui library's Import popup (tagdoclist.cpp, the importFab popup; docs/agent/noteful-import.md):
+//  the formats first, then the choices that shape an import under them, in one menu (user decision
+//  2026-12-19: a separate Import Options entry beside Import was wrong).  Opened from the home screen's split
+//  FAB menu, above the FAB.
+//  - Import: Document, PDF (dimmed without PDF import), Noteful.  A tap closes the menu and emits picked(kind);
+//    the home screen runs the file picker and the core's import.
+//  - Options: whether a Noteful export's folders become tags, and a cap on the memory a PDF or Noteful import
+//    may take on top of what Sumi already uses (PdfImport::MemoryBudget; pages that would not fit come out at
+//    a lower resolution).  The same config keys as ugui - notefulFolderTags, importLimitMemory,
+//    importMemoryLimitMB - each written at once; a toggle keeps the menu open, as there, so the options can be
+//    set and then a format picked.
 MenuPanel {
     id: menu
 
     required property SumiCanvas canvas
+    signal picked(string kind)   // "document", "pdf" or "noteful"
 
     // the ugui combo's choices: 128 MB is about the least that still imports a page at 300 DPI, 2 GB about the
     //  most any iPad allows an app
@@ -44,14 +50,46 @@ MenuPanel {
     }
     onImplicitHeightChanged: if (visible) anchorY = bottomY - implicitHeight
 
+    function pick(kind) {
+        close()
+        picked(kind)
+    }
+
     function limitLabel(megabytes) {
         return megabytes < 1024 ? qsTr("%1 MB").arg(megabytes) : qsTr("%1 GB").arg(megabytes / 1024)
     }
 
+    // the formats, the ugui popup's items and labels
     MenuSegment {
         first: true
+        label: menu.canvas.translate("Import")
+        MenuCheckRow {
+            width: parent.width
+            text: menu.canvas.translate("Document")
+            tooltip: qsTr("A Sumi or Write document (SVG, SVGZ, HTML), copied into the library")
+            icon: "ic_menu_import"
+            onClicked: menu.pick("document")
+        }
+        MenuCheckRow {
+            width: parent.width
+            text: menu.canvas.translate("PDF")
+            tooltip: qsTr("A new notebook with the PDF's pages as page backgrounds")
+            icon: "ic_menu_pdf"
+            enabled: menu.canvas.pdfImportAvailable()
+            onClicked: menu.pick("pdf")
+        }
+        MenuCheckRow {
+            width: parent.width
+            text: menu.canvas.translate("Noteful")
+            tooltip: qsTr("A Noteful export: a notebook or an archive of them")
+            icon: "folder_zip"
+            onClicked: menu.pick("noteful")
+        }
+    }
+
+    MenuSegment {
         last: !menu.limitOn
-        label: qsTr("Import options")
+        label: qsTr("Options")
         MenuCheckRow {
             width: parent.width
             text: menu.canvas.translate("Folders as tags")

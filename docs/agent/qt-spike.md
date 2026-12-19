@@ -1445,17 +1445,22 @@ documents.
   Design in "Split FAB" below.
   - **New Notebook** (the leading button) opens Create Notebook (below); the notebook is created with the
     active tag pre-selected, opened and saved right away.
-  - In the chevron's menu, **Import Document / PDF / Noteful** pick a file with QtQuick.Dialogs `FileDialog`, then run the
-    core's own import: `openDocument` (which copies an outside file into the library),
-    `importPdfToDocFile`, `importNoteful`. One resulting document opens; several just relist.
-    PDF is dimmed in a `PDF_IMPORT=0` build; Import PDF is verified end to end ("PDF import" below).
-    Without a desktop portal (the agent display) Qt falls back to its own unstyled dialog. Noteful not
-    tested end to end.
-  - **Import Options…** (`ImportOptionsMenu.qml`, a `MenuPanel` opened above the FAB, growing upwards): the
-    toggles the ugui Import popup carries under its formats - Folders as tags (`notefulFolderTags`), Limit
-    memory (`importLimitMemory`) and, while on, the limit as five check rows (128 MB - 2 GB,
-    `importMemoryLimitMB`; the configured value snapped to the nearest choice at open, as ugui's combo does).
-    Each tick is written at once and keeps the menu open. Checked: the values round-trip through a reopen.
+  - In the chevron's menu, **Import…** opens one Import menu (`ImportMenu.qml`, a `MenuPanel` opened above
+    the FAB, growing upwards), as the ugui library's Import popup: the formats first, the options that shape
+    an import under them. Formats and options used to be sibling items (Import Document / PDF / Noteful,
+    then Import Options…); the user found the separate options entry wrong (2026-12-19), so they were
+    joined, at the cost of one more tap for an import (rare next to New Notebook).
+    - **Import: Document / PDF / Noteful** (the ugui popup's labels) close the menu and pick a file with
+      QtQuick.Dialogs `FileDialog`, then run the core's own import: `openDocument` (which copies an outside
+      file into the library), `importPdfToDocFile`, `importNoteful`. One resulting document opens; several
+      just relist. PDF is dimmed in a `PDF_IMPORT=0` build; Import PDF is verified end to end ("PDF import"
+      below). Without a desktop portal (the agent display) Qt falls back to its own unstyled dialog.
+      Noteful not tested end to end.
+    - **Options**: Folders as tags (`notefulFolderTags`), Limit memory (`importLimitMemory`) and, while on,
+      the limit as five check rows in a segment of their own (128 MB - 2 GB, `importMemoryLimitMB`; the
+      configured value snapped to the nearest choice at open, as ugui's combo does). Each tick is written at
+      once and keeps the menu open, so the options can be set and then a format picked. Inline rather than
+      behind a settings button: there are only two, and the ugui popup shows them inline too.
   - **Join Whiteboard** is the core's `openSharedDoc()`: the active document is saved if needed (or the
     join refused), then the QML join dialog opens - see "Whiteboard dialogs". No notebook needs to be open
     (`activeDoc()` always exists; the joined board takes its place, as from the ugui library). The old

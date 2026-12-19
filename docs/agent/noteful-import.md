@@ -72,6 +72,11 @@ synthesizes itself (no personal file is checked in), mutation-checked. `notefuli
   is asynchronous and svg-only. A "Folders as tags" checkbox in the same popup sets `notefulFolderTags`
   (default on, remembered, not in Preferences); it is added with `addWidget`, not `addItem`, since a
   menu item closes the popup on release.
+- **One Import, options inside it** (user decision 2026-12-19): the import options are never a menu entry of
+  their own. ugui's popup above already has formats and options together; the Qt library's split FAB menu
+  has one **Import…** item opening `ImportMenu.qml` (formats, then Folders as tags / Limit memory / the
+  limit), replacing its separate Import Document / PDF / Noteful and Import Options… items - see
+  [qt-spike.md](qt-spike.md) "Adding". A new import option goes into that menu, not beside it.
 - Imported documents (PDF too) are saved with a thumbnail, `PdfImport::thumbnail()`: the first page drawn
   by the software painter, as `drawThumbnail` would for a document saved in the app - without it the
   browser showed generic file icons.

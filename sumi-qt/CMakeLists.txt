@@ -143,7 +143,7 @@ qt_add_qml_module(SumiQt
     qml/NumberField.qml
     qml/HostDialogs.qml
     qml/ConvertSubpageDialog.qml
-    qml/ImportOptionsMenu.qml
+    qml/ImportMenu.qml
     qml/PageSetupDialog.qml
     qml/MarginDialog.qml
     qml/ThemeDialog.qml
