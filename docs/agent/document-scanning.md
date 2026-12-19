@@ -320,6 +320,13 @@ different order of steps, as the user specified (Dec 2026); the ugui dialog abov
    page background" sits `scanHintMargin` above the photo area's bottom. Once a color is picked it is a cross
    that goes back to automatic, which works on the grid too. Picking needs the photo, so on the grid it is
    dimmed until there is a pick.
+   While armed, a **loupe** (`pickLoupe`) shows where the pick will land. A mouse shows it on hover; a finger
+   gets it on press, can drag it, and picks on release, so the spot is seen before it counts. The loupe
+   magnifies the photo around the pointer, marks the exact square the median is taken over
+   (`paperSampleRadius()`), and draws its ring in the color a pick there would take, live
+   (`scanSamplePaper`, the same sample without picking). It sits `scanPickLoupeGap` above the pointer, or
+   below near the top. It lives outside the turned stage, so "above" is above on screen, and its photo is
+   turned to match.
 4. **Done** on the grid inserts the set, one undo step (`insertScanPages()` / `insertImages()`).
 
 `ScanModel` gained two things for it:

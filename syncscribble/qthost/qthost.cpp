@@ -3232,6 +3232,18 @@ void scanSetFilter(int filter)
 
 // The pipette picks on the photo, so only on the review; the pages already in the set follow when the review
 //  is left, as for a filter picked there.  Clearing works on the grid too, and applies at once.
+bool scanSamplePaper(float x, float y, float* rgb, int* radius)
+{
+  if(!scanSession || scanSession->step != SCAN_CORNERS)
+    return false;
+  PaperColor sample = scanSession->model.samplePaper(x, y);
+  if(!sample.picked)
+    return false;
+  std::copy(sample.rgb, sample.rgb + 3, rgb);
+  *radius = scanSession->model.paperSampleRadius();
+  return true;
+}
+
 bool scanPickPaper(float x, float y)
 {
   if(!scanSession || scanSession->step != SCAN_CORNERS || !scanSession->model.pickPaper(x, y))

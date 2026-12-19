@@ -714,6 +714,8 @@ QtObject {
     //  (a snackbar's inverse surface, so it reads over any photo)
     readonly property int scanPaperButtonGap: 8
     readonly property int scanHintMargin: 12          // the chip's gap above the photo area's bottom edge
+    readonly property int scanPickLoupeGap: 32        // the pipette's loupe above the pointer (a fingertip's room)
+    readonly property int scanPickLoupeRing: 8        // its ring, drawn in the sampled color
     readonly property color scanHint: snackbarContainer
     readonly property color textOnScanHint: textOnSnackbar
     // the desktop camera (CameraDialog.qml, the ugui CameraDialog)
