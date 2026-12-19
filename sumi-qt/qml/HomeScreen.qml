@@ -864,12 +864,9 @@ Rectangle {
         icon: "ic_menu_file_plus"
         onClicked: home.newNotebook()
         menuItems: [
-            { text: qsTr("Import Document"), icon: "ic_menu_import", onTriggered: () => home.pickImport("document") },
-            { text: qsTr("Import PDF"), icon: "ic_menu_pdf", enabled: home.canvas.pdfImportAvailable(),
-              onTriggered: () => home.pickImport("pdf") },
-            { text: qsTr("Import Noteful"), icon: "folder_zip", onTriggered: () => home.pickImport("noteful") },
-            // the ugui Import popup's toggles (Folders as tags, Limit memory), in a menu of their own
-            { text: qsTr("Import Options…"), icon: "ic_menu_settings2", onTriggered: () => importOptions.openAbove(addButton.anchorItem) },
+            // one Import: the formats and the options that shape an import together (ImportMenu.qml), as the
+            //  ugui library's Import popup
+            { text: qsTr("Import…"), icon: "ic_menu_import", onTriggered: () => importMenu.openAbove(addButton.anchorItem) },
             { text: qsTr("Join Whiteboard"), icon: "group_add", onTriggered: () => home.joinWhiteboard() }
         ]
     }
@@ -977,9 +974,10 @@ Rectangle {
     }
 
     // --- menus ---
-    ImportOptionsMenu {
-        id: importOptions
+    ImportMenu {
+        id: importMenu
         canvas: home.canvas
+        onPicked: kind => home.pickImport(kind)
     }
 
     // the sort order: one ticked, a tap picks it (and is kept in the config, as ugui's)
