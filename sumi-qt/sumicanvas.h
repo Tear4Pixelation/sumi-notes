@@ -557,6 +557,8 @@ public:
   Q_INVOKABLE void scanSetFilter(int filter);             // the whole set's
   // the pipette: point in photo pixels, review step only; false off the photo.  Clear: back to automatic
   Q_INVOKABLE bool scanPickPaper(const QPointF& point);
+  // what a pick there would take, without picking: {color, radius (photo pixels)}, or undefined off the photo
+  Q_INVOKABLE QVariant scanSamplePaper(const QPointF& point) const;
   Q_INVOKABLE void scanClearPaper();
   Q_INVOKABLE void scanRotate(const QVariantList& indices);
   Q_INVOKABLE void scanReportDetectedBadly();  // scan feedback: save this photo and its corners for review

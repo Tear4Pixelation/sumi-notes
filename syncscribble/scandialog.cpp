@@ -737,14 +737,23 @@ bool ScanModel::restyle(int index, int newFilter, int newQuarterTurns, const Pap
   return done;
 }
 
-bool ScanModel::pickPaper(real x, real y)
+PaperColor ScanModel::samplePaper(real x, real y) const
 {
   if(!hasPhoto())
-    return false;
+    return PaperColor();
+  return samplePaperColor(source.constPixels(), source.width, source.height,
+      int(std::floor(x)), int(std::floor(y)), paperSampleRadius());
+}
+
+int ScanModel::paperSampleRadius() const
+{
   // a few tenths of a percent of the photo: wider than a pen line, so the median is the paper's
-  int radius = std::max(2, std::max(source.width, source.height)/250);
-  PaperColor sample = samplePaperColor(source.constPixels(), source.width, source.height,
-      int(std::floor(x)), int(std::floor(y)), radius);
+  return std::max(2, std::max(source.width, source.height)/250);
+}
+
+bool ScanModel::pickPaper(real x, real y)
+{
+  PaperColor sample = samplePaper(x, y);
   if(!sample.picked)
     return false;
   paperColor = sample;

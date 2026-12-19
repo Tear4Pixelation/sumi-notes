@@ -3690,6 +3690,16 @@ void SumiCanvas::scanSetFilter(int filter)
     afterCore((SumiHost::scanSetFilter(filter), 0));
 }
 
+QVariant SumiCanvas::scanSamplePaper(const QPointF& point) const
+{
+  float rgb[3];
+  int radius = 0;
+  if(!m_ready || !SumiHost::scanSamplePaper(float(point.x()), float(point.y()), rgb, &radius))
+    return {};
+  return QVariantMap{{QStringLiteral("color"), QColor(qRound(rgb[0]), qRound(rgb[1]), qRound(rgb[2]))},
+      {QStringLiteral("radius"), radius}};
+}
+
 bool SumiCanvas::scanPickPaper(const QPointF& point)
 {
   return coreAvailable() && afterCore(SumiHost::scanPickPaper(float(point.x()), float(point.y())));

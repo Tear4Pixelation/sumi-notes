@@ -65,6 +65,10 @@ public:
   // the pipette: the paper's color around (x, y) on the photo being edited (photo pixels) becomes the set's
   //  paper color.  False with no photo or off it
   bool pickPaper(real x, real y);
+  // what pickPaper would pick there, without picking it (the pipette's loupe); picked = false off the photo
+  PaperColor samplePaper(real x, real y) const;
+  // the half width of the square sampled, in photo pixels
+  int paperSampleRadius() const;
   static bool samePaperColor(const PaperColor& a, const PaperColor& b);
   // drops the pending pages whose entry in `selected` is set
   void discard(const std::vector<char>& selected);

@@ -34,6 +34,17 @@ T.Popup {
     //  pickingPaper a tap on the photo samples it instead of grabbing a corner
     property bool paperPicked: false
     property bool pickingPaper: false
+    // the pipette's loupe: where the pointer is (photo pixels) while it is over the photo or pressed, and what
+    //  a pick there would take ({color, radius} from the core, undefined off the photo)
+    property point pickPoint: Qt.point(0, 0)
+    property bool pickPointShown: false
+    property var pickSample: undefined
+    onPickingPaperChanged: pickPointShown = false
+    function updatePickSample(point) {
+        pickPoint = point
+        pickSample = canvas.scanSamplePaper(point)
+        pickPointShown = pickSample !== undefined
+    }
     property int quarterTurns: 0         // the photo in hand: clockwise quarter turns its page will get
     readonly property bool feedbackOn: canvas.scanFeedback   // the Scan feedback setting
     property bool canReport: false       // a fresh detection is on screen
@@ -147,6 +158,7 @@ T.Popup {
         step = 0
         dragIndex = -1
         pickingPaper = false
+        pickPointShown = false
         previewTarget = -1
         previewIndex = -1
     }
@@ -377,14 +389,19 @@ T.Popup {
                     anchors.fill: parent
                     preventStealing: true
                     cursorShape: dialog.pickingPaper ? Qt.CrossCursor : Qt.ArrowCursor
+                    // a mouse shows the pipette's loupe on hover; a finger, from the press
+                    hoverEnabled: dialog.pickingPaper
                     property point pressPoint
                     property point cornerStart
+                    // in photo pixels: the stage is not scaled, only turned, and Qt has already undone the turn
+                    function photoPoint(mouse) {
+                        return Qt.point((mouse.x - stage.originX) / stage.imageScale, (mouse.y - stage.originY) / stage.imageScale)
+                    }
                     onPressed: mouse => {
-                        // the pipette: the press is the pick (in photo pixels: the stage is not scaled, only
-                        //  turned, and Qt has already undone the turn); off the photo it stays armed
+                        // the pipette: the press shows the loupe, a drag moves it, the release picks - so the
+                        //  spot can be seen before it counts, with the finger off it
                         if (dialog.pickingPaper) {
-                            dialog.canvas.scanPickPaper(Qt.point((mouse.x - stage.originX) / stage.imageScale,
-                                                                 (mouse.y - stage.originY) / stage.imageScale))
+                            dialog.updatePickSample(photoPoint(mouse))
                             return
                         }
                         if (dialog.quad.length !== 4)
@@ -394,6 +411,10 @@ T.Popup {
                         cornerStart = stage.handlePoint(dialog.dragIndex)
                     }
                     onPositionChanged: mouse => {
+                        if (dialog.pickingPaper) {
+                            dialog.updatePickSample(photoPoint(mouse))
+                            return
+                        }
                         if (dialog.dragIndex < 0)
                             return
                         const factor = Tokens.scanDragRatio / stage.imageScale
@@ -414,13 +435,23 @@ T.Popup {
                         if (dialog.canvas.scanQuadValid(corners))
                             dialog.quad = corners
                     }
-                    onReleased: {
+                    onReleased: mouse => {
+                        // off the photo nothing is picked and the pipette stays armed
+                        if (dialog.pickingPaper) {
+                            if (dialog.canvas.scanPickPaper(photoPoint(mouse)) || !containsMouse)
+                                dialog.pickPointShown = false
+                            return
+                        }
                         if (dialog.dragIndex < 0)
                             return
                         dialog.dragIndex = -1
                         stage.commitQuad()
                     }
+                    onExited: if (!pressed) dialog.pickPointShown = false
                     onCanceled: {
+                        dialog.pickPointShown = false
+                        if (dialog.dragIndex < 0)
+                            return
                         dialog.dragIndex = -1
                         stage.commitQuad()
                     }
@@ -465,6 +496,70 @@ T.Popup {
                             }
                         }
                     }
+                }
+            }
+
+            // The pipette's loupe: the photo magnified around the pointer, a square on the exact area sampled,
+            //  and a ring in the color a pick there would take, live.  Above the pointer so the finger never
+            //  covers it (below when there is no room), and outside the turned stage so "above" is on screen;
+            //  the photo inside is turned to match the stage
+            Item {
+                id: pickLoupe
+                visible: dialog.pickingPaper && dialog.pickPointShown
+                readonly property point pointer: visible
+                    ? stage.mapToItem(photoArea, stage.toWidget(dialog.pickPoint)) : Qt.point(0, 0)
+                readonly property real wanted: pointer.y - Tokens.scanPickLoupeGap - height
+                width: Tokens.scanLoupeSize
+                height: width
+                x: Math.max(Tokens.scanLoupeInset, Math.min(photoArea.width - width - Tokens.scanLoupeInset,
+                                                             pointer.x - width / 2))
+                y: wanted >= Tokens.scanLoupeInset ? wanted : pointer.y + Tokens.scanPickLoupeGap
+                // the ring, in the sampled color
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Tokens.scanLoupeCorner
+                    color: dialog.pickSample !== undefined ? dialog.pickSample.color : Tokens.scanBackdrop
+                }
+                Rectangle {
+                    id: pickLens
+                    anchors.fill: parent
+                    anchors.margins: Tokens.scanPickLoupeRing
+                    radius: Math.max(0, Tokens.scanLoupeCorner - Tokens.scanPickLoupeRing)
+                    color: Tokens.scanBackdrop
+                    clip: true
+                    // the pick point at the lens's center, the photo turned as the stage is
+                    Item {
+                        x: pickLens.width / 2
+                        y: pickLens.height / 2
+                        rotation: 90 * dialog.quarterTurns
+                        Image {
+                            source: pickLoupe.visible ? photo.source : ""
+                            cache: true
+                            smooth: true
+                            width: dialog.photoWidth * Tokens.scanLoupeZoom
+                            height: dialog.photoHeight * Tokens.scanLoupeZoom
+                            x: -dialog.pickPoint.x * Tokens.scanLoupeZoom
+                            y: -dialog.pickPoint.y * Tokens.scanLoupeZoom
+                        }
+                    }
+                    // the area the median is taken over
+                    Rectangle {
+                        anchors.centerIn: parent
+                        readonly property int sampleRadius: dialog.pickSample !== undefined ? dialog.pickSample.radius : 0
+                        width: (2 * sampleRadius + 1) * Tokens.scanLoupeZoom
+                        height: width
+                        color: "transparent"
+                        border.width: Tokens.scanLoupeCrossWidth
+                        border.color: Tokens.scanOutline
+                    }
+                }
+                // a thin outline round the ring, so a ring the color of the backdrop or the photo still shows
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Tokens.scanLoupeCorner
+                    color: "transparent"
+                    border.width: Tokens.scanLoupeCrossWidth
+                    border.color: Tokens.scanOutline
                 }
             }
 

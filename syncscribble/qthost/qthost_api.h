@@ -737,6 +737,9 @@ void scanSetFilter(int filter);
 //  (ulib imageenhance.h PaperColor: its tint decides what is paper, so a large picture or colored paper keeps
 //  its color).  False off the photo.  Clear goes back to automatic, at once on the grid
 bool scanPickPaper(float x, float y);
+// what scanPickPaper would pick at (x, y), without picking it: the color (0-255) and the half width of the
+//  square it is the median of, photo pixels.  False off the photo or off the review.  The pipette's loupe
+bool scanSamplePaper(float x, float y, float* rgb, int* radius);
 void scanClearPaper();
 void scanRotate(const int* indices, int count);  // a quarter turn clockwise for these pending pages; on the
                                                 //  review step the one photo in hand (indices ignored), not rendered yet
