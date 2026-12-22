@@ -194,6 +194,14 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   // the panes (SumiPane, its children in QML) take the input; this item is only their frame and the
   //  coordinate space of the QML floating over them
   setAcceptedMouseButtons(Qt::NoButton);
+  // set from QML before the core starts on the first frame, so it is there for that frame
+  connect(this, &SumiCanvas::canvasBackgroundChanged, this, [this](){
+    if(!m_canvasDark.isValid() || !m_canvasLight.isValid())
+      return;
+    SumiHost::setCanvasBackground(m_canvasDark.rgb() & 0xFFFFFF, m_canvasLight.rgb() & 0xFFFFFF);
+    if(m_ready)
+      requestFrame();
+  });
   // SUMI_INPUT_DIAGNOSTICS=1: the readout on from the start, whatever the setting (testing)
   m_inputDiagnostics = qEnvironmentVariableIntValue("SUMI_INPUT_DIAGNOSTICS") != 0;
   Haptics::setLogging(m_inputDiagnostics);

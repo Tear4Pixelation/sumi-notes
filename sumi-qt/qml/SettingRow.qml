@@ -241,7 +241,6 @@ Item {
     Column {
         id: content
         x: Tokens.settingRowPaddingH
-        opacity: row.available ? 1 : Tokens.disabledContentOpacity
         width: row.availableWidth
         anchors.verticalCenter: parent.verticalCenter
         spacing: Tokens.settingRowPaddingV
@@ -252,6 +251,7 @@ Item {
 
             Column {
                 id: texts
+                opacity: row.available ? 1 : Tokens.disabledContentOpacity
                 width: parent.width - (row.controlBelow ? 0 : trailing.width + Tokens.settingRowGap)
                 anchors.verticalCenter: parent.verticalCenter
                 Text {
@@ -301,6 +301,9 @@ Item {
     Item {
         id: trailing
         parent: row.controlBelow ? belowSlot : besideSlot
+        enabled: row.available
+        // the switch has disabled colors of its own
+        opacity: row.available || row.control === "switch" ? 1 : Tokens.disabledContentOpacity
         implicitWidth: controlLoader.item ? controlLoader.item.implicitWidth : 0
         width: row.controlBelow ? (row.control === "slider" ? belowSlot.width : implicitWidth) : implicitWidth
         height: controlLoader.item ? controlLoader.item.implicitHeight : 0
@@ -326,6 +329,8 @@ Item {
         SettingSwitch {
             checked: !!row.value
             color: row.matched ? Tokens.textOnSettingsMatch : Tokens.settingsControl
+            handleColor: row.matched ? Tokens.settingsMatch : Tokens.textOnSettingsControl
+            handleActiveColor: row.matched ? Tokens.settingsMatch : Tokens.settingsHandleActive
             onToggled: row.write(!row.value)
         }
     }
@@ -495,7 +500,7 @@ Item {
         readonly property real outer: height / 2
         readonly property real startCorner: selected || first ? outer : Tokens.choiceInnerCorner
         readonly property real endCorner: selected || last ? outer : Tokens.choiceInnerCorner
-        readonly property color contentColor: selected ? Tokens.textOnSettingsChoiceSelected : Tokens.settingsText
+        readonly property color contentColor: selected ? Tokens.textOnSettingsChoiceSelected : Tokens.textOnSettingsChoice
 
         Rectangle {
             anchors.fill: parent
@@ -538,7 +543,6 @@ Item {
         signal clicked()
         implicitWidth: resetLabel.implicitWidth + 2 * Tokens.textButtonPaddingH
         implicitHeight: Tokens.textButtonHeight
-        opacity: enabled ? 1 : Tokens.disabledContentOpacity
         Rectangle {
             anchors.fill: parent
             radius: height / 2
@@ -549,7 +553,9 @@ Item {
             id: resetLabel
             anchors.centerIn: parent
             text: qsTr("Reset")
-            color: row.matched ? Tokens.textOnSettingsMatch : Tokens.dialogAction
+            color: !reset.enabled ? Tokens.disabledButtonLabel
+                : row.matched ? Tokens.textOnSettingsMatch : Tokens.dialogAction
+            opacity: reset.enabled ? 1 : Tokens.disabledContentOpacity
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelLargeSize
             font.weight: Tokens.labelLargeWeight

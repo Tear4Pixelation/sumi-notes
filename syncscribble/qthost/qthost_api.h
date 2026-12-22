@@ -412,6 +412,10 @@ bool requestQuit();
 //  through setSystemLightTheme (QStyleHints::colorScheme); a change re-applies the canvas fill
 bool lightTheme();
 void setSystemLightTheme(bool light);
+// what the canvas shows around the pages in each UI theme (0xRRGGBB): the host's scheme, in place of the ugui
+//  build's fixed greys.  Both at once, because Invert Colors takes the dark one whatever the theme is.  May be
+//  called before init(); later a change redraws every pane.  View only: exports and thumbnails never draw it
+void setCanvasBackground(unsigned int darkRgb, unsigned int lightRgb);
 // a device that comes with a pen (iPad): one finger scrolls from the first launch rather than drawing until
 //  the pen is first seen - what the core's own pen detection does (ScribbleInput, penType), done up front.
 //  Nothing once a pen was detected or the user's choice is stored

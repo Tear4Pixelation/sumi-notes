@@ -137,7 +137,7 @@ T.Popup {
                         Text {
                             anchors.centerIn: parent
                             text: qsTr("No cover")
-                            color: Tokens.noCoverOutline
+                            color: Tokens.noCoverText
                             font.family: Tokens.fontFamily
                             font.pixelSize: Tokens.labelMediumSize
                         }
@@ -176,8 +176,9 @@ T.Popup {
                     rightPadding: Tokens.fieldPaddingH
                     verticalAlignment: TextInput.AlignVCenter
                     color: Tokens.dialogTitle
-                    selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-                    selectedTextColor: Tokens.dialogTitle
+                    selectionColor: Tokens.textSelection
+                    selectedTextColor: color
+                    cursorDelegate: TextCaret { error: dialog.errorText !== "" }
                     font.family: Tokens.fontFamily
                     font.pixelSize: Tokens.bodyMediumSize + 2
                     placeholderText: qsTr("Name")
@@ -310,7 +311,6 @@ T.Popup {
         width: Tokens.notebookPreviewWidth + 2 * Tokens.notebookTilePadding
         height: Tokens.notebookTilePadding + Tokens.notebookPreviewHeight + Tokens.notebookTilePadding
             + tileLabel.implicitHeight + Tokens.notebookTilePadding
-        opacity: enabled ? 1 : Tokens.disabledContentOpacity
 
         Rectangle {
             id: tileSurface
@@ -332,6 +332,7 @@ T.Popup {
         }
         Item {
             id: well
+            opacity: notebookTile.enabled ? 1 : Tokens.disabledContentOpacity
             x: Tokens.notebookTilePadding
             y: Tokens.notebookTilePadding
             width: Tokens.notebookPreviewWidth
@@ -339,6 +340,7 @@ T.Popup {
         }
         Text {
             id: tileLabel
+            opacity: notebookTile.enabled ? 1 : Tokens.disabledContentOpacity
             anchors.horizontalCenter: parent.horizontalCenter
             y: well.y + well.height + Tokens.notebookTilePadding
             text: notebookTile.label
@@ -390,7 +392,7 @@ T.Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 name: chip.leadingIcon
                 size: Tokens.tagChipIconSize
-                color: chip.contentColor
+                color: chip.outlined ? Tokens.iconOnAddTagChip : chip.contentColor
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter

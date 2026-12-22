@@ -499,8 +499,9 @@ Rectangle {
                         rightPadding: tagSearchClear.visible ? Tokens.iconButtonSize + Tokens.buttonSpacing : Tokens.searchFieldIconInset
                         verticalAlignment: TextInput.AlignVCenter
                         color: Tokens.rowText
-                        selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-                        selectedTextColor: Tokens.rowText
+                        selectionColor: Tokens.textSelection
+                        selectedTextColor: color
+                        cursorDelegate: TextCaret {}
                         font.family: Tokens.fontFamily
                         font.pixelSize: Tokens.bodyMediumSize
                         onTextChanged: home.tagQuery = text
@@ -522,7 +523,7 @@ Rectangle {
                             x: Tokens.searchFieldIconInset
                             anchors.verticalCenter: parent.verticalCenter
                             name: "ic_menu_search2"
-                            color: Tokens.rowSubtle
+                            color: Tokens.searchFieldIcon
                             size: Tokens.iconSize
                         }
                         IconButton {
@@ -742,8 +743,9 @@ Rectangle {
                 rightPadding: clearButton.visible ? Tokens.iconButtonSize + Tokens.buttonSpacing : Tokens.searchFieldIconInset
                 verticalAlignment: TextInput.AlignVCenter
                 color: Tokens.homeTitle
-                selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-                selectedTextColor: Tokens.homeTitle
+                selectionColor: Tokens.textSelection
+                selectedTextColor: color
+                cursorDelegate: TextCaret {}
                 font.family: Tokens.fontFamily
                 font.pixelSize: Tokens.bodyMediumSize
                 background: Rectangle {
@@ -764,7 +766,7 @@ Rectangle {
                     x: Tokens.searchFieldIconInset
                     anchors.verticalCenter: parent.verticalCenter
                     name: "ic_menu_search2"
-                    color: Tokens.homeSubtle
+                    color: Tokens.searchFieldIcon
                     size: Tokens.iconSize
                 }
                 IconButton {

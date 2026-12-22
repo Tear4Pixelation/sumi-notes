@@ -34,8 +34,9 @@ Row {
         horizontalAlignment: TextInput.AlignHCenter
         verticalAlignment: TextInput.AlignVCenter
         color: Tokens.textOnFormRow
-        selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-        selectedTextColor: Tokens.textOnFormRow
+        selectionColor: Tokens.textSelection
+        selectedTextColor: color
+        cursorDelegate: TextCaret {}
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.bodyMediumSize
         selectByMouse: true
@@ -80,7 +81,7 @@ Row {
         Icon {
             anchors.centerIn: parent
             name: button.icon
-            color: Tokens.formSubtle
+            color: button.enabled ? Tokens.formSubtle : Tokens.disabledContent
             size: Tokens.menuIconSize
         }
         MouseArea {

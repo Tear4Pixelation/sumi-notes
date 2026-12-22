@@ -26,8 +26,8 @@ const Dim ScribbleArea::GROW_TRIGGER = 1.625;  // in multiples of GROW_STEP or r
 const Dim ScribbleArea::GROW_EXTRA = 2.5;  // in multiples of GROW_STEP or ruling
 const Dim ScribbleArea::AUTOSCROLL_BORDER = 60;
 const Dim ScribbleArea::MIN_CURSOR_RADIUS = 2;
-const Color ScribbleArea::BACKGROUND_COLOR_DARK = 0xFF333333;
-const Color ScribbleArea::BACKGROUND_COLOR_LIGHT = 0xFFBBBBBB;
+Color ScribbleArea::BACKGROUND_COLOR_DARK = 0xFF333333;
+Color ScribbleArea::BACKGROUND_COLOR_LIGHT = 0xFFBBBBBB;
 Color ScribbleArea::BACKGROUND_COLOR = ScribbleArea::BACKGROUND_COLOR_DARK;
 
 Image* ScribbleArea::watermark = NULL;

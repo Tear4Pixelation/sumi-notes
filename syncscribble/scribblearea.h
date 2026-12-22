@@ -698,9 +698,11 @@ protected:
   static const Dim AUTOSCROLL_BORDER;
   static const Dim MIN_CURSOR_RADIUS;
 public:
-  // must match --canvas in ugui/theme.cpp; set from ScribbleApp::loadConfig()
-  static const Color BACKGROUND_COLOR_DARK;
-  static const Color BACKGROUND_COLOR_LIGHT;
+  // around the pages; must match --canvas in ugui/theme.cpp.  BACKGROUND_COLOR is set from
+  //  ScribbleApp::loadConfig(), to one of the other two; those change only in the Qt host, which puts its own
+  //  scheme's colors there (SumiHost::setCanvasBackground)
+  static Color BACKGROUND_COLOR_DARK;
+  static Color BACKGROUND_COLOR_LIGHT;
   static Color BACKGROUND_COLOR;
   // the canvas's night mode map, or NULL - for UI that shows document colors (pen swatches)
   const ColorMap* nightColorMap() { return viewColorMap(); }

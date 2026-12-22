@@ -124,47 +124,106 @@ static double contrastRatio(uint32_t first, uint32_t second)
 struct RolePair { const char* use; Role foreground; Role background; double minimum; };
 
 static const RolePair rolePairs[] = {
-  {"toolbar icon", Role::OnSurface, Role::SurfaceContainerHighest, 4.5},
+  {"toolbar icon, tab text", Role::OnSurfaceVariant, Role::SurfaceContainerHighest, 4.5},
+  {"menu label", Role::OnSurface, Role::SurfaceContainerHighest, 4.5},
+  {"menu text button", Role::Primary, Role::SurfaceContainerHighest, 4.5},
+  {"menu danger", Role::Error, Role::SurfaceContainerHighest, 4.5},
   {"selected tool icon", Role::OnPrimary, Role::Primary, 4.5},
   {"selected tool on toolbar", Role::Primary, Role::SurfaceContainerHighest, 3},
   {"vibrant toolbar icon", Role::OnTertiaryContainer, Role::TertiaryContainer, 4.5},
   {"vibrant selected icon", Role::OnTertiary, Role::Tertiary, 4.5},
-  {"menu icon, tab text", Role::OnSurfaceVariant, Role::SurfaceContainerHighest, 4.5},
-  {"menu danger", Role::Error, Role::SurfaceContainerHighest, 4.5},
+  {"history tick, idle", Role::Outline, Role::SurfaceContainerHighest, 3},
   {"current tab, FAB", Role::OnPrimaryContainer, Role::PrimaryContainer, 4.5},
+  {"top bar Home", Role::OnSurface, Role::SurfaceDim, 4.5},
+  {"top bar icon", Role::OnSurfaceVariant, Role::SurfaceDim, 4.5},
+  {"scroll indicator", Role::Outline, Role::SurfaceDim, 3},
   {"sidebar row", Role::OnSurface, Role::SurfaceContainer, 4.5},
   {"sidebar subtle", Role::OnSurfaceVariant, Role::SurfaceContainer, 4.5},
+  {"sidebar drop target", Role::OnSurface, Role::SecondaryContainer, 4.5},
+  {"sidebar drop target, page", Role::OnSurfaceVariant, Role::SecondaryContainer, 3},
+  {"home text", Role::OnSurface, Role::Surface, 4.5},
+  {"home subtle", Role::OnSurfaceVariant, Role::Surface, 4.5},
+  {"list row label", Role::OnSurface, Role::Surface, 4.5},
+  {"list row supporting", Role::OnSurfaceVariant, Role::Surface, 4.5},
+  {"list row action", Role::Primary, Role::Surface, 4.5},
+  {"list row danger", Role::Error, Role::Surface, 4.5},
+  {"field outline on a row", Role::Outline, Role::Surface, 3},
+  {"slider, switch on a row", Role::Primary, Role::Surface, 3},
+  {"search field icon", Role::OnSurface, Role::SurfaceContainerHigh, 4.5},
   {"dialog text", Role::OnSurfaceVariant, Role::SurfaceContainerHigh, 4.5},
-  {"dialog action", Role::Primary, Role::SurfaceContainerHigh, 4.5},
+  {"dialog action, chip icon", Role::Primary, Role::SurfaceContainerHigh, 4.5},
   {"dialog error", Role::Error, Role::SurfaceContainerHigh, 4.5},
   {"field outline", Role::Outline, Role::SurfaceContainerHigh, 3},
-  {"settings category", Role::OnSurface, Role::SurfaceBright, 4.5},
-  {"settings category subtle", Role::OnSurfaceVariant, Role::SurfaceBright, 4.5},
-  {"settings item, light", Role::OnSurfaceVariant, Role::SurfaceContainerLow, 4.5},
-  {"settings danger, light", Role::Error, Role::SurfaceContainerLow, 4.5},
-  {"switch outline", Role::Outline, Role::SurfaceContainerHighest, 3},
+  {"switch off", Role::Outline, Role::SurfaceContainerHighest, 3},
+  {"switch off, active", Role::OnSurfaceVariant, Role::SurfaceContainerHighest, 3},
+  {"switch on, active", Role::PrimaryContainer, Role::Primary, 3},
   {"settings match", Role::OnTertiaryContainer, Role::TertiaryContainer, 4.5},
-  {"settings choice", Role::OnSecondaryContainer, Role::SecondaryContainer, 4.5},
-  {"settings choice selected", Role::OnSecondary, Role::Secondary, 4.5},
-  {"add tag outline", Role::Outline, Role::SurfaceContainerHigh, 3},
+  {"unselected choice, chip", Role::OnSecondaryContainer, Role::SecondaryContainer, 4.5},
+  {"selected choice", Role::OnSecondary, Role::Secondary, 4.5},
   {"snackbar, tooltip", Role::InverseOnSurface, Role::InverseSurface, 4.5},
 };
+
+// Text over a selection (Tokens.textSelection) keeps its color; the selection is primary at this opacity
+static const double SELECTION_OPACITY = 0.4;
+static const RolePair selectedTextPairs[] = {
+  {"selected text, dialog", Role::OnSurface, Role::SurfaceContainerHigh, 4.5},
+  {"selected text, row", Role::OnSurface, Role::Surface, 4.5},
+  {"selected text, toolbar", Role::OnSurface, Role::SurfaceContainerHighest, 4.5},
+};
+
+// `layer` at `opacity` over `base`, blended as Qt Quick does (on the encoded values)
+static uint32_t blend(uint32_t base, uint32_t layer, double opacity)
+{
+  uint32_t result = 0xFF000000;
+  for(int shift = 0; shift <= 16; shift += 8) {
+    const double value = ((base >> shift) & 0xFF)*(1 - opacity) + ((layer >> shift) & 0xFF)*opacity;
+    result |= static_cast<uint32_t>(lround(value)) << shift;
+  }
+  return result;
+}
+
+static void checkPair(const char* use, double minimum, double ratio, const char* state, bool dark)
+{
+  if(ratio < minimum)
+    fail(std::string("contrast too low: ") + use + state + (dark ? ", dark" : ", light"));
+}
 
 static void checkContrast(uint32_t seed)
 {
   for(const bool dark : {false, true}) {
     const RoleColors colors2021 = sumi::materialRoleColors(seed, Variant::kTonalSpot, dark, 0, ColorSpec::Spec2021);
-    const RoleColors colors2025 = sumi::materialRoleColors(seed, Variant::kTonalSpot, dark, 0, ColorSpec::Spec2025);
-    printf("\ncontrast, TonalSpot %s, seed %06X%17s 2021   2025\n", dark ? "dark " : "light", seed & 0xFFFFFF, "");
+    const RoleColors colors = sumi::materialRoleColors(seed, Variant::kTonalSpot, dark, 0, ColorSpec::Spec2025);
+    const auto ratioIn = [](const RolePair& pair, const RoleColors& scheme) {
+      return contrastRatio(scheme[static_cast<int>(pair.foreground)], scheme[static_cast<int>(pair.background)]);
+    };
+    printf("\ncontrast, TonalSpot %s, seed %06X%17s 2021   2025  hover  press\n", dark ? "dark " : "light",
+        seed & 0xFFFFFF, "");
     for(const RolePair& pair : rolePairs) {
-      const auto ratioIn = [&pair](const RoleColors& colors) {
-        return contrastRatio(colors[static_cast<int>(pair.foreground)], colors[static_cast<int>(pair.background)]);
-      };
-      const double ratio = ratioIn(colors2025);
-      printf("  %-26s min %.1f  %18.2f  %5.2f\n", pair.use, pair.minimum, ratioIn(colors2021), ratio);
-      if(ratio < pair.minimum)
-        fail(std::string("contrast too low: ") + pair.use + (dark ? ", dark" : ", light"));
+      const uint32_t foreground = colors[static_cast<int>(pair.foreground)];
+      const uint32_t background = colors[static_cast<int>(pair.background)];
+      const double ratio = ratioIn(pair, colors);
+      // a state layer is the content's own color over its container: Tokens.hoverStateOpacity, and
+      //  pressedStateOpacity / focusStateOpacity.  It lasts as long as the pointer is there, and Material's own
+      //  pairs drop below 4.5 under it, so the floor there is the 3:1 of a UI component
+      const double hovered = contrastRatio(foreground, blend(background, foreground, 0.08));
+      const double pressed = contrastRatio(foreground, blend(background, foreground, 0.10));
+      printf("  %-26s min %.1f  %18.2f  %5.2f  %5.2f  %5.2f\n", pair.use, pair.minimum, ratioIn(pair, colors2021),
+          ratio, hovered, pressed);
+      checkPair(pair.use, pair.minimum, ratio, "", dark);
+      if(pair.minimum >= 4.5)
+        checkPair(pair.use, 3, pressed, ", pressed", dark);
     }
+    for(const RolePair& pair : selectedTextPairs) {
+      const uint32_t selection = blend(colors[static_cast<int>(pair.background)],
+          colors[static_cast<int>(Role::Primary)], SELECTION_OPACITY);
+      const double ratio = contrastRatio(colors[static_cast<int>(pair.foreground)], selection);
+      printf("  %-26s min %.1f  %18s  %5.2f\n", pair.use, pair.minimum, "", ratio);
+      checkPair(pair.use, pair.minimum, ratio, "", dark);
+    }
+    // the canvas has to set white paper apart: surface, 1.05 in light, does not
+    const double paper = contrastRatio(0xFFFFFFFF, colors[static_cast<int>(Role::SurfaceDim)]);
+    printf("  %-26s min %.1f  %18s  %5.2f\n", "white page on the canvas", 1.3, "", paper);
+    checkPair("white page on the canvas", 1.3, paper, "", dark);
   }
 }
 

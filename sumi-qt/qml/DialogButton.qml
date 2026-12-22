@@ -9,7 +9,6 @@ Item {
     signal clicked()
     width: label.implicitWidth + 2 * Tokens.textButtonPaddingH
     height: Tokens.textButtonHeight
-    opacity: enabled ? 1 : Tokens.disabledContentOpacity
 
     Rectangle {
         anchors.fill: parent
@@ -21,7 +20,8 @@ Item {
         id: label
         anchors.centerIn: parent
         text: button.text
-        color: button.tint
+        color: button.enabled ? button.tint : Tokens.disabledButtonLabel
+        opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.labelLargeSize
         font.weight: Tokens.labelLargeWeight

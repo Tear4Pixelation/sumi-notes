@@ -274,8 +274,9 @@ T.Popup {
             rightPadding: Tokens.fieldPaddingH
             verticalAlignment: TextInput.AlignVCenter
             color: Tokens.dialogTitle
-            selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-            selectedTextColor: Tokens.dialogTitle
+            selectionColor: Tokens.textSelection
+            selectedTextColor: color
+            cursorDelegate: TextCaret {}
             selectByMouse: true
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.bodyLargeSize
@@ -467,10 +468,10 @@ T.Popup {
         property bool last: false
         signal clicked()
         height: Tokens.linkRowHeight
-        opacity: enabled ? 1 : Tokens.disabledContentOpacity
+        readonly property real contentOpacity: enabled ? 1 : Tokens.disabledContentOpacity
         readonly property real topCorner: first ? Tokens.linkListOuterCorner : Tokens.linkListInnerCorner
         readonly property real bottomCorner: last ? Tokens.linkListOuterCorner : Tokens.linkListInnerCorner
-        readonly property color contentColor: selected ? Tokens.textOnLinkRowSelected
+        readonly property color contentColor: !enabled ? Tokens.disabledContent : selected ? Tokens.textOnLinkRowSelected
             : current ? Tokens.textOnCurrent : Tokens.textOnLinkRow
 
         Rectangle {
@@ -494,12 +495,13 @@ T.Popup {
         }
         Icon {
             id: rowIcon
+            opacity: row.contentOpacity
             visible: row.icon !== ""
             anchors.left: parent.left
             anchors.leftMargin: Tokens.menuItemPaddingH + row.indent
             anchors.verticalCenter: parent.verticalCenter
             name: row.icon
-            color: row.selected || row.current ? row.contentColor : Tokens.linkRowSubtle
+            color: row.selected || row.current || !row.enabled ? row.contentColor : Tokens.linkRowSubtle
             size: Tokens.menuIconSize
         }
         Text {
@@ -511,17 +513,19 @@ T.Popup {
             elide: Text.ElideRight
             text: row.text
             color: row.contentColor
+            opacity: row.contentOpacity
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelLargeSize
             font.weight: Tokens.labelLargeWeight
         }
         Text {
             id: trailing
+            opacity: row.contentOpacity
             anchors.right: parent.right
             anchors.rightMargin: Tokens.menuItemPaddingH
             anchors.verticalCenter: parent.verticalCenter
             text: row.trailingText
-            color: row.selected || row.current ? row.contentColor : Tokens.linkRowSubtle
+            color: row.selected || row.current || !row.enabled ? row.contentColor : Tokens.linkRowSubtle
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelMediumSize
         }

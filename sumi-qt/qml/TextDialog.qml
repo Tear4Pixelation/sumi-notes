@@ -75,8 +75,9 @@ T.Popup {
             rightPadding: Tokens.fieldPaddingH
             verticalAlignment: TextInput.AlignVCenter
             color: Tokens.dialogTitle
-            selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-            selectedTextColor: Tokens.dialogTitle
+            selectionColor: Tokens.textSelection
+            selectedTextColor: color
+            cursorDelegate: TextCaret {}
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.bodyMediumSize + 2
             background: Rectangle {

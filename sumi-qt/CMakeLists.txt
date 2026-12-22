@@ -162,6 +162,7 @@ qt_add_qml_module(SumiQt
     qml/CameraDialog.qml
     qml/LinkDialog.qml
     qml/TextFieldRow.qml
+    qml/TextCaret.qml
     qml/WhiteboardDialog.qml
     qml/WhiteboardInfoDialog.qml
     qml/WaitDialog.qml

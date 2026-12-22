@@ -26,6 +26,10 @@ class MaterialColors : public QObject
 #define SUMI_ROLE_PROPERTY(name, libraryName) Q_PROPERTY(QColor name MEMBER m_##name NOTIFY colorsChanged)
   SUMI_MATERIAL_ROLES(SUMI_ROLE_PROPERTY)
 #undef SUMI_ROLE_PROPERTY
+  // the surfaceDim role of both schemes, whatever `dark` is: the canvas around the pages needs the dark one while
+  //  Invert Colors is on in the light theme (Tokens.canvasDark, SumiHost::setCanvasBackground)
+  Q_PROPERTY(QColor surfaceDimOfDark MEMBER m_surfaceDimOfDark NOTIFY colorsChanged)
+  Q_PROPERTY(QColor surfaceDimOfLight MEMBER m_surfaceDimOfLight NOTIFY colorsChanged)
 
 public:
   // material_color_utilities::Variant, in its order
@@ -55,6 +59,7 @@ private:
   bool m_dark = true;  // the core's default uiTheme is the dark one
   int m_variant = TonalSpot;  // Material's default
   qreal m_contrast = 0;
+  QColor m_surfaceDimOfDark, m_surfaceDimOfLight;
 
 #define SUMI_ROLE_MEMBER(name, libraryName) QColor m_##name;
   SUMI_MATERIAL_ROLES(SUMI_ROLE_MEMBER)

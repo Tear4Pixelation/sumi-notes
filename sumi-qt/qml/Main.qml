@@ -181,6 +181,8 @@ Window {
         anchors.leftMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.sidebarWidth : Tokens.paneMargin
         anchors.rightMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.paneMargin : Tokens.sidebarWidth
         anchors.bottomMargin: (window.framed ? Tokens.paneMargin : 0) + safeArea.marginBottom
+        canvasDark: Tokens.canvasDark
+        canvasLight: Tokens.canvasLight
         onNotice: text => snackbar.show(text)
         // the core's confirmations and errors; it waits for the answer unless id is 0
         onMessageBoxRequested: (id, type, title, message, buttons) => messageDialog.show(id, type, title, message, buttons)

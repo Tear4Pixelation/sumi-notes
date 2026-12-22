@@ -44,8 +44,12 @@ void MaterialColors::setContrast(qreal contrast)
 
 void MaterialColors::regenerate()
 {
-  const sumi::RoleColors colors = sumi::materialRoleColors(m_seed.rgba(),
-      static_cast<material_color_utilities::Variant>(m_variant), m_dark, m_contrast);
+  const auto variant = static_cast<material_color_utilities::Variant>(m_variant);
+  const sumi::RoleColors colors = sumi::materialRoleColors(m_seed.rgba(), variant, m_dark, m_contrast);
+  const sumi::RoleColors otherColors = sumi::materialRoleColors(m_seed.rgba(), variant, !m_dark, m_contrast);
+  const int surfaceDim = static_cast<int>(sumi::Role::SurfaceDim);
+  m_surfaceDimOfDark = QColor::fromRgba((m_dark ? colors : otherColors)[surfaceDim]);
+  m_surfaceDimOfLight = QColor::fromRgba((m_dark ? otherColors : colors)[surfaceDim]);
 #define SUMI_ROLE_ASSIGN(name, libraryName) \
   m_##name = QColor::fromRgba(colors[static_cast<int>(sumi::Role::libraryName)]);
   SUMI_MATERIAL_ROLES(SUMI_ROLE_ASSIGN)

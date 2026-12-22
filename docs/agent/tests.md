@@ -32,7 +32,8 @@ tested the same way in `scribbletest/regiontest.cpp` (`runRegionTests()`; comman
 
 The Qt UI's Material color roles (the 2025 spec port against values from Google's TypeScript, and contrast) are
 in `scribbletest/materialcolortest.cpp` (standalone only; command in its header) - see
-[material-colors.md](material-colors.md#tests).
+[material-colors.md](material-colors.md#tests). `scribbletest/canvasbackgroundtest.sh` checks, on the agent
+display, that the Qt host's canvas background follows the theme.
 
 The crop dialog's shape math (rounded outlines, the nonzero coverage mask, the `__crop` format) is in
 `scribbletest/cropshapetest.cpp` (`runCropShapeTests()`, standalone; command in its header), and

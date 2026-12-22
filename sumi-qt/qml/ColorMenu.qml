@@ -192,8 +192,9 @@ MenuPanel {
             rightPadding: Tokens.menuSearchFieldIconInset
             verticalAlignment: TextInput.AlignVCenter
             color: Tokens.menuSearchText
-            selectionColor: Tokens.selectedContainer
-            selectedTextColor: Tokens.iconOnSelected
+            selectionColor: Tokens.textSelection
+            selectedTextColor: color
+            cursorDelegate: TextCaret {}
             font.family: Tokens.monoFontFamily
             font.pixelSize: Tokens.bodyLargeSize
             selectByMouse: true
@@ -299,8 +300,7 @@ MenuPanel {
             width: Tokens.colorSliderLabelWidth / 2
             anchors.verticalCenter: parent.verticalCenter
             text: labeled.label
-            color: Tokens.menuText
-            opacity: Tokens.menuCaptionOpacity
+            color: Tokens.menuCaption
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelMediumSize
             font.weight: Tokens.labelLargeWeight
@@ -320,14 +320,13 @@ MenuPanel {
             width: Tokens.colorValueWidth
             horizontalAlignment: Text.AlignRight
             text: labeled.valueText
-            color: Tokens.menuText
-            opacity: Tokens.menuCaptionOpacity
+            color: Tokens.menuCaption
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelMediumSize
         }
     }
 
-    // Hiki's CustomHueActions: Cancel as text, Apply as an itemText pill
+    // Hiki's CustomHueActions: Cancel as a text button, Apply filled
     component ActionButton: Item {
         id: action
         property string text: ""
@@ -343,14 +342,14 @@ MenuPanel {
         Rectangle {
             anchors.fill: parent
             radius: height / 2
-            color: action.filled ? Tokens.textOnMenuActionFilled : Tokens.menuText
+            color: action.filled ? Tokens.textOnMenuActionFilled : Tokens.menuAction
             opacity: actionMouse.pressed ? Tokens.pressedStateOpacity : actionMouse.containsMouse ? Tokens.hoverStateOpacity : 0
         }
         Text {
             id: actionLabel
             anchors.centerIn: parent
             text: action.text
-            color: action.filled ? Tokens.textOnMenuActionFilled : Tokens.menuText
+            color: action.filled ? Tokens.textOnMenuActionFilled : Tokens.menuAction
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelLargeSize
             font.weight: Tokens.labelLargeWeight

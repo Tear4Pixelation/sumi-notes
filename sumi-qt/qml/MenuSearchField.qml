@@ -18,8 +18,9 @@ T.TextField {
     rightPadding: Tokens.menuSearchFieldIconInset
     verticalAlignment: TextInput.AlignVCenter
     color: Tokens.menuSearchText
-    selectionColor: Tokens.selectedContainer
-    selectedTextColor: Tokens.iconOnSelected
+    selectionColor: Tokens.textSelection
+    selectedTextColor: color
+    cursorDelegate: TextCaret {}
     placeholderTextColor: Tokens.menuSearchIcon
     font.family: Tokens.fontFamily
     font.pixelSize: Tokens.bodyLargeSize
@@ -29,7 +30,7 @@ T.TextField {
         x: Tokens.menuSearchFieldIconInset
         anchors.verticalCenter: parent.verticalCenter
         name: "ic_menu_search2"
-        color: Tokens.menuSearchIcon
+        color: Tokens.searchFieldIcon
         size: Tokens.menuSearchFieldIconSize
     }
 

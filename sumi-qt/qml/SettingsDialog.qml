@@ -276,8 +276,9 @@ T.Popup {
                         rightPadding: clearButton.visible ? Tokens.iconButtonSize + Tokens.buttonSpacing : Tokens.settingsTextInset
                         verticalAlignment: TextInput.AlignVCenter
                         color: Tokens.settingsText
-                        selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-                        selectedTextColor: Tokens.settingsText
+                        selectionColor: Tokens.textSelection
+                        selectedTextColor: color
+                        cursorDelegate: TextCaret {}
                         font.family: Tokens.fontFamily
                         font.pixelSize: Tokens.bodyMediumSize
                         background: Rectangle {
@@ -299,7 +300,7 @@ T.Popup {
                             x: Tokens.searchFieldIconInset
                             anchors.verticalCenter: parent.verticalCenter
                             name: "ic_menu_search2"
-                            color: Tokens.settingsSubtle
+                            color: Tokens.searchFieldIcon
                             size: Tokens.iconSize
                         }
                         IconButton {
@@ -569,7 +570,7 @@ T.Popup {
             x: Tokens.settingsCategoryIconInset
             anchors.verticalCenter: parent.verticalCenter
             name: item.icon
-            color: item.contentColor
+            color: item.selected ? item.contentColor : Tokens.settingsSubtle
             size: Tokens.iconSize
         }
         Text {

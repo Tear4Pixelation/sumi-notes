@@ -38,8 +38,7 @@ Item {
             rightPadding: Tokens.menuItemPaddingH
             elide: Text.ElideRight
             text: segment.label
-            color: Tokens.menuText
-            opacity: Tokens.menuCaptionOpacity
+            color: Tokens.menuCaption
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.labelMediumSize
             font.weight: Tokens.labelLargeWeight

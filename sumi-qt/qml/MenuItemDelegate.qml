@@ -31,8 +31,11 @@ Item {
         : (action !== "" && command.checked))
     enabled: entry.enabled !== undefined ? entry.enabled : (action === "" || command.enabled)
 
-    readonly property color contentColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuText
-    readonly property color iconColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuIcon
+    readonly property color disabledColor: Tokens.vibrant ? Tokens.menuText : Tokens.disabledContent
+    readonly property color contentColor: selected ? Tokens.iconOnSelected
+        : !enabled ? disabledColor : danger ? Tokens.menuDanger : Tokens.menuText
+    readonly property color iconColor: selected ? Tokens.iconOnSelected
+        : !enabled ? disabledColor : danger ? Tokens.menuDanger : Tokens.menuIcon
 
     implicitHeight: Tokens.menuItemHeight
     implicitWidth: Tokens.menuItemPaddingH * 2 + (leadingSlot ? Tokens.menuIconSize + Tokens.menuIconLabelGap : 0)
@@ -50,6 +53,7 @@ Item {
         bottomLeftRadius: item.bottomCorner
         bottomRightRadius: item.bottomCorner
         color: item.selected ? Tokens.selectedContainer : "transparent"
+        opacity: item.enabled ? 1 : Tokens.disabledContentOpacity
     }
 
     // state layer
@@ -102,7 +106,7 @@ Item {
         anchors.rightMargin: Tokens.menuItemPaddingH
         anchors.verticalCenter: parent.verticalCenter
         text: item.trailingText
-        color: item.selected ? Tokens.iconOnSelected : Tokens.menuIcon
+        color: item.selected ? Tokens.iconOnSelected : item.enabled ? Tokens.menuIcon : item.disabledColor
         opacity: content.opacity
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.labelLargeSize

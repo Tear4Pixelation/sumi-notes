@@ -84,6 +84,7 @@ Rectangle {
 
     IconButton {
         id: home
+        contentColor: selected ? Tokens.textOnCurrent : Tokens.leadingIconOnTopBar
         anchors.left: parent.left
         anchors.leftMargin: Tokens.topBarPaddingH + bar.insetLeft
         anchors.verticalCenter: parent.verticalCenter

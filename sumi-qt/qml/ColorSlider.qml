@@ -52,7 +52,7 @@ Item {
             width: Tokens.colorSliderHandleWidth
             height: Tokens.colorSliderHandleHeight
             radius: Tokens.colorSliderHandleCorner
-            color: Tokens.menuText
+            color: Tokens.menuActionFilled
         }
     }
 

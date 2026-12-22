@@ -43,7 +43,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Tokens.pageCellCorner
-        color: Tokens.pageCellHover
+        color: cell.current ? Tokens.textOnPageCellCurrent : Tokens.pageCellHover
         opacity: mouse.pressed && !cell.view.dragging ? Tokens.pressedStateOpacity : mouse.containsMouse ? Tokens.hoverStateOpacity : 0
     }
 

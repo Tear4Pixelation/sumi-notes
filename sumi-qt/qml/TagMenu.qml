@@ -282,9 +282,7 @@ T.Popup {
                                 height: parent.height
                                 width: scrollBar.hovered || scrollBar.pressed ? Tokens.menuScrollbarHoverWidth : Tokens.menuScrollbarWidth
                                 radius: width / 2
-                                color: Tokens.menuScrollbarThumb
-                                opacity: scrollBar.pressed ? Tokens.menuScrollbarPressedOpacity
-                                    : scrollBar.hovered ? Tokens.menuScrollbarHoverOpacity : Tokens.menuScrollbarOpacity
+                                color: scrollBar.pressed ? Tokens.menuScrollbarThumbPressed : Tokens.menuScrollbarThumb
                                 Behavior on width { NumberAnimation { duration: Tokens.effectsDuration } }
                             }
                         }
