@@ -125,7 +125,7 @@ T.Popup {
     // Beside its item without moving the menu, whose items must stay under the pointer: a menu shoved aside by the
     //  window's edge put the submenu's first item where the click was going.  A right-aligned menu hangs from a
     //  button near the right edge, so its submenus open to the left first; others to the right first.
-    function openSubmenu(entry, delegate) {
+    function openSubmenu(entry, delegate, hovered) {
         if (openSubmenuKey === entryKey(entry))
             return
         // where the menu is, before anything below changes the popup's size
@@ -138,7 +138,13 @@ T.Popup {
         const fitsLeft = topLeft.x - needed >= Tokens.menuOffset
         const fitsRight = topLeft.x + mainColumn.width + needed <= parent.width - Tokens.menuOffset
         // a phone: room on neither side, so it opens over the menu, a step in and down from its item
-        submenuOver = !fitsLeft && !fitsRight
+        const over = !fitsLeft && !fitsRight
+        // ... which covers the item, so only a click opens it: opened by the hover it would take that click
+        if (over && hovered) {
+            closeSubmenu()
+            return
+        }
+        submenuOver = over
         submenuOnLeft = fitsLeft && (menuAlignRight || !fitsRight)
         // its first item level with the item (the submenu's group padding above it), or as far up as it takes to
         //  stay in the window
