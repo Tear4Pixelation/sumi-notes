@@ -70,7 +70,6 @@ Item {
             anchors.bottom: parent.bottom
             anchors.right: row.split ? trailing.left : parent.right
             anchors.rightMargin: row.split ? Tokens.segmentGap : 0
-            opacity: row.dimmed ? Tokens.disabledContentOpacity : 1
 
             readonly property real rightRadius: row.split ? row.innerCorner : row.full
 
@@ -98,6 +97,7 @@ Item {
 
             Icon {
                 id: leadingIcon
+                opacity: row.dimmed ? Tokens.disabledContentOpacity : 1
                 visible: row.icon !== ""
                 anchors.left: parent.left
                 anchors.leftMargin: Tokens.rowPaddingH
@@ -109,6 +109,7 @@ Item {
 
             Text {
                 id: labelText
+                opacity: row.dimmed ? Tokens.disabledContentOpacity : 1
                 anchors.left: leadingIcon.visible ? leadingIcon.right : parent.left
                 anchors.leftMargin: leadingIcon.visible ? Tokens.rowIconGap : Tokens.rowPaddingH
                 anchors.right: subtle.left
@@ -124,6 +125,7 @@ Item {
 
             Text {
                 id: subtle
+                opacity: row.dimmed ? Tokens.disabledContentOpacity : 1
                 anchors.right: parent.right
                 anchors.rightMargin: Tokens.rowPaddingH
                 anchors.verticalCenter: parent.verticalCenter

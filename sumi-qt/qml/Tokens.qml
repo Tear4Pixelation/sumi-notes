@@ -4,7 +4,8 @@ import Sumi
 
 // The Qt UI's design tokens.  Colors are Material 3 roles only, generated from a seed by MaterialColors
 //  (Google's 2025 color spec, materialroles.h); a component token here names the role it takes, never a
-//  hex value.
+//  hex value.  Which role is androidx Compose Material3's token for that component; where one differs, the
+//  comment says why (all of them: docs/agent/material-colors.md, "Component mapping").
 // Shapes, sizes and motion are Hiki's floating toolbar (Hiki: hiki/docs/ui-formatting-bar.md,
 //  editor/FormattingBar.kt): M3 Expressive floating toolbars, 48 high instead of 64, joined like
 //  segmented buttons where they meet.
@@ -15,7 +16,7 @@ QtObject {
 
     // --- color roles: toolbar and its menus share one style (Hiki, user decision 2026-11-14) ---
     readonly property color toolbarContainer: vibrant ? MaterialColors.tertiaryContainer : MaterialColors.surfaceContainerHighest
-    readonly property color iconOnToolbar: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface  // content and state layer
+    readonly property color iconOnToolbar: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurfaceVariant  // content and state layer
     // one accent family (user 2026-12-08): primary for the active tool; primaryContainer for "where you are"
     //  (active tab, home while home shows, the current sidebar row and settings category); secondaryContainer
     //  only for neutral tonal parts (tag chips, unselected choices, slider tracks); tertiary only for search hits
@@ -24,17 +25,24 @@ QtObject {
     readonly property color selectedContainer: vibrant ? MaterialColors.tertiary : MaterialColors.primary  // the active item (user 2026-12-08)
     readonly property color iconOnSelected: vibrant ? MaterialColors.onTertiary : MaterialColors.onPrimary
     readonly property color swatchOutline: MaterialColors.outlineVariant
-    // between groups of one toolbar (the quick settings): Hiki's menu divider color
-    readonly property color toolbarDivider: Qt.alpha(iconOnToolbar, 0.3)
-    readonly property color canvas: MaterialColors.surfaceContainerHigh  // behind the pages, where the core does not draw
+    // between groups of one toolbar (the quick settings): the divider role
+    readonly property color toolbarDivider: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.outlineVariant
+    // around the pages: the dimmest surface - the same as surface (Scaffold's container) in dark, but in light
+    //  dark enough for white paper to stand out (1.40:1; surface 1.05).  The core draws it too
+    //  (SumiCanvas.canvasDark/Light, bound in Main.qml): both schemes', since Invert Colors shows the dark one
+    //  in the light theme as well
+    readonly property color canvasDark: MaterialColors.surfaceDimOfDark
+    readonly property color canvasLight: MaterialColors.surfaceDimOfLight
+    readonly property color canvas: MaterialColors.dark ? canvasDark : canvasLight
     // menus (Hiki's HikiMenuDefaults.colors): the toolbar's container; standard style dims the icons
-    readonly property color menuText: iconOnToolbar
+    readonly property color menuText: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface
     readonly property color menuIcon: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurfaceVariant
     readonly property color menuDanger: MaterialColors.error
-    // top app bar (holds the tabs): no container, the window's surface - the canvas color, so bar and
-    //  floating toolbars sit on one plane instead of a dark band (user: the darker bar "didn't seem quite
-    //  right"), and the frame's while the sidebar is pinned
-    readonly property color iconOnTopBar: MaterialColors.onSurfaceVariant
+    // top app bar (holds the tabs): lifted off the canvas (user, 2026-12-22; a bar darker than it "didn't seem
+    //  quite right"), as M3's app bar with content under it, and one surface with the pinned sidebar's frame
+    readonly property color topBarContainer: windowFrame
+    readonly property color iconOnTopBar: MaterialColors.onSurfaceVariant         // trailing icons
+    readonly property color leadingIconOnTopBar: MaterialColors.onSurface         // Home
     // tabs are joined surfaces like the toolbars: the open ones quiet, the active one in the toolbar's color
     readonly property color tabContainer: MaterialColors.surfaceContainerHighest
     readonly property color tabText: MaterialColors.onSurfaceVariant
@@ -48,9 +56,9 @@ QtObject {
     readonly property color rowSubtle: MaterialColors.onSurfaceVariant      // page numbers, trailing icons
     readonly property color rowSelected: currentContainer  // the current entry or layer
     readonly property color textOnRowSelected: textOnCurrent
-    // dragging a row onto another (the outline nests it there; ugui's .drop-target: --checked at 0.3)
-    readonly property color rowDropTarget: selectedContainer
-    readonly property real rowDropTargetOpacity: 0.3
+    // dragging a row onto another (the outline nests it there): a selected list item's container, a tone apart
+    //  from the current row's
+    readonly property color rowDropTarget: MaterialColors.secondaryContainer
     // the sidebar's search field (a stadium under the section header, as ugui's search row)
     readonly property color sidebarSearchField: MaterialColors.surfaceContainerHigh
     readonly property color sectionHeaderText: MaterialColors.onSurfaceVariant
@@ -61,38 +69,52 @@ QtObject {
     readonly property color dialogAction: MaterialColors.primary
     readonly property color fieldOutline: MaterialColors.outline
     readonly property color fieldOutlineFocused: MaterialColors.primary
+    // every text field: the caret, and the selection behind text that keeps its color (TextSelectionColors)
+    readonly property color textCaret: MaterialColors.primary
+    readonly property color textCaretError: MaterialColors.error
+    readonly property color textSelection: Qt.alpha(MaterialColors.primary, 0.4)
+    readonly property color searchFieldIcon: MaterialColors.onSurface   // a search field's leading icon
+    // disabled content (at disabledContentOpacity) is onSurface whatever it is enabled, a text button's label
+    //  onSurfaceVariant; a disabled button's container is onSurface at disabledContainerOpacity
+    readonly property color disabledContent: MaterialColors.onSurface
+    readonly property color disabledButtonLabel: MaterialColors.onSurfaceVariant
     readonly property color scrim: Qt.alpha(MaterialColors.scrim, 0.32)
     // settings (Hiki's Settings dialog, hiki/docs/ui-settings.md): the dialog is the window surface, its
-    //  categories a connected list on it, the page a pane with connected lists of rows
+    //  categories a connected list on it, the page a pane (a dialog's container) with connected lists of rows
+    //  (list items: surface)
     readonly property color settingsContainer: MaterialColors.surfaceContainer
     readonly property color settingsTitle: MaterialColors.onSurface
     readonly property color settingsText: MaterialColors.onSurface
     readonly property color settingsSubtle: MaterialColors.onSurfaceVariant      // supporting text, headers
-    readonly property color settingsCategory: MaterialColors.surfaceBright        // a category item at rest
+    readonly property color settingsCategory: MaterialColors.surface        // a category item at rest
     readonly property color settingsCategorySelected: currentContainer
     readonly property color textOnSettingsCategorySelected: textOnCurrent
-    readonly property color settingsSearchField: MaterialColors.surfaceContainerHighest
-    readonly property color settingsPane: MaterialColors.dark ? MaterialColors.surfaceContainerHigh : MaterialColors.surfaceContainerLowest
-    readonly property color settingsItem: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainerLow
+    readonly property color settingsSearchField: MaterialColors.surfaceContainerHigh
+    readonly property color settingsPane: MaterialColors.surfaceContainerHigh
+    readonly property color settingsItem: MaterialColors.surface
     readonly property color settingsMatch: MaterialColors.tertiaryContainer      // a row the search found
     readonly property color textOnSettingsMatch: MaterialColors.onTertiaryContainer
     readonly property color settingsControl: MaterialColors.primary               // switch on, slider
     readonly property color textOnSettingsControl: MaterialColors.onPrimary
+    readonly property color settingsHandleActive: MaterialColors.primaryContainer          // a switch's handle on, hovered or pressed
+    readonly property color settingsHandleOffActive: MaterialColors.onSurfaceVariant       // ... off
+    readonly property color settingsHandleDisabledOn: MaterialColors.surface
     readonly property color settingsTrack: MaterialColors.surfaceContainerHighest // switch off, slider rest
     readonly property color settingsTrackOutline: MaterialColors.outline
     readonly property color settingsSliderInactive: MaterialColors.secondaryContainer // M3 slider, past the handle
     readonly property color settingsChoice: MaterialColors.secondaryContainer     // an unselected choice (tonal)
+    readonly property color textOnSettingsChoice: MaterialColors.onSecondaryContainer
     readonly property color settingsChoiceSelected: MaterialColors.secondary
     readonly property color textOnSettingsChoiceSelected: MaterialColors.onSecondary
     readonly property color settingsDanger: MaterialColors.error
     // home screen (Hiki's main screen: hiki/docs/ui-sidebar.md "Content pane"): the tag tree on the window
-    //  surface, the documents in a rounded pane in Hiki's pane tone
-    readonly property color homePane: settingsPane
+    //  surface, the documents in a rounded pane on the plain surface
+    readonly property color homePane: MaterialColors.surface
     readonly property color homeTitle: MaterialColors.onSurface
     readonly property color homeSubtle: MaterialColors.onSurfaceVariant
-    readonly property color cardPlaceholder: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainer
+    readonly property color cardPlaceholder: MaterialColors.surfaceContainerHighest  // a filled card
     readonly property color cardOutline: MaterialColors.outlineVariant
-    readonly property color cardGlyph: MaterialColors.outline              // a document without a preview
+    readonly property color cardGlyph: MaterialColors.onSurfaceVariant              // a document without a preview
     readonly property color cardHover: MaterialColors.onSurface
     // FAB menu (M3 Expressive, primary): the FAB and the items in the primary container, the close button
     //  it turns into in primary
@@ -100,23 +122,25 @@ QtObject {
     readonly property color textOnFab: MaterialColors.onPrimaryContainer
     readonly property color fabClose: MaterialColors.primary
     readonly property color textOnFabClose: MaterialColors.onPrimary
-    readonly property color homeSearchField: MaterialColors.dark ? MaterialColors.surfaceContainerHighest : MaterialColors.surfaceContainer
+    readonly property color homeSearchField: MaterialColors.surfaceContainerHigh
     // paper chooser (the Add Page menu's first group, Create Notebook's Pages popup): tiles on the menu's
     //  surface, the picked one in the toolbar's selected colors
     readonly property color paperTileLabel: menuText
     readonly property color paperTileSelected: selectedContainer
     readonly property color textOnPaperTileSelected: iconOnSelected
     readonly property color paperCategoryLabel: menuIcon
-    readonly property color paperMoreOutline: Qt.alpha(menuText, 0.5)  // the "More" tile's frame
+    readonly property color paperMoreOutline: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.outlineVariant  // the "More" tile's frame
     readonly property color paperOneToOneLabel: MaterialColors.outline  // "1:1" over the paper, any theme
     // Create Notebook: the Cover and Pages tiles are connected surfaces on the dialog
     readonly property color notebookTile: MaterialColors.surfaceContainerHighest
     readonly property color notebookTileLabel: MaterialColors.onSurface
-    readonly property color noCoverOutline: MaterialColors.outline
+    readonly property color noCoverOutline: MaterialColors.outlineVariant  // an outlined card
+    readonly property color noCoverText: MaterialColors.onSurfaceVariant
     readonly property color tagChip: MaterialColors.secondaryContainer
     readonly property color textOnTagChip: MaterialColors.onSecondaryContainer
-    readonly property color addTagChipOutline: MaterialColors.outline
-    readonly property color textOnAddTagChip: MaterialColors.onSurfaceVariant
+    readonly property color addTagChipOutline: MaterialColors.outlineVariant  // an assist chip
+    readonly property color textOnAddTagChip: MaterialColors.onSurface
+    readonly property color iconOnAddTagChip: MaterialColors.primary
     readonly property color dialogError: MaterialColors.error
     readonly property color swatchSelectedRing: MaterialColors.primary
     // snackbar (M3): inverse surface
@@ -125,6 +149,7 @@ QtObject {
     // navigation bar (NavigationBar.qml): its readouts in the toolbar's content color, a field being typed
     //  in outlined like a focused text field
     readonly property color navReadoutText: iconOnToolbar
+    readonly property color navFieldText: menuText          // typed text, onSurface as in every field
     readonly property color navFieldOutline: fieldOutlineFocused
     // elevation level 3 (Hiki: shadow 6 dp): the shadow role, at the selection popup's softness
     readonly property color shadow: Qt.alpha(MaterialColors.shadow, 0.45)
@@ -134,7 +159,10 @@ QtObject {
     // --- state layers (flat, no ripple) ---
     readonly property real hoverStateOpacity: 0.08
     readonly property real pressedStateOpacity: 0.10
+    readonly property real focusStateOpacity: 0.10     // the row the keyboard is on
     readonly property real disabledContentOpacity: 0.38
+    readonly property real disabledContainerOpacity: 0.10  // a button's; a switch's track 0.12
+    readonly property real disabledTrackOpacity: 0.12
 
     // --- floating toolbar ---
     readonly property int toolbarHeight: 48        // M3 says 64; Hiki's deliberate 48
@@ -219,17 +247,15 @@ QtObject {
     readonly property int menuScrollbarHoverWidth: 6
     readonly property int menuScrollbarHitWidth: 12
     readonly property int menuScrollbarMinLength: 32
-    readonly property real menuScrollbarOpacity: 0.24
-    readonly property real menuScrollbarHoverOpacity: 0.40
-    readonly property real menuScrollbarPressedOpacity: 0.64
     // Hiki's fieldColors, in both styles: the M3 search bar's container
     readonly property color menuSearchContainer: MaterialColors.surfaceContainerHigh
     readonly property color menuSearchText: MaterialColors.onSurface
-    readonly property color menuSearchIcon: MaterialColors.onSurfaceVariant   // icon and placeholder
+    readonly property color menuSearchIcon: MaterialColors.onSurfaceVariant   // placeholder and trailing icons
     readonly property color menuCheckboxOutline: menuIcon
     readonly property color menuCheckboxChecked: selectedContainer
     readonly property color iconOnMenuCheckbox: iconOnSelected
-    readonly property color menuScrollbarThumb: MaterialColors.onSurface
+    readonly property color menuScrollbarThumb: MaterialColors.outline          // as a drag handle
+    readonly property color menuScrollbarThumbPressed: MaterialColors.onSurface
     // the "Place your tag" hint under the toolbar row while tags ride on the pointer
     readonly property int tagHintPaddingH: 16
 
@@ -346,7 +372,7 @@ QtObject {
     readonly property color pageSelectedRing: selectedContainer
     readonly property color pageBadgeChecked: selectedContainer
     readonly property color iconOnPageBadge: iconOnSelected
-    readonly property color pageBadgeUnchecked: Qt.alpha(floatingSidebar, 0.85)  // over the paper, readable on any page
+    readonly property color pageBadgeUnchecked: floatingSidebar  // over the paper, readable on any page
     readonly property color pageBadgeOutline: menuCheckboxOutline
     readonly property color pageDropBar: selectedContainer
     readonly property color pageCellHover: rowText    // state layer
@@ -601,8 +627,6 @@ QtObject {
     readonly property int historyEndTickHeight: 12
     readonly property int historyMarkWidth: 4          // the fixed mark at the centre: where you are now
     readonly property int historyMarkHeight: 18
-    readonly property real historyTickOpacity: 0.7
-    readonly property real historyIdleLaneOpacity: 0.5  // the lane not armed: still legible, so both read at a glance
     readonly property int historyLabelWeight: Font.Normal
     readonly property int historyArmedLabelWeight: Font.Bold
     readonly property int historyEdgeSize: 24          // this close to the window edge keeps stepping (ugui TIMELINE_EDGE_PX)
@@ -611,7 +635,8 @@ QtObject {
     readonly property int historyHintHeight: 32        // the first-run hint, a short toolbar of its own
     readonly property color historyLaneArmed: currentContainer  // the lane a drag acts in: where you are
     readonly property color textOnHistoryLaneArmed: textOnCurrent
-    readonly property color historyLaneContent: iconOnToolbar
+    readonly property color historyLaneContent: iconOnToolbar     // the lane not armed: quieter, its ticks more so
+    readonly property color historyLaneTick: vibrant ? iconOnToolbar : MaterialColors.outline
     readonly property color historyMark: selectedContainer       // the active position stays primary
     readonly property color historyHintText: iconOnToolbar
 
@@ -652,7 +677,7 @@ QtObject {
     readonly property color cropHint: iconOnToolbar
     // the layer toggles: a connected button group like Settings' choices
     readonly property color cropToggle: settingsChoice
-    readonly property color textOnCropToggle: settingsText
+    readonly property color textOnCropToggle: textOnSettingsChoice
     readonly property color cropToggleSelected: settingsChoiceSelected
     readonly property color textOnCropToggleSelected: textOnSettingsChoiceSelected
 
@@ -705,7 +730,7 @@ QtObject {
     readonly property color scanOutline: cropOutline
     readonly property color scanHandle: cropHandle
     readonly property color scanChoice: settingsChoice  // filters: a connected button group, one picked
-    readonly property color textOnScanChoice: settingsText
+    readonly property color textOnScanChoice: textOnSettingsChoice
     readonly property color scanChoiceSelected: settingsChoiceSelected
     readonly property color textOnScanChoiceSelected: textOnSettingsChoiceSelected
     readonly property color scanAddPage: scanChoice     // the "+" page: a tappable well, not a page
@@ -735,7 +760,7 @@ QtObject {
     readonly property int linkIndent: rowIndent        // per outline level
     readonly property int linkPageCountWidth: 64       // "of 123" after the page stepper
     // a row at rest is a surface on the dialog's; the picked target is the active item (primary)
-    readonly property color linkRow: MaterialColors.surfaceContainerHighest
+    readonly property color linkRow: MaterialColors.surface
     readonly property color textOnLinkRow: MaterialColors.onSurface
     readonly property color linkRowSubtle: MaterialColors.onSurfaceVariant
     readonly property color linkRowSelected: selectedContainer
@@ -796,13 +821,14 @@ QtObject {
     readonly property int stepperValueWidth: 72
     readonly property int menuActionPaddingH: 16      // Cancel / Apply
     readonly property int menuActionHeight: 40
-    readonly property real menuCaptionOpacity: 0.8
+    readonly property color menuCaption: menuIcon         // a segment's label, a slider's name and value
     readonly property string monoFontFamily: "monospace"
-    readonly property color colorCellRing: menuText   // the current colour: a ring 3 outside its dot
+    readonly property color colorCellRing: selectedContainer   // the current colour: a ring 3 outside its dot
     readonly property int colorCellRingInset: 3
     readonly property color colorCellOutline: swatchOutline
-    readonly property color menuActionFilled: menuText          // Apply: Hiki's itemText pill
-    readonly property color textOnMenuActionFilled: toolbarContainer
+    readonly property color menuActionFilled: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.primary  // Apply: a filled button
+    readonly property color textOnMenuActionFilled: vibrant ? MaterialColors.tertiaryContainer : MaterialColors.onPrimary
+    readonly property color menuAction: menuActionFilled     // Cancel and other text buttons in a menu
     readonly property color menuChoice: MaterialColors.secondaryContainer   // an unselected segment (tonal)
     readonly property color textOnMenuChoice: MaterialColors.onSecondaryContainer
     readonly property color menuChoiceSelected: selectedContainer          // the active item stays primary
@@ -812,7 +838,7 @@ QtObject {
 
     // --- Page Setup, Change Margin, Theme (PageSetupDialog, MarginDialog, ThemeDialog; the ugui RulingDialog,
     //  MarginDialog, ThemeDialog): connected lists of rows on the dialog, Settings' rows on its pane ---
-    readonly property color formRow: notebookTile                // one row of a connected list
+    readonly property color formRow: MaterialColors.surface      // one row of a connected list
     readonly property color textOnFormRow: MaterialColors.onSurface
     readonly property color formSubtle: MaterialColors.onSurfaceVariant
     readonly property color formWarning: MaterialColors.error   // "This page size will clip content!"

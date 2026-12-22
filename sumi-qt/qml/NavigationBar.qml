@@ -360,9 +360,10 @@ Row {
             anchors.fill: parent
             horizontalAlignment: TextInput.AlignHCenter
             verticalAlignment: TextInput.AlignVCenter
-            color: Tokens.navReadoutText
-            selectionColor: Tokens.selectedContainer
-            selectedTextColor: Tokens.iconOnSelected
+            color: Tokens.navFieldText
+            selectionColor: Tokens.textSelection
+            selectedTextColor: color
+            cursorDelegate: TextCaret {}
             font: label.font
             selectByMouse: true
             // digits only; out of range values are clamped by the caller, not refused

@@ -31,13 +31,18 @@ Item {
         : (action !== "" && command.checked))
     enabled: entry.enabled !== undefined ? entry.enabled : (action === "" || command.enabled)
 
-    readonly property color contentColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuText
-    readonly property color iconColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuIcon
+    readonly property color disabledColor: Tokens.vibrant ? Tokens.menuText : Tokens.disabledContent
+    readonly property color contentColor: selected ? Tokens.iconOnSelected
+        : !enabled ? disabledColor : danger ? Tokens.menuDanger : Tokens.menuText
+    readonly property color iconColor: selected ? Tokens.iconOnSelected
+        : !enabled ? disabledColor : danger ? Tokens.menuDanger : Tokens.menuIcon
 
     implicitHeight: Tokens.menuItemHeight
+    // not from trailing.visible: that is false while the menu is closed, which is when MenuPopup measures it
+    readonly property bool showsTrailing: trailingText !== "" && !hasSubmenu
     implicitWidth: Tokens.menuItemPaddingH * 2 + (leadingSlot ? Tokens.menuIconSize + Tokens.menuIconLabelGap : 0)
-        + label.implicitWidth + (trailing.visible ? Tokens.menuTrailingGap + trailing.implicitWidth : 0)
-        + (arrow.visible ? Tokens.menuTrailingGap + arrow.width : 0)
+        + label.implicitWidth + (showsTrailing ? Tokens.menuTrailingGap + trailing.implicitWidth : 0)
+        + (hasSubmenu ? Tokens.menuTrailingGap + arrow.width : 0)
 
     readonly property bool lit: mouse.containsMouse || mouse.pressed || active || selected
     readonly property real topCorner: lit ? Tokens.menuItemActiveCorner : menuTop ? Tokens.menuItemEndCorner : Tokens.menuItemInnerCorner
@@ -50,6 +55,7 @@ Item {
         bottomLeftRadius: item.bottomCorner
         bottomRightRadius: item.bottomCorner
         color: item.selected ? Tokens.selectedContainer : "transparent"
+        opacity: item.enabled ? 1 : Tokens.disabledContentOpacity
     }
 
     // state layer
@@ -97,12 +103,12 @@ Item {
 
     Text {
         id: trailing
-        visible: item.trailingText !== "" && !item.hasSubmenu
+        visible: item.showsTrailing
         anchors.right: parent.right
         anchors.rightMargin: Tokens.menuItemPaddingH
         anchors.verticalCenter: parent.verticalCenter
         text: item.trailingText
-        color: item.selected ? Tokens.iconOnSelected : Tokens.menuIcon
+        color: item.selected ? Tokens.iconOnSelected : item.enabled ? Tokens.menuIcon : item.disabledColor
         opacity: content.opacity
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.labelLargeSize
@@ -129,13 +135,13 @@ Item {
             if (!containsMouse || item.inSubmenu)
                 return
             if (item.hasSubmenu)
-                item.menu.openSubmenu(item.entry, item)
+                item.menu.openSubmenu(item.entry, item, true)
             else
                 item.menu.closeSubmenu()
         }
         onClicked: {
             if (item.hasSubmenu)
-                item.menu.openSubmenu(item.entry, item)
+                item.menu.openSubmenu(item.entry, item, false)
             else
                 item.menu.activate(item.entry)
         }

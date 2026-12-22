@@ -148,7 +148,7 @@ Item {
     }
 
     // one lane: a toolbar holding a ruler.  Armed (the lane a drag acts in) it takes the "where you are"
-    //  container and its name is bold; the other stays legible at historyIdleLaneOpacity
+    //  container and its name is bold; the other keeps the toolbar's content color
     component Lane: ToolbarSegment {
         id: laneSurface
 
@@ -169,8 +169,6 @@ Item {
             implicitWidth: laneSurface.minimumWidth - 2 * (Tokens.toolbarPaddingH + Tokens.historyLanePaddingH)
             implicitHeight: Tokens.historyLaneHeight - 2 * Tokens.toolbarPaddingV
             clip: true
-            opacity: laneSurface.armed ? 1 : Tokens.historyIdleLaneOpacity
-            Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
 
             readonly property real centerX: width / 2
             readonly property real tickBaseline: height - Tokens.historyTickBaseline
@@ -221,8 +219,7 @@ Item {
                     radius: width / 2
                     x: ruler.centerX + (step - laneSurface.shownOffset) * Tokens.historyTickSpacing - width / 2
                     y: ruler.tickBaseline - height
-                    color: laneSurface.contentColor
-                    opacity: Tokens.historyTickOpacity
+                    color: laneSurface.armed ? Tokens.textOnHistoryLaneArmed : Tokens.historyLaneTick
                 }
             }
 

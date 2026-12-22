@@ -95,6 +95,20 @@ public:
   // two fingers are zooming (from the first zoom step until a finger lifts or the gesture ends): the Qt host
   //  shows a scaled snapshot of the pane meanwhile (Application::hostRender)
   bool pinchZooming = false;
+  // Holds back what follows from where the view is (viewChanged()) while a change of view takes more than
+  //  one step: zoomTo() sets the zoom and then pans back to the point it zooms about, and in between the view
+  //  is somewhere else in the document altogether.  Nests; viewChanged() runs once, at the end of the
+  //  outermost one
+  class ViewChange
+  {
+  public:
+    ViewChange(ScribbleView* changingView) : view(changingView) { ++view->viewChangeDepth; }
+    ~ViewChange() { if(--view->viewChangeDepth == 0) view->viewChanged(); }
+    ViewChange(const ViewChange&) = delete;
+    ViewChange& operator=(const ViewChange&) = delete;
+  private:
+    ScribbleView* view;
+  };
   // the last doPaintEvent() composited the layer instead of drawing the content (frame stats)
   bool layerComposited() const { return layer && layerValid && layerFrame == guiFrame; }
   // what the next doPaintEvent() has to repaint, in screen coordinates (empty: nothing changed) - what
@@ -114,6 +128,9 @@ protected:
   virtual const ColorMap* viewColorMap() { return NULL; }
   virtual void doPan(Dim dx, Dim dy);
   virtual void pageSizeChanged();
+  // the view shows another part of the document, or the same at another zoom (ViewChange)
+  virtual void viewChanged() {}
+  int viewChangeDepth = 0;
   // a view keeping a retained copy of its drawImage() output, which a pan shifts instead of redrawing
   virtual bool usesCanvasLayer() const { return false; }
   // Float layer (prepareFloat()): content that moves as a whole for a while (ScribbleArea: a dragged

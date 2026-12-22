@@ -796,7 +796,6 @@ T.Popup {
                                 first: index === 0
                                 last: index === dialog.filterNames.length - 1
                                 enabled: filterRow.filtersEnabled
-                                opacity: enabled ? 1 : Tokens.disabledContentOpacity
                                 onClicked: dialog.canvas.scanSetFilter(index)
                             }
                         }
@@ -810,7 +809,6 @@ T.Popup {
                     first: true
                     last: true
                     enabled: filterRow.filtersEnabled
-                    opacity: enabled ? 1 : Tokens.disabledContentOpacity
                     Accessible.name: qsTr("Filter")
                     onClicked: filterMenu.openBelow(filterDropdown)
                 }
@@ -823,7 +821,6 @@ T.Popup {
                     first: true
                     last: true
                     enabled: dialog.cornersStep || dialog.paperPicked
-                    opacity: enabled ? 1 : Tokens.disabledContentOpacity
                     Accessible.name: dialog.paperPicked ? qsTr("Automatic paper color") : qsTr("Pick the paper color")
                     onClicked: {
                         if (dialog.paperPicked) {
@@ -1044,7 +1041,8 @@ T.Popup {
         readonly property real outer: height / 2
         readonly property real startCorner: selected || first ? outer : Tokens.choiceInnerCorner
         readonly property real endCorner: selected || last ? outer : Tokens.choiceInnerCorner
-        readonly property color contentColor: selected ? Tokens.textOnScanChoiceSelected : Tokens.textOnScanChoice
+        readonly property color contentColor: !enabled ? Tokens.disabledContent
+            : selected ? Tokens.textOnScanChoiceSelected : Tokens.textOnScanChoice
 
         Rectangle {
             anchors.fill: parent
@@ -1052,7 +1050,8 @@ T.Popup {
             bottomLeftRadius: choice.startCorner
             topRightRadius: choice.endCorner
             bottomRightRadius: choice.endCorner
-            color: choice.selected ? Tokens.scanChoiceSelected : Tokens.scanChoice
+            color: !choice.enabled ? Qt.alpha(Tokens.disabledContent, Tokens.disabledContainerOpacity)
+                : choice.selected ? Tokens.scanChoiceSelected : Tokens.scanChoice
             Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
         }
         Rectangle {
@@ -1066,6 +1065,7 @@ T.Popup {
         }
         Row {
             id: choiceContent
+            opacity: choice.enabled ? 1 : Tokens.disabledContentOpacity
             anchors.centerIn: parent
             spacing: Tokens.menuIconLabelGap / 2
             Icon {

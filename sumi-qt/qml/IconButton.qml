@@ -43,7 +43,7 @@ Item {
     Icon {
         anchors.centerIn: parent
         name: button.icon
-        color: button.contentColor
+        color: button.enabled ? button.contentColor : Tokens.disabledContent
         size: Tokens.topBarIconSize
         opacity: button.enabled ? 1 : Tokens.disabledContentOpacity
     }

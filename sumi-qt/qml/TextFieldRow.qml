@@ -28,8 +28,9 @@ FormRow {
         rightPadding: Tokens.formCaptionGap
         verticalAlignment: TextInput.AlignVCenter
         color: Tokens.textOnFormRow
-        selectionColor: Qt.alpha(Tokens.fieldOutlineFocused, 0.4)
-        selectedTextColor: Tokens.textOnFormRow
+        selectionColor: Tokens.textSelection
+        selectedTextColor: color
+        cursorDelegate: TextCaret {}
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.bodyMediumSize
         selectByMouse: true

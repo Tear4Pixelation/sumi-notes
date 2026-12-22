@@ -57,12 +57,14 @@ Item {
     implicitWidth: (trailingIcon !== "" ? Tokens.overflowButtonWidth : Tokens.buttonSize) + Math.max(0, widening)
     implicitHeight: Tokens.buttonSize
 
-    readonly property color contentColor: selected ? Tokens.iconOnSelected : danger ? Tokens.toolbarDanger : Tokens.iconOnToolbar
+    readonly property color contentColor: !enabled ? (Tokens.vibrant ? Tokens.iconOnToolbar : Tokens.disabledContent)
+        : selected ? Tokens.iconOnSelected : danger ? Tokens.toolbarDanger : Tokens.iconOnToolbar
 
     Rectangle {
         anchors.fill: parent
         radius: button.corner
-        color: button.selected ? Tokens.selectedContainer : "transparent"
+        color: !button.selected ? "transparent" : button.enabled ? Tokens.selectedContainer
+            : Qt.alpha(button.contentColor, Tokens.disabledContainerOpacity)
         Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
     }
 

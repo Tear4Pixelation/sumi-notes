@@ -323,15 +323,16 @@ The look is **Hiki's formatting bar** (user decision; Hiki repo `hiki/docs/ui-fo
 **Colors are Material 3 roles from the start** (user decision 2026-12-08): `MaterialColors`
 (`materialcolors.h/.cpp`, a C++ QML singleton) generates every role of a `DynamicScheme` with Google's
 material-color-utilities (submodule `material-color-utilities/`, C++ port) and, since 2026-12-22, Sumi's
-port of its **2025 color spec** - see [material-colors.md](material-colors.md). Inputs: seed (Sumi's accent `#2EA3CF` until the seed is decided), dark (true; not yet tied
-to the core's uiTheme), variant (TonalSpot), contrast (0). `Tokens.qml` holds every size and maps each
+port of its **2025 color spec** - see [material-colors.md](material-colors.md). Inputs: seed (Sumi's accent `#2EA3CF` until the seed is decided), dark (the
+app's theme, `Main.qml`), variant (TonalSpot), contrast (0). `Tokens.qml` holds every size and maps each
 component color onto a role, Hiki's way: vibrant = `tertiaryContainer` bar with `tertiary` selected,
 standard (default since 2026-12-08, user: the toolbars a plain surface like the tab row) =
 `surfaceContainerHighest`, the tabs' color, with `primary` selected (user: the active item stays primary). One accent family (user 2026-12-08, purple tab beside a blue tool
 read as two schemes): `primary` for the active tool, `currentContainer` = `primaryContainer` for where you
 are (active tab, home while home shows, the current sidebar row and settings category), `secondaryContainer`
 only for neutral tonal parts, tertiary only for search hits. The toolbars sit `toolbarTopMargin` 8 below
-the top bar. No hex value in QML.
+the top bar. No hex value in QML. Which role each component takes, and where that differs from Compose:
+[material-colors.md](material-colors.md#component-mapping).
 
 - The library builds as the `materialcolor` static target: cam, contrast, dislike, dynamiccolor,
   palettes, scheme, temperature, plus `quantize/lab.cc` (LabFromInt) and Sumi's `materialroles.cpp` and
@@ -370,8 +371,13 @@ centre.
   overridden to act on the Qt window.
 - **Menus** (`MenuPopup`/`MenuGroup`/`MenuItemDelegate`, contents in `EditorMenus.qml`) are Hiki's menu:
   connected group surfaces (outer corner 16, inner 8), 48 items, trailing shortcut, `chevron_right`
-  submenu opened beside its item inside the same popup (flipped when it does not fit), danger items in
-  `error`. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
+  submenu opened beside its item inside the same popup, danger items in
+  `error`. A right-aligned menu opens submenus to the left first, others to the right first, and the submenu
+  slides up to stay in the window: the menu itself must never move. `openSubmenu()` lays the submenu out
+  *before* picking the side - measured too narrow it seemed to fit on the right, the popup's margins then shoved the
+  menu left, and a click on Export landed on Export PDF. For the same reason `MenuItemDelegate`'s
+  `implicitWidth` must not read a child's `visible` (false while the menu is closed), and a submenu that opens
+  over its menu (phone width) opens on a click only, never on hover. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
   `dim: false` so the closing press does not reach the canvas; Escape is a window `Shortcut` while open.
 - **Selection popup**: QML draws `SelectionBar` where `SumiHost::selectionPopup` says, flipped and clamped
   into the canvas. **Visibility is derived, not opened and closed (2026-12-11, the user's rule): the bar shows
@@ -631,9 +637,9 @@ with ugui) at the end of that gesture.
   its lane, on top of the toolbar padding; the ticks are clipped at that inset, not at the lane's edge.
 - **Look**: connected toolbars stacked under the bar where the quick settings were (they fade out while it is
   open; the bar's bottom corners go inner), as wide as the bar. Each lane is a `ToolbarSegment`; the armed one
-  takes `historyLaneArmed` = `currentContainer` (where you are) with its name bold, the other is at
-  `historyIdleLaneOpacity`. The mark is `historyMark` = `selectedContainer` (primary); ticks and the history's
-  ends (heavier, taller - not brighter, as ugui) in the lane's content colour. The step count ("-4", or the
+  takes `historyLaneArmed` = `currentContainer` (where you are) with its name bold, the other keeps
+  the toolbar's content color with `outline` ticks (`historyLaneTick`). The mark is `historyMark` = `selectedContainer` (primary); ticks and the history's
+  ends (heavier, taller - not brighter, as ugui) in one colour. The step count ("-4", or the
   number of strokes selected) sits centred over the mark once the lane has moved. The hint is a third, shorter
   segment (`historyHintHeight`). `ToolbarSegment` grew `containerColor` and `barHeight` for these. All sizes and
   colours are `history*` tokens.
@@ -1091,7 +1097,7 @@ Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline, layer table 
   (user decisions). A section header
   with "+" (outline: an entry for the current page, or rename it if it has one; layers: a new layer).
 - **Rows are Hiki's tree rows**: split buttons, 40 high, 16 per level, the current entry/layer in
-  `secondaryContainer`. Extras show on hover **and on the selected row** (Hiki's touch rule: a pen or
+  `currentContainer`. Extras show on hover **and on the selected row** (Hiki's touch rule: a pen or
   finger has no hover). Outline extras: "…" (menu), chevron folds children. Layer extras: visibility and
   lock (kept visible while hidden/locked), "…". Right click or long press opens the same menu.
 - Menus: outline Rename, Indent (nests under the previous entry on its level - the ugui drag without the
@@ -1613,7 +1619,7 @@ and the group padding), `surfaceContainerHigh` (Hiki's `fieldColors`, the M3 sea
 icon (20) and text where the items' icons and labels start, placeholder `onSurfaceVariant`. The group gap
 below it, then one group holding the group label (32 high, labelLarge in `menuIcon`) and a list capped at
 `tagMenuVisibleRows` (5) rows that scrolls, with Hiki's overlay scrollbar (4 wide, 6 hovered,
-`onSurface` 24/40/64 %, only while the list overflows).
+`outline`, `onSurface` while dragged, only while the list overflows).
 - **Rows** are Hiki's checkbox items (`checkboxItem`): an M3 checkbox (18, corner 2, outline 2 in
   `menuIcon`; checked a `primary` box with an `onPrimary` check) in the icon slot, no selected fill, and
   the menu stays open on a tick. With no query the rows are the tag tree, 16 per level; a query filters to

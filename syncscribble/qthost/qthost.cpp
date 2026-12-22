@@ -1438,6 +1438,18 @@ void setSystemLightTheme(bool light)
     ScribbleApp::app->reloadConfig();
 }
 
+void setCanvasBackground(unsigned int darkRgb, unsigned int lightRgb)
+{
+  const Color dark = Color::fromRgb(darkRgb), light = Color::fromRgb(lightRgb);
+  if(ScribbleArea::BACKGROUND_COLOR_DARK == dark && ScribbleArea::BACKGROUND_COLOR_LIGHT == light)
+    return;
+  ScribbleArea::BACKGROUND_COLOR_DARK = dark;
+  ScribbleArea::BACKGROUND_COLOR_LIGHT = light;
+  // loadConfig() picks the theme's one, as at start, and every view (canvas layers included) redraws
+  if(ScribbleApp::app && ScribbleApp::cfg)
+    ScribbleApp::app->reloadConfig();
+}
+
 bool editorTabBar()
 {
   return ScribbleApp::app && ScribbleApp::app->topBarMode() == 2;

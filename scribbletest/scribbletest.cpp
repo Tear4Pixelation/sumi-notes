@@ -13,6 +13,7 @@
 #include "sidebar.h"  // thumbRendererTest
 #include "notefulimport.h"
 #include "undopersist.h"
+#include "pageextents.h"
 #include "crashjournal.h"
 #include "atomicfile.h"  // atomicSaveTest
 #if !PLATFORM_WIN
@@ -3311,6 +3312,475 @@ int ScribbleTest::collapsePressTest()
   input->singleTouchMode = wasSingle;
   area->widget = NULL;
   area->screenRect = wasScreenRect;
+  return nbad;
+}
+
+#define SUMI_HAS_PAGE_EXTENTS 1
+// A page that stays in the view never shrinks, whatever changes the zoom (docs/agent/paper.md, "Collapsed page
+//  ends").  zoomTo() used to collapse pages by the view it passes through between setting the zoom and panning
+//  back, which far down a document is several pages away.
+int ScribbleTest::collapseZoomTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const std::string& what) {
+    if(!ok) { ++nbad; printf("FAIL: collapse zoom: %s\n", what.c_str()); }
+  };
+  ScribbleArea* area = scribbleArea;
+  ScribbleInput* input = area->scribbleInput.get();
+  const Rect wasScreenRect = area->screenRect;
+  const inputmode_t wasSingle = input->singleTouchMode, wasMulti = input->multiTouchMode;
+  const bool wasCollapse = scribbleDoc->globalCfg->Bool("collapsePageEnds");
+  Widget* testContainer = new Widget(new SvgG());  // as in collapsePressTest()
+  ScribbleWidget::create(testContainer, area);
+  area->screenRect = Rect::ltwh(0, 0, 800, 600);
+  scribbleDoc->globalCfg->set("collapsePageEnds", 1);
+  scribbleDoc->newDocument();
+  // the pages before the one in focus are written down to near their end, so it is far down the document
+  const int focus = 20;
+  for(int ii = 0; ii < focus + 5; ++ii) {
+    if(ii < focus) {
+      Page* page = area->page(ii);
+      SvgPath* line = new SvgPath(Path2D().addLine(Point(50, page->height()*0.8), Point(300, page->height()*0.8)));
+      line->setAttr<color_t>("stroke", Color::BLACK);
+      page->addStroke(new Element(line));
+    }
+    scribbleDoc->newPage();
+  }
+  area->loadConfig(scribbleDoc->cfg);
+  input->singleTouchMode = INPUTMODE_PAN;
+  input->multiTouchMode = INPUTMODE_ZOOM;
+  const Point center(400, 300);
+  auto inView = [&](int pagenum) {
+    Dim top = area->dimToScreen(area->getPageOrigin(pagenum)).y;
+    return top < 600 && top + area->pageLayoutHeight(area->page(pagenum))*area->mScale > 0;
+  };
+  // the focus page whole with its end at the middle of the view, and the collapsed one after it below it
+  auto setup = [&]() {
+    input->cancelAction();
+    area->zoomTo(1, center.x, center.y);
+    area->gotoPage(focus);
+    area->expandPage(focus);
+    area->doPan(0, 330 - area->dimToScreen(area->getPageOrigin(focus + 1)).y);
+    check(area->pageLayoutHeight(area->page(focus)) == area->page(focus)->height() && inView(focus),
+        "(setup) the page in focus is whole and in view");
+    check(area->pageLayoutHeight(area->page(focus + 1)) < area->page(focus + 1)->height() && inView(focus + 1),
+        "(setup) the next one is collapsed and in view");
+  };
+  // runs one step and checks every page that was in the view before it and still is, and the page under the
+  //  middle: every step keeps that one there, so it may not shrink out of the view either
+  auto step = [&](const std::string& name, const std::function<void()>& action) {
+    std::vector<Dim> before(area->numPages(), -1);
+    for(int ii = 0; ii < area->numPages(); ++ii)
+      if(inView(ii)) before[ii] = area->pageLayoutHeight(area->page(ii));
+    const int middlePage = area->dimToPageNum(area->screenToDim(center));
+    action();
+    for(int ii = 0; ii < area->numPages(); ++ii) {
+      if(before[ii] >= 0 && (inView(ii) || ii == middlePage))
+        check(area->pageLayoutHeight(area->page(ii)) >= before[ii] - 1E-6,
+            name + fstring(": page %d shrank from %.0f to %.0f in view", ii, before[ii], area->pageLayoutHeight(area->page(ii))));
+    }
+  };
+
+  // ctrl + wheel
+  for(Dim factor : {1.1, 0.9}) {
+    setup();
+    for(int ii = 0; ii < 6; ++ii)
+      step(fstring("wheel x%.1f", factor), [&]() { area->zoomBy(factor, center.x, center.y); });
+    step("wheel finish", [&]() { area->wheelZoomFinish(center.x, center.y); });
+  }
+  // the zoom buttons, the zoom field, 100% and fit width
+  setup();
+  step("zoom in button", [&]() { area->zoomIn(); });
+  setup();
+  for(int ii = 0; ii < 4; ++ii)
+    step("zoom out button", [&]() { area->zoomOut(); });
+  step("reset zoom", [&]() { area->resetZoom(); });
+  setup();
+  step("zoom field", [&]() { area->zoomCenter(0.87, true); });
+  step("zoom to fit width", [&]() { area->zoomFitWidth(); });
+
+  // a pinch out and in again, each way it can end.  Pages that were in the view when it began keep their
+  //  height all through it, even if they leave the view and come back: the Qt host shows a copy of them
+  for(int ending = 0; ending < 3; ++ending) {
+    setup();
+    std::vector<int> seen;
+    for(int ii = 0; ii < area->numPages(); ++ii)
+      if(inView(ii)) seen.push_back(ii);
+    std::vector<Dim> seenHeights;
+    for(int pagenum : seen) seenHeights.push_back(area->pageLayoutHeight(area->page(pagenum)));
+    auto checkSeen = [&](const char* when) {
+      for(size_t ii = 0; ii < seen.size(); ++ii)
+        check(area->pageLayoutHeight(area->page(seen[ii])) >= seenHeights[ii] - 1E-6,
+            fstring("pinch, %s: page %d shrank", when, seen[ii]));
+    };
+    // both fingers land in the gap below the pages' content so neither expands anything
+    mtinput(INPUTEVENT_PRESS, 300, 330, INPUTEVENT_PRESS, 500, 330);
+    Dim half = 100;
+    auto pinch = [&](Dim target) {
+      for(; std::abs(half - target) > 1; half += half < target ? 10 : -10)
+        step("pinch", [&]() { mtinput(INPUTEVENT_MOVE, 400 - half, 330, INPUTEVENT_MOVE, 400 + half, 330); });
+    };
+    pinch(300);  // the page in focus is still partly in view, others leave it
+    checkSeen("zoomed in");
+    pinch(60);
+    checkSeen("zoomed out");
+    if(ending == 0)
+      step("pinch release", [&]() { mtinput(INPUTEVENT_RELEASE, 400 - half, 330, INPUTEVENT_RELEASE, 400 + half, 330); });
+    else if(ending == 1) {
+      step("pinch, one finger lifts", [&]() { mtinput(INPUTEVENT_RELEASE, 400 - half, 330, INPUTEVENT_MOVE, 400 + half, 330); });
+      step("pinch, the other lifts", [&]() { mtinput(INPUTEVENT_NONE, 0, 0, INPUTEVENT_RELEASE, 400 + half, 330); });
+    }
+    else
+      step("pinch cancelled", [&]() { input->cancelAction(); });
+    area->cancelScrolling();
+    checkSeen("ended");
+    // and the pages it did not show can collapse again
+    area->gotoPage(2);
+    check(area->pageLayoutHeight(area->page(focus)) < area->page(focus)->height(),
+        "the page in focus collapses once it is out of view after a pinch");
+  }
+
+  input->cancelAction();
+  scribbleDoc->globalCfg->set("collapsePageEnds", wasCollapse ? 1 : 0);
+  input->singleTouchMode = wasSingle;
+  input->multiTouchMode = wasMulti;
+  area->widget = NULL;
+  area->screenRect = wasScreenRect;
+  scribbleDoc->newDocument();
+  area->resetZoom();
+  return nbad;
+}
+
+// The page extents cache (docs/agent/paper.md, "Page extents cache"): with it a reopened notebook is laid out
+//  in full before any page but the visible ones is loaded; without a valid one pages are measured, never
+//  guessed.  Also what marks a collapsed page, and where that must not show up.
+// The ghost page copies the last page's custom ruling, and every preference change rebuilds it.  The last page
+//  may have been loaded and unloaded again (idle measuring, the memory limit): this used to crash, reading the
+//  ruleNode that Page::unload() had dropped.
+int ScribbleTest::unloadedRulingTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const std::string& what) {
+    if(!ok) { ++nbad; printf("FAIL: unloaded ruling: %s\n", what.c_str()); }
+  };
+  const std::string file = outPath + "/unloaded_ruling_out.svgz";
+  scribbleDoc->newDocument();
+  scribbleDoc->newPage();
+  scribbleDoc->newPage();
+  scribbleDoc->document->pages.back()->ruleNode->removeClass("write-std-ruling");
+  scribbleDoc->saveDocument(file.c_str());
+  scribbleDoc->openDocument(file.c_str());
+  Page* last = scribbleDoc->document->pages.back();
+  check(last->ensureLoaded(false) && last->isCustomRuling, "the last page has a custom ruling");
+  last->unload();
+  check(last->isCustomRuling && !last->ruleNode, "an unloaded page keeps the flag and drops the ruling");
+  scribbleDoc->ghostPage.reset(new Page(PageProperties(100, 100, 0, 0, 0)));
+  scribbleDoc->updateGhostPage();
+  Page* ghost = scribbleDoc->ghostPage.get();
+  check(ghost && ghost->isCustomRuling && ghost->ruleNode, "the ghost page copies the ruling of an unloaded page");
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
+int ScribbleTest::pageExtentsTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const std::string& what) {
+    if(!ok) { ++nbad; printf("FAIL: page extents: %s\n", what.c_str()); }
+  };
+  ScribbleArea* area = scribbleArea;
+  ScribbleConfig* globalCfg = scribbleDoc->globalCfg;
+  const Rect wasScreenRect = area->screenRect;
+  const bool wasCollapse = globalCfg->Bool("collapsePageEnds");
+  const float wasExtraLines = globalCfg->Float("growExtraLines", 2.5f);
+  const std::string wasDir = UndoPersist::dir;
+  const bool wasEnabled = UndoPersist::enabled;
+  UndoPersist::dir = outPath + "/undo-history/";
+  UndoPersist::enabled = true;
+  Widget* testContainer = new Widget(new SvgG());  // as in collapsePressTest()
+  ScribbleWidget::create(testContainer, area);
+  area->screenRect = Rect::ltwh(0, 0, 800, 600);
+
+  // no saved undo history: restoring it loads every page it refers to
+  const int wasPersistSteps = globalCfg->Int("undoPersistSteps");
+  globalCfg->set("undoPersistSteps", 0);
+  // and the sidebar's outline loads every page of the document it lists
+  Sidebar* sidebar = ScribbleApp::win->sidebar;
+  const bool sidebarWasOpen = sidebar->isOpen();
+  sidebar->setOpen(false);
+
+  // 40 pages with writing down to different lines, two rulings and an empty page now and then
+  const int npages = 40;
+  const std::string file = outPath + "/page_extents_out.svgz";
+  globalCfg->set("collapsePageEnds", 0);
+  scribbleDoc->newDocument();
+  for(int ii = 1; ii < npages; ++ii)
+    scribbleDoc->newPage();
+  for(int ii = 0; ii < npages; ++ii) {
+    Page* page = area->page(ii);
+    PageProperties props = page->getProperties();
+    props.yRuling = ii % 3 == 1 ? 55 : 35;
+    page->setProperties(&props);
+    if(ii % 7 == 6)
+      continue;
+    Dim lineY = 60 + 47*(ii % 9);
+    SvgPath* line = new SvgPath(Path2D().addLine(Point(50, lineY), Point(300, lineY + 10.123)));
+    line->setAttr<color_t>("stroke", Color::BLACK);
+    line->setAttr<float>("stroke-width", 2);
+    page->addStroke(new Element(line));
+  }
+  scribbleDoc->saveDocument(file.c_str());
+  std::vector<Dim> bottoms, rulings;
+  for(int ii = 0; ii < npages; ++ii) {
+    Rect bbox = area->page(ii)->getBBox();
+    bottoms.push_back(bbox.isValid() ? bbox.bottom : 0);
+    rulings.push_back(area->page(ii)->yruling());
+  }
+  auto wantHeight = [&](int pagenum, Dim extraLines) {
+    Dim ystep = rulings[pagenum];
+    return std::min(area->page(pagenum)->height(), ystep*int(bottoms[pagenum]/ystep + 1) + extraLines*ystep);
+  };
+  auto loadedPages = [&]() {
+    int count = 0;
+    for(Page* page : scribbleDoc->document->pages) count += page->loadStatus != Page::NOT_LOADED;
+    return count;
+  };
+  auto wrongHeights = [&](Dim extraLines) {
+    int wrong = 0;
+    for(int ii = 0; ii < npages; ++ii)
+      wrong += !area->expandedPages.count(area->page(ii)->uid)
+          && std::abs(area->pageLayoutHeight(area->page(ii)) - wantHeight(ii, extraLines)) > 0.01;
+    return wrong;
+  };
+  // idle time, without waiting for it: one page per step and never more than one more loaded
+  auto idle = [&]() {
+    int steps = 0;
+#if SUMI_HAS_PAGE_EXTENTS
+    area->scheduleMeasure();
+    int delay = 1;
+    while(delay > 0 && ++steps < 10*npages) {
+      area->lastActivity = 0;
+      int loadedBefore = loadedPages();
+      delay = area->measurePages();
+      check(loadedPages() <= loadedBefore + (delay > 0 ? 0 : 3), "measuring leaves no page loaded");
+    }
+#endif
+    return steps;
+  };
+  // from top to bottom in thirds of the view, as benchtest: how often a page other than the one leaving focus
+  //  changed its height on the way
+  auto scrollShifts = [&]() {
+    int shifts = 0;
+    for(int ii = 0; ii < 1000 && area->getCurrPageNum() < npages - 1; ++ii) {
+      std::vector<Dim> before;
+      for(Page* page : scribbleDoc->document->pages) before.push_back(area->pageLayoutHeight(page));
+      std::unordered_set<unsigned int> expandedBefore = area->expandedPages;
+      area->doPan(0, -200);
+      for(int jj = 0; jj < npages; ++jj)
+        shifts += !expandedBefore.count(area->page(jj)->uid) && before[jj] != area->pageLayoutHeight(area->page(jj));
+    }
+    return shifts;
+  };
+  auto reopen = [&]() {
+    scribbleDoc->openDocument(file.c_str());
+    area->zoomTo(1, 400, 300);
+    area->gotoPage(0);
+  };
+
+  globalCfg->set("collapsePageEnds", 1);
+  globalCfg->set("growExtraLines", 2.5f);
+  // first open: nothing remembered yet, so pages are measured in idle time
+  reopen();
+  check(loadedPages() < npages/2 && wrongHeights(2.5) > npages/3, "(setup) a first open knows only the pages nearby");
+  idle();
+  check(wrongHeights(2.5) == 0, fstring("after measuring in idle time every height is right (%d wrong)", wrongHeights(2.5)));
+  // second open
+  reopen();
+  check(loadedPages() < npages/4, fstring("reopening loads only the pages in view (%d loaded)", loadedPages()));
+  check(wrongHeights(2.5) == 0, fstring("the whole layout is known on opening (%d wrong)", wrongHeights(2.5)));
+  check(scrollShifts() == 0, "scrolling a remembered notebook never changes the layout");
+  check(wrongHeights(2.5) == 0, "and the heights still are right with the pages loaded");
+
+  // more lines kept below the writing: what is remembered still holds, the heights follow
+  globalCfg->set("growExtraLines", 4.0f);
+  reopen();
+  check(loadedPages() < npages/4 && wrongHeights(4) == 0, "another growExtraLines needs no new measurements");
+  globalCfg->set("growExtraLines", 2.5f);
+
+  // an edit, saved: the changed page is remembered as it is now
+  reopen();
+  {
+    Page* page = area->page(1);
+    page->ensureLoaded(false);
+    SvgPath* line = new SvgPath(Path2D().addLine(Point(50, 400), Point(300, 400)));
+    line->setAttr<color_t>("stroke", Color::BLACK);
+    line->setAttr<float>("stroke-width", 2);
+    scribbleDoc->startAction(1);
+    page->addStroke(new Element(line));
+    scribbleDoc->endAction();
+    bottoms[1] = page->getBBox().bottom;
+  }
+  scribbleDoc->saveDocument();
+  reopen();
+  check(loadedPages() < npages/4 && wrongHeights(2.5) == 0,
+      fstring("an edited page is remembered as saved (%d wrong)", wrongHeights(2.5)));
+
+  // a hidden layer's ink does not count, so nothing measured with it shown may be used
+  scribbleDoc->openDocument(file.c_str());
+  auto readFile = [](const std::string& path) {
+    FileStream stream(path.c_str(), "rb");
+    std::string text(stream.is_open() ? stream.size() : 0, '\0');
+    if(!text.empty()) text.resize(stream.read(&text[0], text.size()));
+    return text;
+  };
+  auto writeFile = [](const std::string& path, const std::string& text) {
+    FileStream stream(path.c_str(), "wb");
+    stream.write(text.data(), text.size());
+  };
+#if SUMI_HAS_PAGE_EXTENTS
+  const std::string sidecar = PageExtentCache::sidecarPath(file);
+  const std::string good = readFile(sidecar);
+  check(good.size() > 100, "(setup) there is a sidecar");
+  Page* unloaded = area->page(npages - 1);
+  check(unloaded->loadStatus == Page::NOT_LOADED && unloaded->contentExtent(), "(setup) an unloaded page is known");
+  scribbleDoc->document->layers.layers.front().hidden = true;
+  check(!unloaded->contentExtent(), "measurements made with another set of hidden layers are not used");
+  scribbleDoc->document->layers.layers.front().hidden = false;
+
+  // damaged or stale: measured again, never believed.  Swapping two pages' lines keeps everything well formed
+  scribbleDoc->newDocument();
+  std::string swapped = good, digit = good;
+  size_t line4 = 0;
+  for(int ii = 0; ii < 6; ++ii) line4 = good.find('\n', line4) + 1;
+  digit[good.find('\n', line4) - 1] ^= 1;
+  size_t bottomAt = good.find(' ', good.find(' ', good.find(' ', line4) + 1) + 1) + 1;
+  swapped[bottomAt + 3] = swapped[bottomAt + 3] == '7' ? '6' : '7';
+  const std::pair<const char*, std::string> damaged[] = {{"a changed digit", digit}, {"a changed bottom", swapped},
+      {"a cut off file", good.substr(0, good.size()/2)}, {"an empty file", ""}, {"no sidecar", "-"},
+      {"another version", "pageextents 99" + good.substr(good.find('\n'))}};
+  for(const auto& damage : damaged) {
+    if(damage.second == "-") removeFile(sidecar);
+    else writeFile(sidecar, damage.second);
+    reopen();
+    check(!area->page(npages - 1)->contentExtent(), std::string(damage.first) + " is not used");
+    idle();
+    check(wrongHeights(2.5) == 0, std::string(damage.first) + ": the heights are measured instead");
+    scribbleDoc->newDocument();
+    check(readFile(sidecar) == good, std::string(damage.first) + ": and remembered again");
+  }
+  // the document changed behind the app's back
+  std::string document = readFile(file);
+  writeFile(file, document + std::string("\0", 1));
+  scribbleDoc->openDocument(file.c_str());
+  check(area->numPages() != npages || !area->page(npages - 1)->contentExtent(), "a changed file does not use the cache");
+  scribbleDoc->newDocument();
+  writeFile(file, document);
+  // a rename takes it along, a delete removes it
+  removeFile(sidecar);
+  writeFile(sidecar, good);
+  UndoPersist::documentMoved(file, file + ".moved.svgz");
+  check(!FSPath(sidecar).exists() && FSPath(PageExtentCache::sidecarPath(file + ".moved.svgz")).exists(),
+      "a renamed document keeps what is remembered");
+  UndoPersist::documentDeleted(file + ".moved.svgz");
+  check(!FSPath(PageExtentCache::sidecarPath(file + ".moved.svgz")).exists(), "a deleted one does not");
+#endif
+
+  // pages first seen while zooming out in a pinch, not measured yet: whole then, and whole when it ends
+  scribbleDoc->openDocument(file.c_str());
+  {
+    ScribbleInput* input = area->scribbleInput.get();
+    const inputmode_t wasSingle = input->singleTouchMode, wasMulti = input->multiTouchMode;
+    input->singleTouchMode = INPUTMODE_PAN;
+    input->multiTouchMode = INPUTMODE_ZOOM;
+    area->zoomTo(1, 400, 300);
+    area->gotoPage(10);
+    auto inView = [&](int pagenum) {
+      Dim top = area->dimToScreen(area->getPageOrigin(pagenum)).y;
+      return top < 600 && top + area->pageLayoutHeight(area->page(pagenum))*area->mScale > 0;
+    };
+    mtinput(INPUTEVENT_PRESS, 150, 300, INPUTEVENT_PRESS, 650, 300);
+    std::vector<Dim> seen(npages, -1);
+    int shrunk = 0, unmeasured = 0;
+    auto look = [&]() {
+      for(int ii = 0; ii < npages; ++ii) {
+        if(!inView(ii)) continue;
+        Dim height = area->pageLayoutHeight(area->page(ii));
+        shrunk += height < seen[ii] - 1E-6;
+        unmeasured += seen[ii] < 0 && height == area->page(ii)->height();
+        seen[ii] = height;
+      }
+    };
+    for(int half = 250; half >= 80; half -= 10) {
+      mtinput(INPUTEVENT_MOVE, 400 - half, 300, INPUTEVENT_MOVE, 400 + half, 300);
+      look();
+    }
+    mtinput(INPUTEVENT_RELEASE, 320, 300, INPUTEVENT_RELEASE, 480, 300);
+    look();
+    check(unmeasured > 1, "(setup) the pinch showed pages not measured yet");
+    check(shrunk == 0, fstring("a page first shown by a pinch does not shrink (%d did)", shrunk));
+    input->cancelAction();
+    area->cancelScrolling();
+    input->singleTouchMode = wasSingle;
+    input->multiTouchMode = wasMulti;
+  }
+
+#if SUMI_HAS_PAGE_EXTENTS
+  // the cue: on a collapsed page end only, and in the view only
+  area->zoomTo(1, 400, 300);
+  area->gotoPage(0);
+  area->expandPage(0);
+  auto drawPage = [&](int pagenum, int cue) {
+    area->collapseCue = cue;
+    Point origin = area->getPageOrigin(pagenum);
+    Rect rect = Rect::ltwh(origin.x, origin.y, area->page(pagenum)->width(), area->pageLayoutHeight(area->page(pagenum)));
+    Image image(int(rect.width()/2), int(rect.height()/2), Image::PNG);
+    Painter painter(Painter::PAINT_SW, &image);
+    painter.beginFrame();
+    painter.scale(0.5, 0.5);
+    painter.translate(-rect.left, -rect.top);
+    area->drawImage(&painter, rect);
+    painter.endFrame();
+    return image;
+  };
+  auto drawThumb = [&](int pagenum, int cue) {
+    area->collapseCue = cue;
+    area->gotoPage(pagenum);
+    area->expandedPages.erase(area->page(pagenum)->uid);
+    area->shownPages.clear();
+    area->updateCollapsedPages();
+    Image image(120, 170, Image::PNG);
+    area->drawThumbnail(&image);
+    return image;
+  };
+  check(area->pageLayoutHeight(area->page(0)) == area->page(0)->height()
+      && area->pageLayoutHeight(area->page(2)) < area->page(2)->height(), "(setup) a whole and a collapsed page");
+  Image wholeNoCue = drawPage(0, ScribbleArea::CUE_NONE), collapsedNoCue = drawPage(2, ScribbleArea::CUE_NONE);
+  for(int cue = ScribbleArea::CUE_FADE; cue <= ScribbleArea::CUE_FOLD; ++cue) {
+    check(drawPage(0, cue) == wholeNoCue, fstring("cue %d: a whole page shows none", cue));
+    check(drawPage(2, cue) != collapsedNoCue, fstring("cue %d: a collapsed page shows it", cue));
+    Image thumbNoCue = drawThumb(2, ScribbleArea::CUE_NONE);
+    check(area->pageLayoutHeight(area->page(2)) < area->page(2)->height(), "(setup) the thumbnail's page is collapsed");
+    check(drawThumb(2, cue) == thumbNoCue, fstring("cue %d: a thumbnail does not have it", cue));
+    area->gotoPage(0);
+    area->expandPage(0);
+  }
+  area->collapseCue = ScribbleArea::CUE_FADE;
+#endif
+
+  scribbleDoc->newDocument();
+  UndoPersist::documentDeleted(file);
+  removeFile(file);
+  removeDir(FSPath(UndoPersist::dir));
+  UndoPersist::dir = wasDir;
+  UndoPersist::enabled = wasEnabled;
+  globalCfg->set("collapsePageEnds", wasCollapse ? 1 : 0);
+  globalCfg->set("growExtraLines", wasExtraLines);
+  globalCfg->set("undoPersistSteps", wasPersistSteps);
+  sidebar->setOpen(sidebarWasOpen);
+  area->widget = NULL;
+  area->screenRect = wasScreenRect;
+  scribbleDoc->newDocument();
+  area->resetZoom();
   return nbad;
 }
 
@@ -9355,6 +9825,9 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += zoomSnapTest();
   nUnitFailed += currentPageTest();
   nUnitFailed += collapsePressTest();
+  nUnitFailed += collapseZoomTest();
+  nUnitFailed += unloadedRulingTest();
+  nUnitFailed += pageExtentsTest();
   nUnitFailed += fitSnapPageTest();
   nUnitFailed += arrowPopupTest();
   nUnitFailed += spinBoxTest();

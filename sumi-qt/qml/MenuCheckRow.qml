@@ -5,7 +5,7 @@ import Sumi
 //  either Hiki's checkbox in the leading slot (checkable: HikiMenu's checkboxItem, an M3 checkbox, 18 box,
 //  checked in the selected colors, no selected fill; the menu stays open) or an icon.  `indent` moves the
 //  leading slot right (a tag's tree level).  `highlighted` is the keyboard's row (the search field's Up and
-//  Down), drawn as the hover state layer.
+//  Down), drawn as the focus state layer.
 Item {
     id: row
 
@@ -25,8 +25,11 @@ Item {
     property bool selected: false
     signal clicked()
 
-    readonly property color contentColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuText
-    readonly property color iconColor: selected ? Tokens.iconOnSelected : danger ? Tokens.menuDanger : Tokens.menuIcon
+    readonly property color disabledColor: Tokens.vibrant ? Tokens.menuText : Tokens.disabledContent
+    readonly property color contentColor: selected ? Tokens.iconOnSelected
+        : !enabled ? disabledColor : danger ? Tokens.menuDanger : Tokens.menuText
+    readonly property color iconColor: selected ? Tokens.iconOnSelected
+        : !enabled ? disabledColor : danger ? Tokens.menuDanger : Tokens.menuIcon
 
     implicitHeight: Tokens.menuItemHeight
     implicitWidth: Tokens.menuItemPaddingH * 2 + indent + Tokens.menuIconSize + Tokens.menuIconLabelGap
@@ -41,6 +44,7 @@ Item {
         anchors.fill: parent
         radius: Tokens.menuItemActiveCorner
         color: Tokens.selectedContainer
+        opacity: row.enabled ? 1 : Tokens.disabledContentOpacity
     }
     // state layer
     Rectangle {
@@ -51,7 +55,7 @@ Item {
         bottomRightRadius: row.bottomCorner
         color: row.contentColor
         opacity: !row.enabled ? 0 : mouse.pressed ? Tokens.pressedStateOpacity
-            : mouse.containsMouse || row.highlighted ? Tokens.hoverStateOpacity : 0
+            : row.highlighted ? Tokens.focusStateOpacity : mouse.containsMouse ? Tokens.hoverStateOpacity : 0
         Behavior on opacity { NumberAnimation { duration: Tokens.effectsDuration } }
     }
 
@@ -74,15 +78,15 @@ Item {
                 width: Tokens.menuCheckboxSize
                 height: Tokens.menuCheckboxSize
                 radius: Tokens.menuCheckboxCorner
-                color: row.checked ? Tokens.menuCheckboxChecked : "transparent"
+                color: row.checked ? (row.enabled ? Tokens.menuCheckboxChecked : row.disabledColor) : "transparent"
                 border.width: row.checked ? 0 : Tokens.menuCheckboxBorder
-                border.color: Tokens.menuCheckboxOutline
+                border.color: row.enabled ? Tokens.menuCheckboxOutline : row.disabledColor
                 Behavior on color { ColorAnimation { duration: Tokens.effectsDuration } }
                 Icon {
                     anchors.centerIn: parent
                     visible: row.checked
                     name: "check"
-                    color: Tokens.iconOnMenuCheckbox
+                    color: row.enabled ? Tokens.iconOnMenuCheckbox : Tokens.toolbarContainer
                     size: Tokens.menuCheckboxGlyphSize
                 }
             }

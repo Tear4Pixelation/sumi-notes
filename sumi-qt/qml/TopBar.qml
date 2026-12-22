@@ -77,13 +77,14 @@ Rectangle {
     property real insetRight: 0
     implicitHeight: Tokens.topBarHeight + insetTop
     // the window's surface shows through: the canvas color, or the frame's while the sidebar is pinned
-    color: "transparent"
+    color: Tokens.topBarContainer
 
     // takes presses between the controls, so none reaches the canvas
     MouseArea { anchors.fill: parent }
 
     IconButton {
         id: home
+        contentColor: selected ? Tokens.textOnCurrent : Tokens.leadingIconOnTopBar
         anchors.left: parent.left
         anchors.leftMargin: Tokens.topBarPaddingH + bar.insetLeft
         anchors.verticalCenter: parent.verticalCenter

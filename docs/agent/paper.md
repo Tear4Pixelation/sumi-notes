@@ -188,6 +188,16 @@ the undo history, saving, export, sync, thumbnails and the sidebar see the full 
   at once changes nothing here (a finger that draws goes through the tool path above). Pinned by
   `collapsePressTest`. An expanded page collapses again only once **no part of it is in the view**
   (and it is not the page being edited) - a visible page never shrinks.
+- **A visible page never shrinks, zooming included.** `zoomTo()` sets the zoom and then pans back to the zoom
+  point; the layout used to be updated in between, by a view that far down a long document is pages away, so
+  the page on screen counted as out of view and collapsed (at 90% on page 20; page 2 never shows it). Now a
+  `ScribbleView::ViewChange` guard spans every view change of more than one step (zoom, buttons, snaps, pinch
+  cancel) and `viewChanged()` - collapsing, the current page - runs once, on the final view. **Any new code
+  that sets the zoom and pans separately needs the guard.** A pinch (`pinchZooming`) holds the layout until
+  the fingers lift, for pages that leave the view too: the Qt host shows a scaled copy of the canvas
+  meanwhile (`hostPinchPreview`), which is only right while the layout is the one copied. `shownPages` (seen
+  since the last update) keeps a page first measured while visible from shrinking then; it collapses once it
+  has left the view.
 - **Never moving the viewport**: `updateCollapsedPages(anchor)` records the anchor page's origin (the
   page in focus, or the page being expanded), rebuilds the map, and pans by the anchor's origin change, so
   pages above changing size (one collapsing as it scrolls off the top) do not move what is on screen.
@@ -195,14 +205,54 @@ the undo history, saving, export, sync, thumbnails and the sidebar see the full 
   hidden end appears there), which is the point. Then `repaintAll()` + `invalidateLayer()`: the canvas
   layer (canvas-layer.md) must not be shifted after a layout change, it is redrawn whole.
 - **Which pages collapse**: not those with an image background (a PDF or scan is the size of its image),
-  not one whose content is unknown. A loaded page is measured (`getBBox()`, cached in `pageExtents` by uid
-  and `revision`); an unloaded page uses its cached measurement, and one never measured is loaded only
-  when within a view height of the view (it would be loaded to be drawn anyway). An empty page collapses to
-  one line plus the kept lines.
-- `updateCollapsedPages()` runs from `doPan()` (every scroll frame - O(pages) with a hash lookup each,
-  cheap next to drawing) and `pageSizeChanged()`; turning the option off (or another view mode) expands
-  everything the same anchored way.
+  not one whose content is unknown. What is known is `Page::contentExtent()` (below). A page never measured is
+  loaded for it only when within a view height of the view (it would be loaded to be drawn anyway), or when
+  other pages collapsing brings it into the view: measured before it is painted, not after. An empty page
+  collapses to one line plus the kept lines.
+- `updateCollapsedPages()` runs from `viewChanged()` (every scroll frame - one O(pages) pass; the map is only
+  rebuilt when a height changed) and `pageSizeChanged()`; turning the option off (or another view mode)
+  expands everything the same anchored way.
 
-Open: the horizontal layout does not collapse widths; zoom to fit height judges the full page; a pan
-cancelled mid gesture (`panZoomCancel()`) returns to its start in document coordinates, which a collapse
-during that gesture shifted.
+Open: the horizontal layout does not collapse widths; zoom to fit height judges the full page; a one
+finger pan cancelled mid gesture (`panZoomCancel()`) returns to its start in document coordinates, which a
+collapse during that gesture shifted (a pinch holds the layout, so not there).
+
+## Marking a collapsed page
+
+`collapsePageCue` (`ScribbleArea::CollapseCue`, no preference UI; `--collapsePageCue=2` to try one): 0 none,
+**1 fade** (default: the paper runs out into the canvas background within the empty lines kept below the
+writing), 2 torn lower edge, 3 dashed fold line in the page's rule color.
+- Drawn by `drawCollapseCue()`, called only from `drawImage()` for a page laid out shorter than it is: a page
+  whose content reaches its end shows nothing, and thumbnails (`fullPageLayout`), export and saving never
+  come through there. One quad or path per collapsed page, no image or offscreen pass, and on a scroll the
+  canvas layer shifts it like the rest.
+- Colors are the canvas background `drawImage()` was given and the page's `ruleColor`; no colors of their own.
+- The fade is a **box** gradient. nanovg's linear gradient given in page units is only about 200 units wide,
+  so most of the page's width had no fade.
+
+# Page extents cache
+
+The layout of collapsed pages needs each page's content bottom, and measuring loads the page. So a scroll into
+unvisited pages changed the layout (and moved the scroll bar) as they came near.
+- **What is kept**: `PageExtent` (content bottom, ruling, image background), not collapsed heights: another
+  `growExtraLines` needs no new measurement. It counts only for the page's `revision` and for the set of
+  hidden layers it was measured with (`Document::hiddenLayersKey()`): hidden layers have no bounds.
+- **Where**: `<hash>.extents` beside the undo history (`pageextents.cpp`), with its path key, file fingerprint,
+  renames, deletes and cleanup ([undo-persistence.md](undo-persistence.md)) - never in the document. Doubles
+  are written as their bits in hex, since Qt sets the user's locale. The last line is a hash of the rest.
+- **Anything that does not check out is no cache** (other fingerprint, page count or version, damage): the
+  pages are measured, a height is never guessed. `ScribbleDoc::openDocument()` loads it before the crash
+  journal is replayed, so replayed edits outdate their pages through `revision`.
+- **Written** after a save (new fingerprint), and on close or after idle measuring if something new was
+  measured - then with the fingerprint from opening, so measurements never attach to a file someone else
+  changed since, and only while the document is unmodified.
+- **First open**: `scheduleMeasure()` / `measurePages()` load, measure and unload one page per timer tick once
+  the view has rested 600 ms, and stop for any input, fling or edit. The layout is applied once at the end (or
+  by the next pan), anchored, not page by page. Not in a shared session, which keeps references into pages.
+- `.svgz` only: an `.html` document loads all its pages at open anyway.
+- Two other things still load pages at open, cache or not: a restored undo history (every page its steps refer
+  to) and an open Outline sidebar (every page). Loading does not change the layout, it only costs time.
+- **Measured** (benchtest, Release flags, medians of 5 interleaved runs, 100 pages, 491 scroll steps of 120 px,
+  reopened): frames in which a page changed height 94 -> 0, frame mean 1.32 -> 1.15 ms, p95 2.78 -> 2.22 ms.
+  A first open scrolled at once, before anything was measured, still has the 94 (1.33 -> 1.26 ms, noise).
+  The cues cost nothing measurable.

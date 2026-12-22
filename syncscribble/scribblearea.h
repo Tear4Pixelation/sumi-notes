@@ -245,6 +245,7 @@ protected:
   void alignFitPage(int pagenum, bool fitWidth);
   void keepPageAtMiddle(int pagenum);
   void doPan(Dim dx, Dim dy) override;
+  void viewChanged() override;
   void doRefresh() override;
   void pageSizeChanged() override;
   void pageCountChanged(int pagenum, int prevpages = -1);
@@ -296,6 +297,7 @@ protected:
   Dim pageLayoutHeight(const Page* pg) const;
   // the height a page grown for content ending at `bottom` (page units, unscaled) has: the line holding
   //  `bottom` plus growExtraLines empty lines.  growPage() and the collapsed height share it
+  static Dim heightForLines(Dim ystep, Dim bottom, Dim extraLines);
   Dim heightForContent(const Page* pg, Dim bottom) const;
   // rebuild which pages are collapsed, keeping `anchorPage` (default: the page at the middle of the view)
   //  where it is on screen; a change to the layout pans to compensate and redraws the whole view
@@ -305,6 +307,14 @@ protected:
   // a single finger landing on a page with a collapsed end expands that page, anchored on it
   void panPressed(const InputEvent& event) override;
   void scheduleFocusExpand();
+  // Measures the pages nothing is known about (Page::contentExtent()) while the app is idle, one at a time -
+  //  a notebook opened for the first time, or without a valid cache.  Any pan or press puts it off
+  void scheduleMeasure();
+  int measurePages();
+  // Marks a collapsed page end, in page units; drawn by drawImage() only, so no thumbnail, export or
+  //  saved file can have it
+  enum CollapseCue { CUE_NONE = 0, CUE_FADE = 1, CUE_TORN = 2, CUE_FOLD = 3 };
+  void drawCollapseCue(Painter* painter, const Page* pg, Dim shownHeight, Color background) const;
   bool collapseActive() const { return collapsePageEnds && viewMode == VIEWMODE_VERT; }
   // the page at the middle of the view, which becomes the current page on a scroll or zoom (doPan())
   int dominantPageNum() const;
@@ -466,8 +476,18 @@ private:
   bool collapsePageEnds = false;
   std::unordered_map<unsigned int, Dim> collapsedHeights;  // laid out height of each collapsed page
   std::unordered_set<unsigned int> expandedPages;  // shown at full height until they leave the view
-  struct PageExtent { unsigned int revision; Dim bottom; bool imageBackground; };
-  std::unordered_map<unsigned int, PageExtent> pageExtents;  // measured content, kept while unloaded
+  // pages in the view after the last updateCollapsedPages(): what the user sees, which must not shrink
+  std::vector<unsigned int> shownPages;
+  std::vector<Dim> layoutHeights;  // updateCollapsedPages()'s scratch, kept for its memory
+  bool collapseLaidOut = false;  // the first layout has been done
+  bool collapseHeldByPinch = false;  // an update was put off until the fingers lift
+  int collapseCue = CUE_FADE;
+  Timer* measureTimer = NULL;
+  int measureNext = 0;  // pages before this one are known, or could not be loaded
+  unsigned int measureLayersKey = 0;
+  Timestamp lastActivity = 0;  // last pan or press, for measurePages()
+  static constexpr int MEASURE_IDLE_MS = 600;
+  static constexpr int MEASURE_STEP_MS = 10;
   Timer* focusExpandTimer = NULL;
   bool updatingCollapse = false;
   bool fullPageLayout = false;  // thumbnails: lay out every page at full height
@@ -698,9 +718,11 @@ protected:
   static const Dim AUTOSCROLL_BORDER;
   static const Dim MIN_CURSOR_RADIUS;
 public:
-  // must match --canvas in ugui/theme.cpp; set from ScribbleApp::loadConfig()
-  static const Color BACKGROUND_COLOR_DARK;
-  static const Color BACKGROUND_COLOR_LIGHT;
+  // around the pages; must match --canvas in ugui/theme.cpp.  BACKGROUND_COLOR is set from
+  //  ScribbleApp::loadConfig(), to one of the other two; those change only in the Qt host, which puts its own
+  //  scheme's colors there (SumiHost::setCanvasBackground)
+  static Color BACKGROUND_COLOR_DARK;
+  static Color BACKGROUND_COLOR_LIGHT;
   static Color BACKGROUND_COLOR;
   // the canvas's night mode map, or NULL - for UI that shows document colors (pen swatches)
   const ColorMap* nightColorMap() { return viewColorMap(); }

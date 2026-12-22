@@ -6,6 +6,8 @@
 #include "screenshot.h"
 #include "mainwindow.h"
 #include "scribblewidget.h"
+#include "pageextents.h"
+#include "scribblesync.h"
 #include "strokebuilder.h"
 #include "shaperec.h"
 #include "erasegeom.h"
@@ -26,8 +28,8 @@ const Dim ScribbleArea::GROW_TRIGGER = 1.625;  // in multiples of GROW_STEP or r
 const Dim ScribbleArea::GROW_EXTRA = 2.5;  // in multiples of GROW_STEP or ruling
 const Dim ScribbleArea::AUTOSCROLL_BORDER = 60;
 const Dim ScribbleArea::MIN_CURSOR_RADIUS = 2;
-const Color ScribbleArea::BACKGROUND_COLOR_DARK = 0xFF333333;
-const Color ScribbleArea::BACKGROUND_COLOR_LIGHT = 0xFFBBBBBB;
+Color ScribbleArea::BACKGROUND_COLOR_DARK = 0xFF333333;
+Color ScribbleArea::BACKGROUND_COLOR_LIGHT = 0xFFBBBBBB;
 Color ScribbleArea::BACKGROUND_COLOR = ScribbleArea::BACKGROUND_COLOR_DARK;
 
 Image* ScribbleArea::watermark = NULL;
@@ -84,6 +86,8 @@ ScribbleArea::~ScribbleArea()
 {
   if(focusExpandTimer && ScribbleApp::gui)
     ScribbleApp::gui->removeTimer(focusExpandTimer);
+  if(measureTimer && ScribbleApp::gui)
+    ScribbleApp::gui->removeTimer(measureTimer);
 }
 
 // Members that are affected by config values get set here.  Right now, these are just config values that are
@@ -98,6 +102,7 @@ void ScribbleArea::loadConfig(ScribbleConfig* _cfg)
   collapsePageEnds = cfg->Bool("collapsePageEnds");
   if(!collapsePageEnds)
     expandedPages.clear();
+  collapseCue = cfg->Int("collapsePageCue");
   reflowWordSep = cfg->Float("minWordSep", 0.3f);
   selColMode = RuledSelector::ColMode(cfg->Int("columnDetectMode"));
   RuledSelector::separatorEndsSection = cfg->Bool("separatorEndsReflow");
@@ -179,7 +184,12 @@ void ScribbleArea::reset()
   // collapsed page ends: the next document starts with every page collapsed except the one in focus
   expandedPages.clear();
   collapsedHeights.clear();
-  pageExtents.clear();
+  shownPages.clear();
+  collapseLaidOut = collapseHeldByPinch = false;
+  measureNext = 0;
+  if(measureTimer && ScribbleApp::gui)
+    ScribbleApp::gui->removeTimer(measureTimer);
+  measureTimer = NULL;
 }
 
 Page* ScribbleArea::page(int n) const
@@ -270,9 +280,12 @@ Point ScribbleArea::getPageOrigin(int pagenum) const
 
 void ScribbleArea::zoomCenter(Dim newZoom, bool snap)
 {
-  zoomTo(newZoom, getViewWidth()/2, getViewHeight()/2);
-  if(snap)
-    roundZoom(getViewWidth()/2, getViewHeight()/2);
+  {
+    ViewChange change(this);
+    zoomTo(newZoom, getViewWidth()/2, getViewHeight()/2);
+    if(snap)
+      roundZoom(getViewWidth()/2, getViewHeight()/2);
+  }
   uiChanged(UIState::Zoom);
   doRefresh();
 }
@@ -355,6 +368,7 @@ void ScribbleArea::keepPageAtMiddle(int pagenum)
 
 void ScribbleArea::roundZoom(Dim px, Dim py)
 {
+  ViewChange change(this);
   // should we still snap to width, height if continuous zoom enabled? use continuousZoom > 1?
   if(cfg->Bool("continuousZoom"))
     return;
@@ -396,6 +410,7 @@ void ScribbleArea::zoomFitWidth()
 {
   if(numPages() < 1)
     return;
+  ViewChange change(this);
   int pagenum = dominantPageNum();
   zoomTo(fitWidthZoom(pagenum), getViewWidth()/2, getViewHeight()/2);
   zoomStepsIdx = nearestZoomStep(mZoom);
@@ -411,6 +426,7 @@ void ScribbleArea::wheelZoomFinish(Dim px, Dim py)
   showFitHint(false);
   if(!snap)
     return;
+  ViewChange change(this);
   int pagenum = dominantPageNum();  // the page the toast judged; see roundZoom()
   zoomTo(fitWidthZoom(pagenum), px, py);
   zoomStepsIdx = nearestZoomStep(mZoom);
@@ -473,13 +489,23 @@ void ScribbleArea::doPan(Dim dx, Dim dy)
   // the pages now in view may lock (or unlock) sideways panning; pan by 0 to clamp to the new limits
   if(updateHorzPanLock())
     ScribbleView::doPan(0, 0);
+  if(viewChangeDepth == 0)
+    viewChanged();
+}
+
+void ScribbleArea::viewChanged()
+{
+  lastActivity = mSecSinceEpoch();
+  if(!scribbleDoc || !scribbleDoc->document || numPages() < 1)
+    return;
   // collapsed page ends: pages that left the view collapse again (the view compensates), and the page
   //  in focus expands once the view rests
   if(!updatingCollapse && collapseActive()) {
     updateCollapsedPages();
     scheduleFocusExpand();
+    scheduleMeasure();
   }
-  else if(!updatingCollapse && !collapsedHeights.empty())
+  else if(!updatingCollapse)
     updateCollapsedPages();  // turned off or another view mode: back to full pages
   if(viewMode == VIEWMODE_SINGLE || (currMode != MODE_NONE && currMode != MODE_PAN))
     return;
@@ -643,8 +669,12 @@ void ScribbleArea::growPage(Rect bbox, Dim maxdx, Dim maxdy, bool pending, bool 
 
 Dim ScribbleArea::heightForContent(const Page* pg, Dim bottom) const
 {
-  Dim ystep = pg->yruling() > 0 ? pg->yruling() : GROW_STEP;
-  return ystep * (int)(bottom/ystep + 1) + growExtraLines*ystep;
+  return heightForLines(pg->yruling() > 0 ? pg->yruling() : GROW_STEP, bottom, growExtraLines);
+}
+
+Dim ScribbleArea::heightForLines(Dim ystep, Dim bottom, Dim extraLines)
+{
+  return ystep * (int)(bottom/ystep + 1) + extraLines*ystep;
 }
 
 // Collapsed page ends (docs/agent/paper.md, "Collapsed page ends").  Display only: nothing here touches a
@@ -660,9 +690,14 @@ Dim ScribbleArea::pageLayoutHeight(const Page* pg) const
 }
 
 // Which pages are collapsed: every page except those in expandedPages, a page with an image background
-//  (a PDF or scan is the size of its image) and a page whose content is not known yet (not loaded and
-//  far from the view - measuring it would load it; it is measured once it comes within a view height).
-//  An expanded page goes back to collapsed once no part of it is in the view, unless it is being edited.
+//  (a PDF or scan is the size of its image) and a page whose content is not known (Page::contentExtent();
+//  one close to the view is loaded to find out, the others are measured by measurePages() in idle time).
+// A page the user can see never shrinks.  An expanded page goes back to collapsed once no part of it is in
+//  the view, unless it is being edited, and any other page that was in the view after the last update and
+//  still is keeps at least the height it had - measured late, or its lowest ink undone.  "In the view" is
+//  only meaningful for a view that is really shown, so nothing is decided inside a ViewChange, nor during
+//  a pinch: the Qt host shows a scaled copy of the pane then, in which every page still has the height it
+//  had when the pinch began, so all pages in the view when the fingers lift count as seen.
 //  Every change is applied around `anchorPage`: its origin is kept on screen by panning by however much
 //  the pages above it changed, so what is on screen does not move.  Only the anchor page itself and the
 //  pages below it can move on screen, and only when the anchor page changes height (an expansion pushes
@@ -670,8 +705,14 @@ Dim ScribbleArea::pageLayoutHeight(const Page* pg) const
 void ScribbleArea::updateCollapsedPages(int anchorPage)
 {
   bool active = collapseActive() && widget;
+  if(!active)
+    collapseLaidOut = false;
   if(updatingCollapse || (!active && collapsedHeights.empty()))
     return;
+  if(active && (viewChangeDepth > 0 || pinchZooming)) {
+    collapseHeldByPinch = collapseHeldByPinch || pinchZooming;
+    return;  // viewChanged() comes back here
+  }
   int npages = numPages();
   if(npages < 1) {
     collapsedHeights.clear();
@@ -681,63 +722,62 @@ void ScribbleArea::updateCollapsedPages(int anchorPage)
   if(anchorPage < 0)
     anchorPage = dominantPageNum();
   anchorPage = std::max(0, std::min(anchorPage, npages - 1));
-  Dim oldAnchorY = getPageOrigin(anchorPage).y;
   // the first layout after a document opens (or the option is turned on) keeps the page in focus whole,
   //  rather than collapsing it under the reader and expanding it again a moment later
-  if(active && collapsedHeights.empty() && expandedPages.empty())
+  const bool firstLayout = active && !collapseLaidOut;
+  if(firstLayout)
     expandedPages.insert(page(anchorPage)->uid);
 
-  std::unordered_map<unsigned int, Dim> heights;
-  std::unordered_map<unsigned int, PageExtent> extents;
-  if(active) {
-    Rect view = screenToDim(screenRect);
-    Dim margin = view.height();  // pages this close to the view are measured even if that loads them
-    bool editing = currMode != MODE_NONE && currMode != MODE_PAN;
-    Dim top = 0;
-    for(int ii = 0; ii < npages; ++ii) {
-      Page* pg = page(ii);
-      Dim shown = pageLayoutHeight(pg);
-      bool inview = top < view.bottom && top + shown + pageSpacing > view.top;
-      bool nearview = top < view.bottom + margin && top + shown > view.top - margin;
-      top += shown + pageSpacing;
-      if(expandedPages.count(pg->uid)) {
-        if(inview || (editing && ii == currPageNum))
-          continue;
-        expandedPages.erase(pg->uid);
-      }
-      // content bottom: measured on a loaded page, remembered while it is unloaded (an unloaded page
-      //  cannot change, so its revision still matches)
-      auto known = pageExtents.find(pg->uid);
-      bool measured = false;
-      PageExtent extent = {0, 0, false};
-      if(pg->loadStatus == Page::LOAD_OK || (nearview && pg->ensureLoaded(false))) {
-        if(known != pageExtents.end() && known->second.revision == pg->revision)
-          extent = known->second;
-        else {
-          Rect bbox = pg->getBBox();
-          extent = {pg->revision, bbox.isValid() ? bbox.bottom : 0, pg->hasImageBackground()};
-        }
-        measured = true;
-      }
-      else if(known != pageExtents.end() && known->second.revision == pg->revision) {
-        extent = known->second;
-        measured = true;
-      }
-      if(!measured)
-        continue;
-      extents[pg->uid] = extent;
-      if(extent.imageBackground)
-        continue;
-      Dim collapsed = pg->scaleFactor*heightForContent(pg, extent.bottom);
-      if(collapsed < pg->height())
-        heights[pg->uid] = collapsed;
+  Dim oldAnchorY = 0, newAnchorY = 0;
+  bool changed = false;
+  Rect view = screenToDim(screenRect);
+  layoutHeights.resize(npages);
+  Dim margin = view.height();  // pages this close to the view are measured even if that loads them
+  bool editing = currMode != MODE_NONE && currMode != MODE_PAN;
+  Dim top = 0, newTop = 0;
+  for(int ii = 0; ii < npages; ++ii) {
+    Page* pg = page(ii);
+    const Dim shown = pageLayoutHeight(pg);
+    if(ii == anchorPage) {
+      oldAnchorY = top;
+      newAnchorY = newTop;
     }
+    bool inview = top < view.bottom && top + shown + pageSpacing > view.top;
+    bool nearview = top < view.bottom + margin && top + shown > view.top - margin;
+    Dim height = pg->height();
+    bool expanded = !active || expandedPages.count(pg->uid);
+    if(active && expanded && !inview && !(editing && ii == currPageNum)) {
+      expandedPages.erase(pg->uid);
+      expanded = false;
+    }
+    if(!expanded) {
+      const PageExtent* extent = pg->contentExtent();
+      if(!extent && nearview && pg->ensureLoaded(false))
+        extent = pg->contentExtent();
+      if(extent && !extent->imageBackground) {
+        Dim ystep = extent->yRuling > 0 ? extent->yRuling : GROW_STEP;
+        Dim collapsed = pg->scaleFactor*heightForLines(ystep, extent->bottom, growExtraLines);
+        // seen since the last update (or all through a pinch): not smaller than it was
+        if(inview && !firstLayout && (collapseHeldByPinch
+            || std::find(shownPages.begin(), shownPages.end(), pg->uid) != shownPages.end()))
+          collapsed = std::max(collapsed, shown);
+        height = std::min(height, collapsed);
+      }
+    }
+    layoutHeights[ii] = height;
+    changed = changed || height != shown;
+    top += shown + pageSpacing;
+    newTop += height + pageSpacing;
   }
-  pageExtents.swap(extents);
-  bool changed = heights != collapsedHeights;
-  collapsedHeights.swap(heights);
+  collapseLaidOut = active;
+  const bool allSeen = collapseHeldByPinch;
+  collapseHeldByPinch = false;
   if(changed) {
-    Dim newAnchorY = getPageOrigin(anchorPage).y;
+    collapsedHeights.clear();
+    for(int ii = 0; ii < npages; ++ii) {
+      if(layoutHeights[ii] < page(ii)->height())
+        collapsedHeights[page(ii)->uid] = layoutHeights[ii];
+    }
     updateContentDim();
     // panning by +d moves the content down by d on screen; the anchor page moved down by new - old
     ScribbleView::doPan(0, (oldAnchorY - newAnchorY)*mScale);
@@ -748,8 +788,28 @@ void ScribbleArea::updateCollapsedPages(int anchorPage)
     repaintAll();
     invalidateLayer();
     ScribbleView::pageSizeChanged();  // scroll limits and scroller
+    view = screenToDim(screenRect);
+  }
+  // Pages collapsing can bring one into the view that was too far away to be measured.  It is measured now,
+  //  before it is ever painted, not once it has been seen whole and may not shrink any more
+  bool again = false;
+  std::vector<unsigned int> seenBefore;
+  seenBefore.swap(shownPages);
+  top = 0;
+  for(int ii = 0; active && ii < npages && top < view.bottom; ++ii) {
+    Page* pg = page(ii);
+    if(top + layoutHeights[ii] + pageSpacing > view.top) {
+      if(!allSeen && !pg->contentExtent() && !expandedPages.count(pg->uid)
+          && std::find(seenBefore.begin(), seenBefore.end(), pg->uid) == seenBefore.end() && pg->ensureLoaded(false))
+        again = true;
+      else
+        shownPages.push_back(pg->uid);
+    }
+    top += layoutHeights[ii] + pageSpacing;
   }
   updatingCollapse = false;
+  if(again)
+    updateCollapsedPages(anchorPage);  // ends: each time at least one more page is loaded
 }
 
 void ScribbleArea::expandPage(int pagenum)
@@ -804,6 +864,58 @@ void ScribbleArea::scheduleFocusExpand()
     expandPage(dominantPageNum());
     return 0;
   });
+}
+
+void ScribbleArea::scheduleMeasure()
+{
+  if(!collapseActive() || !ScribbleApp::gui || !widget)
+    return;
+  // another layer hidden or shown: what is known of unloaded pages no longer holds
+  const unsigned int layersKey = scribbleDoc->document->hiddenLayersKey();
+  if(layersKey != measureLayersKey) {
+    measureLayersKey = layersKey;
+    measureNext = 0;
+  }
+  while(measureNext < numPages() && page(measureNext)->contentExtent())
+    ++measureNext;
+  if(measureNext < numPages() && !measureTimer)
+    measureTimer = ScribbleApp::gui->setTimer(MEASURE_IDLE_MS, NULL, NULL, [this]() {
+      int delay = measurePages();
+      if(delay <= 0)
+        measureTimer = NULL;  // returning 0 removes it
+      return delay;
+    });
+}
+
+// One step of measuring: loads at most one page and unloads it again, so the longest the app is held up is
+//  the time one page takes to load, and a notebook's memory does not grow.  Returns the ms until the next
+//  step, 0 when done.  The layout is changed only at the end (or by a pan before that), not page by page.
+int ScribbleArea::measurePages()
+{
+  // a shared session keeps references into the pages it has seen: leave loading and unloading to it
+  if(!collapseActive() || !widget || !scribbleDoc || !scribbleDoc->document || scribbleDoc->scribbleSync)
+    return 0;
+  if(currMode != MODE_NONE || pinchZooming || flingV.x != 0 || flingV.y != 0
+      || mSecSinceEpoch() - lastActivity < MEASURE_IDLE_MS)
+    return MEASURE_IDLE_MS;
+  while(measureNext < numPages() && page(measureNext)->contentExtent())
+    ++measureNext;
+  if(measureNext < numPages()) {
+    Page* pg = page(measureNext++);
+    if(pg->loadStatus == Page::NOT_LOADED && pg->ensureLoaded(false)) {
+      pg->contentExtent();
+      // nothing can refer to its content yet, as it was loaded only just now
+      if(pg->dirtyCount == 0 && pg != currPage)
+        pg->unload();
+    }
+    if(measureNext < numPages())
+      return MEASURE_STEP_MS;
+  }
+  if(scribbleDoc->document->extentsUnsaved)
+    PageExtentCache::save(scribbleDoc->document, false);
+  updateCollapsedPages();
+  doRefresh();
+  return 0;
 }
 
 void ScribbleArea::setStrokeProperties(const StrokeProperties& props, bool undoable)
@@ -3969,6 +4081,7 @@ static Dim centerLineY(const RulingFrame& frame, int line, Dim width, Dim offset
 
 void ScribbleArea::doPressEvent(const InputEvent& event)
 {
+  lastActivity = mSecSinceEpoch();
   // an area marked with nothing selected is only there for its popup; any press on the canvas moves on
   if(!currSelection)
     clearShotRegion();
@@ -4859,6 +4972,7 @@ void ScribbleArea::doMoveEvent(const InputEvent& event)
 
 void ScribbleArea::doReleaseEvent(const InputEvent& event)
 {
+  lastActivity = mSecSinceEpoch();
   if(placingPressed) {
     placePendingTags(event.source == INPUTSOURCE_PEN);
     uiChanged(UIState::ReleaseEvent);  // undo and save buttons, as at the end of every other release
@@ -6001,6 +6115,59 @@ void ScribbleArea::drawFloat(Painter* painter)
   }
 }
 
+// One gradient quad or path per collapsed page in the dirty rect, over what Page::draw() drew.  Part of the
+//  canvas layer like the page itself, so a scroll step draws it only where a page end comes into view.
+//  `background` is the color drawImage() put behind the pages (never the document's, so it is not mapped by
+//  night mode).
+void ScribbleArea::drawCollapseCue(Painter* painter, const Page* pg, Dim shownHeight, Color background) const
+{
+  const Dim shadow = 8;  // Page::draw()'s drop shadow, past the right and bottom edges
+  const Dim ystep = pg->yruling() > 0 ? pg->yruling() : GROW_STEP;
+  painter->save();
+  if(collapseCue == CUE_FADE) {
+    // the paper runs out into the background, within the empty lines kept below the writing
+    const Dim fade = std::max(Dim(12), std::min(growExtraLines*ystep*0.75, Dim(72)));
+    painter->setColorMap(NULL);
+    // a box gradient, as the drop shadow: nanovg's linear one is only 200 units wide when given in page
+    //  units.  It changes across the box's edge, half the feather to each side
+    const Dim width = pg->props.width;
+    Gradient gradient = Gradient::box(-width, -shownHeight, 3*width, 2*shownHeight - fade/2, 0, fade);
+    gradient.coordMode = Gradient::userSpaceOnUseMode;
+    gradient.addStop(0, Color(background).setAlphaF(0));
+    gradient.addStop(1, background);
+    painter->setFillBrush(&gradient);
+    painter->drawRect(Rect::ltrb(-1, shownHeight - fade, pg->props.width + shadow, shownHeight + shadow));
+    painter->setFillBrush(Color::NONE);  // the painter only points to the gradient
+  }
+  else if(collapseCue == CUE_TORN) {
+    const Dim depth = 7, pitch = 14;
+    painter->setColorMap(NULL);
+    Path2D torn;
+    torn.moveTo(0, shownHeight + shadow);
+    torn.lineTo(0, shownHeight);
+    int teeth = std::max(1, int(std::round(pg->props.width/pitch)));
+    for(int ii = 0; ii < teeth; ++ii) {
+      torn.lineTo(pg->props.width*(ii + 0.5)/teeth, shownHeight - depth);
+      torn.lineTo(pg->props.width*(ii + 1)/teeth, shownHeight);
+    }
+    torn.lineTo(pg->props.width + shadow, shownHeight);
+    torn.lineTo(pg->props.width + shadow, shownHeight + shadow);
+    torn.closeSubpath();
+    painter->setFillBrush(background);
+    painter->drawPath(torn);
+  }
+  else if(collapseCue == CUE_FOLD) {
+    // in the page's own rule color, mapped like the page
+    static float foldDashes[] = {10, 7, -1};
+    painter->setFillBrush(Color::NONE);
+    painter->setStroke(pg->props.ruleColor, 2, Painter::FlatCap, Painter::MiterJoin);
+    painter->setDashArray(foldDashes);
+    painter->drawPath(Path2D().addLine(Point(0, shownHeight - 6), Point(pg->props.width, shownHeight - 6)));
+    painter->setDashArray(NULL);
+  }
+  painter->restore();
+}
+
 void ScribbleArea::drawImage(Painter* painter, const Rect& dirty)
 {
   // the canvas layer under a floating selection is drawn without it
@@ -6031,8 +6198,10 @@ void ScribbleArea::drawImage(Painter* painter, const Rect& dirty)
       painter->scale(currPage->scaleFactor);
       pagedirty = Transform2D::scaling(1/currPage->scaleFactor).mult(pagedirty);
     }
-    currPage->draw(painter, pagedirty, true,
-        currshown < currPage->height() ? currshown/currPage->scaleFactor : -1);
+    const bool collapsed = currshown < currPage->height();
+    currPage->draw(painter, pagedirty, true, collapsed ? currshown/currPage->scaleFactor : -1);
+    if(collapsed)
+      drawCollapseCue(painter, currPage, currshown/currPage->scaleFactor, background);
     drawWatermark(painter, currPage, pagedirty);
     painter->restore();
     return;
@@ -6065,7 +6234,10 @@ void ScribbleArea::drawImage(Painter* painter, const Rect& dirty)
       }
       if(ghost)
         painter->setOpacity(0.25);
-      pg->draw(painter, pagedirty, true, shown < pg->height() ? shown/pg->scaleFactor : -1);
+      const bool collapsed = shown < pg->height();
+      pg->draw(painter, pagedirty, true, collapsed ? shown/pg->scaleFactor : -1);
+      if(collapsed)
+        drawCollapseCue(painter, pg, shown/pg->scaleFactor, background);
       drawWatermark(painter, pg, pagedirty);
       painter->restore();
     }

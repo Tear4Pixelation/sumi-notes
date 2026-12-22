@@ -54,8 +54,9 @@ Item {
         horizontalAlignment: TextInput.AlignHCenter
         verticalAlignment: TextInput.AlignVCenter
         color: Tokens.menuSearchText
-        selectionColor: Tokens.selectedContainer
-        selectedTextColor: Tokens.iconOnSelected
+        selectionColor: Tokens.textSelection
+        selectedTextColor: color
+        cursorDelegate: TextCaret {}
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.bodyLargeSize
         selectByMouse: true
@@ -89,7 +90,7 @@ Item {
         Icon {
             anchors.centerIn: parent
             name: button.icon
-            color: Tokens.menuSearchIcon
+            color: button.enabled ? Tokens.menuSearchIcon : Tokens.disabledContent
             size: Tokens.menuIconSize
         }
         MouseArea {

@@ -1,6 +1,7 @@
 #include "undopersist.h"
 #include "atomicfile.h"
 #include "crashjournal.h"
+#include "pageextents.h"
 #include <sstream>
 #include <algorithm>
 #include "syncundo.h"
@@ -965,20 +966,24 @@ void UndoPersist::documentMoved(const std::string& from, const std::string& to)
 {
   // the target's own history (if any) is for a file that no longer exists there
   CrashJournal::documentMoved(from, to);
-  std::string src = sidecarPath(from), dest = sidecarPath(to);
-  if(src.empty() || dest.empty() || src == dest)
-    return;
-  removeFile(dest);
-  if(FSPath(src).exists())
-    moveFile(FSPath(src), FSPath(dest));
+  auto moveSidecar = [](const std::string& src, const std::string& dest) {
+    if(src.empty() || dest.empty() || src == dest)
+      return;
+    removeFile(dest);
+    if(FSPath(src).exists())
+      moveFile(FSPath(src), FSPath(dest));
+  };
+  moveSidecar(sidecarPath(from), sidecarPath(to));
+  moveSidecar(PageExtentCache::sidecarPath(from), PageExtentCache::sidecarPath(to));
 }
 
 void UndoPersist::documentDeleted(const std::string& path)
 {
   CrashJournal::documentDeleted(path);
-  std::string sidecar = sidecarPath(path);
-  if(!sidecar.empty())
-    removeFile(sidecar);
+  for(const std::string& sidecar : {sidecarPath(path), PageExtentCache::sidecarPath(path)}) {
+    if(!sidecar.empty())
+      removeFile(sidecar);
+  }
 }
 
 // at most once a run: drop sidecars not written for MAX_AGE_SECS (their documents are deleted, moved
@@ -998,7 +1003,7 @@ void UndoPersist::cleanup()
     FSPath file = FSPath(dir).child(name);
     // "tmp" from before atomicfile.h, "sumi-tmp" a write a crash cut short
     bool temp = file.extension() == "tmp" || file.extension() == "sumi-tmp";
-    if(file.extension() != "undo" && !temp)
+    if(file.extension() != "undo" && file.extension() != PageExtentCache::EXTENSION && !temp)
       continue;
     Timestamp mtime = getFileMTime(file);
     if(now - mtime > MAX_AGE_SECS || temp) {

@@ -9,6 +9,7 @@
 #include "tagstore.h"
 #include "cover.h"
 #include "undopersist.h"
+#include "pageextents.h"
 
 
 ScribbleDoc::ScribbleDoc(ScribbleApp* parent, ScribbleConfig* _cfg, ScribbleMode* _mode)
@@ -504,6 +505,9 @@ void ScribbleDoc::closeDocument()
   // closed in the saved state: a journal left from before an undo back to it must not bring the undone
   //  edits back on the next open.  A document closed *modified* keeps its journal - that is a discard,
   //  which removes it itself (ScribbleApp::maybeSave), or a save that failed, whose edits it still holds
+  // pages measured while it was open, for the next time
+  if(document && document->extentsUnsaved)
+    PageExtentCache::save(document, false);
   if(document && history && !isModified() && journal.written && journal.journalPath == fileName())
     CrashJournal::documentSaved(this);
   // the state belongs to the document closed here: carried over to the next one (newDocument() after a
@@ -681,6 +685,8 @@ Document::loadresult_t ScribbleDoc::openDocument(IOStream* strm, bool delayload)
     page->pageTagIds = entry.tagIds;
     page->pageTagTitle = entry.title;
   }
+  // likewise what is remembered of each page's extent, by its index in the file
+  PageExtentCache::load(document);
   // unsaved edits a crash or kill cut off (docs/agent/crash-journal.md): after the summary above, which
   //  describes the file's pages by their index in the file, and before anything reads the config
   bool journalReplayed = scribbleMode && CrashJournal::replay(this, res == Document::LOAD_OK);
@@ -767,6 +773,8 @@ bool ScribbleDoc::saveDocument(IOStream* strm, Document::saveflags_t flags)
     // after the document is safely written, and fingerprinting the file as written
     if(scribbleMode)
       UndoPersist::save(this);
+    if(!(flags & Document::SAVE_COPY))
+      PageExtentCache::save(document, true);
     // everything the journal held is in the file now (a copy elsewhere leaves the file and journal as they were)
     if(!(flags & Document::SAVE_COPY))
       CrashJournal::documentSaved(this);
@@ -894,6 +902,9 @@ Page* ScribbleDoc::generatePage(int where, const PageProperties* props) const
   Page* newPage = NULL;
   Page* refPage = document->numPages() > 0 ?
       document->pages[std::max(0, std::min(where, document->numPages()-1))] : NULL;
+  // Page::unload() drops ruleNode but keeps isCustomRuling: load the page again before its ruling is copied
+  if(!props && refPage && refPage->isCustomRuling && (!refPage->ensureLoaded(false) || !refPage->ruleNode))
+    refPage = NULL;
   if(props)
     newPage = new Page(*props);
   // if page that will preceed page being inserted has custom ruling, duplicate it

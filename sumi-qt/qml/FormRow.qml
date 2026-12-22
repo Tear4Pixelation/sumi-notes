@@ -17,7 +17,6 @@ Item {
 
     width: parent ? parent.width : Tokens.formColumnWidth
     height: Tokens.formRowHeight
-    opacity: enabled ? 1 : Tokens.disabledContentOpacity
 
     readonly property real topCorner: first ? Tokens.settingsListOuterCorner : Tokens.settingsListInnerCorner
     readonly property real bottomCorner: last ? Tokens.settingsListOuterCorner : Tokens.settingsListInnerCorner
@@ -57,11 +56,13 @@ Item {
         text: row.label
         elide: Text.ElideRight
         color: Tokens.textOnFormRow
+        opacity: row.enabled ? 1 : Tokens.disabledContentOpacity
         font.family: Tokens.fontFamily
         font.pixelSize: Tokens.bodyMediumSize
     }
     Item {
         id: controlHolder
+        opacity: row.enabled ? 1 : Tokens.disabledContentOpacity
         anchors.right: parent.right
         anchors.rightMargin: Tokens.formRowPaddingH / 2
         width: childrenRect.width

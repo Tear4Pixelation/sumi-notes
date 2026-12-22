@@ -5,7 +5,7 @@ import Sumi
 // A menu (Hiki's HikiMenu, M3 Expressive vertical menu): groups of items as connected surfaces, each as
 //  wide as the widest item (112 to 280).  Opened below a button (openBelow), its left edge on the button's,
 //  or its right edge when alignRight.  An item with a submenu opens it beside the item, its first item level
-//  with it, on the other side when it does not fit in the window; hovering another item closes it.  The
+//  with it, to the left of a right-aligned menu, else to the right; hovering another item closes it.  The
 //  submenu is drawn inside this popup rather than as a popup of its own, so a press on it is never an
 //  outside press that closes the menu under it.
 // groups: an array of arrays of entries (MenuItemDelegate).  An entry whose action the core does not have
@@ -122,21 +122,36 @@ T.Popup {
     x: (menuAlignRight ? anchorX - mainColumn.width : anchorX)
         - (submenuOnLeft && openSubmenuEntry ? subColumn.width + Tokens.menuGroupGap : 0)
 
-    function openSubmenu(entry, delegate) {
-        if (openSubmenuKey !== entryKey(entry))
-            shownSubmenuGroups = visibleGroups(entry.submenu)
-        openSubmenuEntry = entry
-        // its first item level with the item: the submenu's group padding above it
-        submenuY = delegate.mapToItem(mainColumn, 0, 0).y - Tokens.menuGroupPadding
-        const right = parent.mapFromItem(mainColumn, mainColumn.width, 0).x
-        const left = parent.mapFromItem(mainColumn, 0, 0).x
-        submenuOnLeft = right + Tokens.menuGroupGap + subColumn.width > parent.width - Tokens.menuOffset
+    // Beside its item without moving the menu, whose items must stay under the pointer: a menu shoved aside by the
+    //  window's edge put the submenu's first item where the click was going.  A right-aligned menu hangs from a
+    //  button near the right edge, so its submenus open to the left first; others to the right first.
+    function openSubmenu(entry, delegate, hovered) {
+        if (openSubmenuKey === entryKey(entry))
+            return
+        // where the menu is, before anything below changes the popup's size
+        const topLeft = parent.mapFromItem(mainColumn, 0, 0)
+        const itemY = delegate.mapToItem(mainColumn, 0, 0).y
+        shownSubmenuGroups = visibleGroups(entry.submenu)
+        // laid out before the side is picked: an empty column is only as wide as the narrowest menu
+        subColumn.forceLayout()
+        const needed = subColumn.width + Tokens.menuGroupGap
+        const fitsLeft = topLeft.x - needed >= Tokens.menuOffset
+        const fitsRight = topLeft.x + mainColumn.width + needed <= parent.width - Tokens.menuOffset
         // a phone: room on neither side, so it opens over the menu, a step in and down from its item
-        submenuOver = submenuOnLeft && left - Tokens.menuGroupGap - subColumn.width < Tokens.menuOffset
-        if (submenuOver) {
-            submenuOnLeft = false
-            submenuY += Tokens.menuItemHeight / 2
+        const over = !fitsLeft && !fitsRight
+        // ... which covers the item, so only a click opens it: opened by the hover it would take that click
+        if (over && hovered) {
+            closeSubmenu()
+            return
         }
+        submenuOver = over
+        submenuOnLeft = fitsLeft && (menuAlignRight || !fitsRight)
+        // its first item level with the item (the submenu's group padding above it), or as far up as it takes to
+        //  stay in the window
+        const wantedY = itemY - Tokens.menuGroupPadding + (submenuOver ? Tokens.menuItemHeight / 2 : 0)
+        const lowestY = parent.height - Tokens.menuOffset - topLeft.y - subColumn.height
+        submenuY = Math.max(0, Math.min(wantedY, lowestY))
+        openSubmenuEntry = entry
     }
     property bool submenuOver: false
     function closeSubmenu() { openSubmenuEntry = null }
@@ -172,7 +187,7 @@ T.Popup {
             x: menu.submenuOver ? Tokens.menuItemHeight / 2
                 : menu.submenuOnLeft ? 0 : mainColumn.width + Tokens.menuGroupGap
             y: menu.submenuY
-            groups: menu.openSubmenuEntry ? menu.shownSubmenuGroups : []
+            groups: menu.shownSubmenuGroups
         }
     }
 

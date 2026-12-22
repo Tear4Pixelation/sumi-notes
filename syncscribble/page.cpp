@@ -993,6 +993,38 @@ void Page::applyLayerState()
         SvgNode::NoneMode : SvgNode::BlockMode);
 }
 
+const PageExtent* Page::contentExtent()
+{
+  const unsigned int layersKey = document ? document->hiddenLayersKey() : 0;
+  const bool current = extent.known && extent.revision == revision && extent.layersKey == layersKey;
+  if(loadStatus != LOAD_OK)
+    return current ? &extent : NULL;
+  if(current && !extent.fromCache)
+    return &extent;
+  Rect bbox = getBBox();
+  PageExtent measured;
+  measured.known = true;
+  measured.imageBackground = hasImageBackground();
+  measured.revision = revision;
+  measured.layersKey = layersKey;
+  measured.bottom = bbox.isValid() ? bbox.bottom : 0;
+  measured.yRuling = yruling();
+  // the cache may have been written from the page as it was before its coordinates were rounded for the file:
+  //  a hair's difference must not move the bottom over a line and with it the layout
+  const Dim roundingTolerance = 0.05;
+  if(current && std::abs(measured.bottom - extent.bottom) < roundingTolerance
+      && std::abs(measured.yRuling - extent.yRuling) < roundingTolerance) {
+    measured.bottom = extent.bottom;
+    measured.yRuling = extent.yRuling;
+  }
+  else if(document)
+    document->extentsUnsaved = true;
+  if(document)
+    document->extentsUsed = true;
+  extent = measured;
+  return &extent;
+}
+
 bool Page::hasImageBackground() const
 {
   if(!ruleNode)

@@ -63,7 +63,7 @@ PickerPopup {
             DialogButton {
                 visible: coverPicker.allowNone
                 text: qsTr("No Cover")
-                tint: Tokens.menuText
+                tint: Tokens.menuAction
                 onClicked: {
                     coverPicker.close()
                     coverPicker.picked("transparent")
@@ -71,7 +71,7 @@ PickerPopup {
             }
             DialogButton {
                 text: qsTr("Custom Color…")
-                tint: Tokens.menuText
+                tint: Tokens.menuAction
                 onClicked: {
                     coverPicker.close()
                     customColorDialog.selectedColor = coverPicker.seed.a > 0 ? coverPicker.seed
