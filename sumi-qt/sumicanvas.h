@@ -81,6 +81,9 @@ class SumiCanvas : public QQuickItem
   // what the core draws around the pages in each theme (SumiHost::setCanvasBackground), Tokens.canvasDark/Light
   Q_PROPERTY(QColor canvasDark MEMBER m_canvasDark NOTIFY canvasBackgroundChanged)
   Q_PROPERTY(QColor canvasLight MEMBER m_canvasLight NOTIFY canvasBackgroundChanged)
+  // the expand button on a page with a hidden end (SumiHost::setCollapseButtonColors), Tokens.collapseButton*
+  Q_PROPERTY(QColor collapseButton MEMBER m_collapseButton NOTIFY collapseButtonChanged)
+  Q_PROPERTY(QColor collapseButtonIcon MEMBER m_collapseButtonIcon NOTIFY collapseButtonChanged)
   // the selected Paper Patch, for RegionPanel.qml (SumiHost::selectedRegion): its outline's bounds and the
   //  canvas view in this item's coordinates, and what the panel shows
   Q_PROPERTY(bool regionSelected READ regionSelected NOTIFY uiChanged)
@@ -603,6 +606,7 @@ signals:
   void windowInsetsChanged();
   void uiChanged();
   void canvasBackgroundChanged();
+  void collapseButtonChanged();
   void zoomChanged();  // not uiChanged: a pinch changes it on every step
   void selectionPopupPosChanged();  // not uiChanged: the bar follows the selection through a pan or pinch
   void pageChanged();  // the current page or its time range; not uiChanged: dragging the scroller changes it every frame
@@ -732,6 +736,7 @@ private:
   int m_pumpWakeups = 0;  // pumps run, for the idle statistics (SUMI_FRAME_STATS)
   bool m_ready = false;
   QColor m_canvasDark, m_canvasLight;
+  QColor m_collapseButton, m_collapseButtonIcon;
   bool m_initFailed = false;
   QPointer<SumiPane> m_penPane;  // a pen press went to this pane: its moves and release follow it there
   // the touch gesture: its pane (every finger goes there) and the fingers the core holds - or the whole

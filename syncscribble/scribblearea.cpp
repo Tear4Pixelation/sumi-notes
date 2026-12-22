@@ -31,6 +31,8 @@ const Dim ScribbleArea::MIN_CURSOR_RADIUS = 2;
 Color ScribbleArea::BACKGROUND_COLOR_DARK = 0xFF333333;
 Color ScribbleArea::BACKGROUND_COLOR_LIGHT = 0xFFBBBBBB;
 Color ScribbleArea::BACKGROUND_COLOR = ScribbleArea::BACKGROUND_COLOR_DARK;
+Color ScribbleArea::COLLAPSE_BUTTON_COLOR = 0xFF444444;
+Color ScribbleArea::COLLAPSE_BUTTON_ICON_COLOR = Color::WHITE;
 
 Image* ScribbleArea::watermark = NULL;
 #if !PLATFORM_MOBILE
@@ -88,6 +90,7 @@ ScribbleArea::~ScribbleArea()
     ScribbleApp::gui->removeTimer(focusExpandTimer);
   if(measureTimer && ScribbleApp::gui)
     ScribbleApp::gui->removeTimer(measureTimer);
+  stopExpandAnim();
 }
 
 // Members that are affected by config values get set here.  Right now, these are just config values that are
@@ -186,6 +189,7 @@ void ScribbleArea::reset()
   collapsedHeights.clear();
   shownPages.clear();
   collapseLaidOut = collapseHeldByPinch = false;
+  stopExpandAnim();
   measureNext = 0;
   if(measureTimer && ScribbleApp::gui)
     ScribbleApp::gui->removeTimer(measureTimer);
@@ -812,15 +816,86 @@ void ScribbleArea::updateCollapsedPages(int anchorPage)
     updateCollapsedPages(anchorPage);  // ends: each time at least one more page is loaded
 }
 
-void ScribbleArea::expandPage(int pagenum)
+void ScribbleArea::expandPage(int pagenum, bool animate)
 {
   if(!collapseActive() || pagenum < 0 || pagenum >= numPages())
     return;
   Page* pg = page(pagenum);
   if(expandedPages.insert(pg->uid).second && collapsedHeights.count(pg->uid)) {
+    const Dim shown = pageLayoutHeight(pg);
     updateCollapsedPages(pagenum);
+    stopExpandAnim();
+    if(animate && pageLayoutHeight(pg) > shown)
+      startExpandAnim(pagenum, pageLayoutHeight(pg) - shown);
     doRefresh();
   }
+}
+
+// The page unfolds and pushes the ones below it down.  Drawing only (pageDrawnHeight()): the layout is the
+//  expanded one from the first frame, so a press, a pan or a scroll limit never sees the animation.
+void ScribbleArea::startExpandAnim(int pagenum, Dim growth)
+{
+  if(!ScribbleApp::gui || !widget)
+    return;
+  expandAnimPage = page(pagenum)->uid;
+  expandAnimGrowth = growth;
+  expandAnimStart = std::chrono::steady_clock::now();
+  if(!setExpandProgress(pagenum, 0)) {
+    stopExpandAnim();  // it all happens below the view
+    return;
+  }
+  expandAnimTimer = ScribbleApp::gui->setTimer(EXPAND_ANIM_FRAME_MS, NULL, expandAnimTimer, [this]() {
+    const std::chrono::duration<Dim, std::milli> elapsed = std::chrono::steady_clock::now() - expandAnimStart;
+    int pagenum = 0;
+    while(pagenum < numPages() && page(pagenum)->uid != expandAnimPage)
+      ++pagenum;
+    const bool running = pagenum < numPages() && setExpandProgress(pagenum, elapsed.count()/EXPAND_ANIM_MS);
+    if(!running) {
+      expandAnimTimer = NULL;  // returning 0 removes it
+      stopExpandAnim();
+    }
+    doRefresh();
+    return running ? EXPAND_ANIM_FRAME_MS : 0;
+  });
+}
+
+// `progress` 0 to 1 in time; false once there is nothing left to animate.  Eased out: at full speed from the
+//  first frame.  Only the part that is in the view moves - the end of a tall page is far below it, and a move
+//  over all of it would be past the view after a frame or two.
+bool ScribbleArea::setExpandProgress(int pagenum, Dim progress)
+{
+  const Dim shownEnd = getPageOrigin(pagenum).y + pageLayoutHeight(page(pagenum)) - expandAnimGrowth;
+  const Dim travel = std::min(expandAnimGrowth, screenToDim(screenRect).bottom - shownEnd + pageSpacing);
+  const bool running = progress < 1 && travel > 0;
+  const Dim left = 1 - progress;
+  expandAnimProgress = running ? progress : 1;
+  expandAnimHidden = running ? expandAnimGrowth - travel*(1 - left*left*left) : 0;
+  repaintAll();
+  invalidateLayer();
+  return running;
+}
+
+void ScribbleArea::stopExpandAnim()
+{
+  if(expandAnimTimer && ScribbleApp::gui)
+    ScribbleApp::gui->removeTimer(expandAnimTimer);
+  expandAnimTimer = NULL;
+  if(expandAnimHidden > 0) {
+    repaintAll();
+    invalidateLayer();
+  }
+  expandAnimPage = 0;
+  expandAnimHidden = 0;
+  expandAnimProgress = 1;
+}
+
+// the height drawImage() shows a page at: its layout height but for a page that is just unfolding
+Dim ScribbleArea::pageDrawnHeight(const Page* pg) const
+{
+  const Dim height = pageLayoutHeight(pg);
+  // scrolled out of the view meanwhile, it is collapsed again
+  return expandAnimHidden > 0 && !fullPageLayout && pg->uid == expandAnimPage && !collapsedHeights.count(pg->uid) ?
+      std::max(Dim(1), height - expandAnimHidden) : height;
 }
 
 // A finger pressed on a page whose end is collapsed shows that page whole at once, whether the press
@@ -4111,6 +4186,19 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     return;
   }
 
+  // the expand button on a collapsed page's end, for the pen, the mouse and a finger that draws (one that pans
+  //  comes through panPressed()): shows the page whole, and the tool does nothing
+  if(!(modemod & (MODEMOD_PENBTN | MODEMOD_ERASE | MODEMOD_EDGEMASK))) {
+    const int expandPageNum = collapseButtonHit(gpos, event.source == INPUTSOURCE_TOUCH);
+    if(expandPageNum >= 0) {
+      currMode = MODE_NONE;
+      expandPage(expandPageNum);
+      prevPos = initialPos = dimToPageDim(screenToDim(rawpos));
+      prevRawPos = rawpos;
+      return;
+    }
+  }
+
   // a to-do tag's checkbox, like a region's "..." button, is tested before the tool gets the press - but
   //  not for the eraser, which should be able to start on one
   todoPressed = NULL;
@@ -4280,8 +4368,9 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
     scribbleDoc->clearSelection();
   // a collapsed page is shown whole as soon as it is written on, anchored on itself so the press stays
   //  where it is on the page (pos is in page coordinates)
+  //  At once, without the animation: nothing should move next to the pen
   if(currMode != MODE_PAN && currMode != MODE_NONE && collapseActive())
-    expandPage(currPageNum);
+    expandPage(currPageNum, false);
   Page* selsource = currPage;
 
   // process any recent strokes
@@ -6115,57 +6204,187 @@ void ScribbleArea::drawFloat(Painter* painter)
   }
 }
 
-// One gradient quad or path per collapsed page in the dirty rect, over what Page::draw() drew.  Part of the
-//  canvas layer like the page itself, so a scroll step draws it only where a page end comes into view.
+// A few small paths per collapsed page in the dirty rect, over what Page::draw() drew.  Part of the canvas
+//  layer like the page itself, so a scroll step draws it only where a page end comes into view.  Nothing goes
+//  further below the page than the gap: the next page is drawn after it.
 //  `background` is the color drawImage() put behind the pages (never the document's, so it is not mapped by
 //  night mode).
 void ScribbleArea::drawCollapseCue(Painter* painter, const Page* pg, Dim shownHeight, Color background) const
 {
-  const Dim shadow = 8;  // Page::draw()'s drop shadow, past the right and bottom edges
-  const Dim ystep = pg->yruling() > 0 ? pg->yruling() : GROW_STEP;
+  if(collapseCue == CUE_NONE)
+    return;
+  const Dim shadow = 9;  // Page::draw()'s drop shadow, past the right and bottom edges
+  const Dim width = pg->props.width, end = shownHeight;
+  // the back of the paper: its own color as the page shows it (night mode included), a step darker, or
+  //  lighter on dark paper.  Mixed here rather than by drawing a translucent layer, which blends in linear
+  //  light and turns black paper mid grey
+  Color paper = pg->ruleNode ? pg->props.color : Color(Color::WHITE);
+  const bool darkPaper = Page::drawsDark(painter, paper);
+  if(painter->colorMap())
+    paper = painter->colorMap()->map(paper);
+  auto shaded = [darkPaper](int channel) {
+    return darkPaper ? channel + (255 - channel)*18/100 : channel*93/100;
+  };
+  const Color back(shaded(paper.red()), shaded(paper.green()), shaded(paper.blue()));
+  const Color edgeLine = Color(Color::BLACK).setAlphaF(0.35f);
+
   painter->save();
-  if(collapseCue == CUE_FADE) {
-    // the paper runs out into the background, within the empty lines kept below the writing
-    const Dim fade = std::max(Dim(12), std::min(growExtraLines*ystep*0.75, Dim(72)));
-    painter->setColorMap(NULL);
-    // a box gradient, as the drop shadow: nanovg's linear one is only 200 units wide when given in page
-    //  units.  It changes across the box's edge, half the feather to each side
-    const Dim width = pg->props.width;
-    Gradient gradient = Gradient::box(-width, -shownHeight, 3*width, 2*shownHeight - fade/2, 0, fade);
-    gradient.coordMode = Gradient::userSpaceOnUseMode;
-    gradient.addStop(0, Color(background).setAlphaF(0));
-    gradient.addStop(1, background);
-    painter->setFillBrush(&gradient);
-    painter->drawRect(Rect::ltrb(-1, shownHeight - fade, pg->props.width + shadow, shownHeight + shadow));
-    painter->setFillBrush(Color::NONE);  // the painter only points to the gradient
-  }
-  else if(collapseCue == CUE_TORN) {
-    const Dim depth = 7, pitch = 14;
-    painter->setColorMap(NULL);
-    Path2D torn;
-    torn.moveTo(0, shownHeight + shadow);
-    torn.lineTo(0, shownHeight);
-    int teeth = std::max(1, int(std::round(pg->props.width/pitch)));
-    for(int ii = 0; ii < teeth; ++ii) {
-      torn.lineTo(pg->props.width*(ii + 0.5)/teeth, shownHeight - depth);
-      torn.lineTo(pg->props.width*(ii + 1)/teeth, shownHeight);
+  painter->setColorMap(NULL);
+  painter->setStrokeBrush(Color::NONE);
+  if(pg->uid == expandAnimPage)
+    painter->setOpacity(1 - expandAnimProgress);  // fades out as the page unfolds
+  if(collapseCue == CUE_STACK) {
+    // the rest of the paper folded underneath: two sheet edges, each a bit narrower than the one above it
+    painter->fillRect(Rect::ltrb(0, end, width + shadow, end + shadow), background);
+    const Dim insets[] = {12, 6}, depths[] = {12, 6};
+    for(int ii = 0; ii < 2; ++ii) {
+      Rect sheet = Rect::ltrb(insets[ii], end, width - insets[ii], end + depths[ii]);
+      painter->fillRect(Rect(sheet).translate(1.5, 1.5), edgeLine);
+      painter->fillRect(sheet, back);
     }
-    torn.lineTo(pg->props.width + shadow, shownHeight);
-    torn.lineTo(pg->props.width + shadow, shownHeight + shadow);
-    torn.closeSubpath();
-    painter->setFillBrush(background);
-    painter->drawPath(torn);
+    painter->fillRect(Rect::ltrb(insets[1], end, width - insets[1], end + 1.5), edgeLine);
   }
-  else if(collapseCue == CUE_FOLD) {
-    // in the page's own rule color, mapped like the page
-    static float foldDashes[] = {10, 7, -1};
+  else if(collapseCue == CUE_CORNER) {
+    // the bottom right corner turned up over the page
+    const Dim fold = std::min(Dim(52), std::min(width, end)/2), round = fold/6;
+    Path2D cut;
+    cut.moveTo(width - fold, end);
+    cut.lineTo(width, end - fold);
+    cut.lineTo(width + shadow, end - fold);
+    cut.lineTo(width + shadow, end + shadow);
+    cut.lineTo(width - fold, end + shadow);
+    cut.closeSubpath();
+    painter->setFillBrush(background);
+    painter->drawPath(cut);
+    Path2D cutShadow;
+    cutShadow.moveTo(width - fold, end);
+    cutShadow.lineTo(width, end - fold);
+    cutShadow.lineTo(width + 2.5, end - fold + 2.5);
+    cutShadow.lineTo(width - fold + 2.5, end + 2.5);
+    cutShadow.closeSubpath();
+    painter->setFillBrush(edgeLine);
+    painter->drawPath(cutShadow);
+    Path2D flapEdge;  // where the turned up paper lies on the page
+    flapEdge.moveTo(width, end - fold);
+    flapEdge.lineTo(width - fold + round, end - fold);
+    flapEdge.quadTo(width - fold, end - fold, width - fold, end - fold + round);
+    flapEdge.lineTo(width - fold, end);
+    Path2D flap = flapEdge;
+    flap.closeSubpath();
+    painter->setFillBrush(back);
+    painter->drawPath(flap);
     painter->setFillBrush(Color::NONE);
-    painter->setStroke(pg->props.ruleColor, 2, Painter::FlatCap, Painter::MiterJoin);
-    painter->setDashArray(foldDashes);
-    painter->drawPath(Path2D().addLine(Point(0, shownHeight - 6), Point(pg->props.width, shownHeight - 6)));
-    painter->setDashArray(NULL);
+    painter->setStroke(edgeLine, 1.25);
+    painter->drawPath(flapEdge);
+  }
+  else if(collapseCue == CUE_WAVE) {
+    // cut along one slow wave, within the empty lines; half a wave is a cubic with level ends
+    const Dim height = 9;
+    const int halves = 2*std::max(1, int(std::round(width/160)));
+    const Dim step = width/halves, handle = 0.3642*step;
+    // from left to right, or back
+    auto addWave = [&](Path2D& path, Dim drop, bool back) {
+      for(int ii = 0; ii < halves; ++ii) {
+        const int from = back ? halves - ii : ii, to = back ? from - 1 : from + 1;
+        const Dim dir = back ? -1 : 1;
+        const Dim fromY = end + drop - (from % 2 ? height : 0), toY = end + drop - (to % 2 ? height : 0);
+        path.cubicTo(from*step + dir*handle, fromY, to*step - dir*handle, toY, to*step, toY);
+      }
+    };
+    Path2D cut;
+    cut.moveTo(0, end);
+    addWave(cut, 0, false);
+    cut.lineTo(width + shadow, end);
+    cut.lineTo(width + shadow, end + shadow);
+    cut.lineTo(0, end + shadow);
+    cut.closeSubpath();
+    painter->setFillBrush(background);
+    painter->drawPath(cut);
+    painter->setFillBrush(Color(Color::BLACK).setAlphaF(0.18f));
+    for(Dim drop : {Dim(1.75), Dim(3.5)}) {
+      Path2D band;
+      band.moveTo(0, end);
+      addWave(band, 0, false);
+      band.lineTo(width, end + drop);
+      addWave(band, drop, true);
+      band.closeSubpath();
+      painter->drawPath(band);
+    }
+    if(darkPaper) {
+      // a shadow does not show around dark paper on a dark canvas: a lit edge does
+      Path2D edge;
+      edge.moveTo(0, end);
+      addWave(edge, 0, false);
+      painter->setFillBrush(Color::NONE);
+      painter->setStroke(back, 1.5);
+      painter->drawPath(edge);
+    }
+  }
+  else if(collapseCue == CUE_BUTTON) {
+    // a notch in the page's lower edge: on the page only, so it is clear which page it opens.  Round at the
+    //  top, flat on the edge, and flaring out into it at the bottom
+    const Rect notch = collapseButtonRect(pg, shownHeight);
+    const Dim round = 0.5*notch.height(), flare = 0.3*notch.height();
+    const Dim keep = 1 - 0.5523;  // of a radius, from a corner to the handles of a quarter circle
+    const Dim left = notch.left + flare, right = notch.right - flare;  // the straight sides
+    Path2D shape;
+    // half a pixel lower: the page's edge is cut on whole pixels, and paper would show under the notch
+    const Dim foot = end + 0.5/(mScale*pg->scaleFactor);
+    shape.moveTo(notch.left, foot);
+    shape.lineTo(notch.left, end);
+    shape.cubicTo(left - keep*flare, end, left, end - keep*flare, left, end - flare);
+    shape.lineTo(left, notch.top + round);
+    shape.cubicTo(left, notch.top + keep*round, left + keep*round, notch.top, left + round, notch.top);
+    shape.lineTo(right - round, notch.top);
+    shape.cubicTo(right - keep*round, notch.top, right, notch.top + keep*round, right, notch.top + round);
+    shape.lineTo(right, end - flare);
+    shape.cubicTo(right, end - keep*flare, right + keep*flare, end, notch.right, end);
+    shape.lineTo(notch.right, foot);
+    shape.closeSubpath();
+    painter->setFillBrush(COLLAPSE_BUTTON_COLOR);
+    painter->drawPath(shape);
+    painter->setFillBrush(Color::NONE);
+    painter->setStroke(COLLAPSE_BUTTON_ICON_COLOR, 0.085*notch.height(), Painter::RoundCap, Painter::RoundJoin);
+    // down: the way the page unfolds
+    const Point center = notch.center();
+    const Dim arm = 0.25*notch.height();
+    Path2D chevron;
+    chevron.moveTo(center.x - arm, center.y - arm/2);
+    chevron.lineTo(center.x, center.y + arm/2);
+    chevron.lineTo(center.x + arm, center.y - arm/2);
+    painter->drawPath(chevron);
   }
   painter->restore();
+}
+
+// where CUE_BUTTON's notch is, in page units: on the page's shown end, in the middle
+Rect ScribbleArea::collapseButtonRect(const Page* pg, Dim shownHeight) const
+{
+  const Dim height = std::min(Dim(32), shownHeight/2), halfWidth = std::min(1.6*height, pg->props.width/2);
+  const Dim middle = pg->props.width/2;
+  return Rect::ltrb(middle - halfWidth, shownHeight - height, middle + halfWidth, shownHeight);
+}
+
+// the page whose expand button (CUE_BUTTON) is at `pos` (document units), or -1
+int ScribbleArea::collapseButtonHit(const Point& pos, bool touch) const
+{
+  if(collapseCue != CUE_BUTTON || !collapseActive() || collapsedHeights.empty())
+    return -1;
+  const int pagenum = dimToPageNum(pos);
+  if(pagenum < 0 || pagenum >= numPages() || !collapsedHeights.count(page(pagenum)->uid))
+    return -1;
+  const Page* pg = page(pagenum);
+  const Dim scale = pg->scaleFactor;
+  Rect notch = Transform2D::scaling(scale).mult(collapseButtonRect(pg, pageLayoutHeight(pg)/scale));
+  notch.translate(getPageOrigin(pagenum));
+  if(touch) {
+    // a finger gets 44 px, however far zoomed out - up and to the sides, as the gap below is not the button's
+    const Dim least = 44/mScale, middle = notch.center().x;
+    notch.top = std::min(notch.top, notch.bottom - least);
+    notch.left = std::min(notch.left, middle - least/2);
+    notch.right = std::max(notch.right, middle + least/2);
+  }
+  return notch.contains(pos) ? pagenum : -1;
 }
 
 void ScribbleArea::drawImage(Painter* painter, const Rect& dirty)
@@ -6189,7 +6408,7 @@ void ScribbleArea::drawImage(Painter* painter, const Rect& dirty)
 
   // handle special case of dirty rect limited to current page
   Rect pagedirty = dimToPageDim(dirty);
-  Dim currshown = pageLayoutHeight(currPage);
+  Dim currshown = pageDrawnHeight(currPage);
   if(viewMode == VIEWMODE_SINGLE ||
      Rect::ltwh(0, 0, currPage->width() + pageSpacing, currshown + pageSpacing).contains(pagedirty)) {
     painter->save();
@@ -6213,9 +6432,10 @@ void ScribbleArea::drawImage(Painter* painter, const Rect& dirty)
     bool ghost = ii == numPages();
     Page* pg = ghost ? scribbleDoc->ghostPage.get() : page(ii);
     if(!pg) break;  // a read-only ScribbleArea, e.g., has no ghost page
-    Dim shown = ghost ? pg->height() : pageLayoutHeight(pg);  // collapsed page end: updateCollapsedPages()
-    if((viewMode == VIEWMODE_VERT && h + shown > dirty.top)
-       || (viewMode == VIEWMODE_HORZ && w + pg->width() > dirty.left))  {
+    Dim shown = ghost ? pg->height() : pageDrawnHeight(pg);  // collapsed page end: updateCollapsedPages()
+    // its shadow and collapse cue reach into the gap after it
+    if((viewMode == VIEWMODE_VERT && h + shown + pageSpacing > dirty.top)
+       || (viewMode == VIEWMODE_HORZ && w + pg->width() + pageSpacing > dirty.left))  {
       // account for page centering
       if(!centerPages) {}
       else if(viewMode == VIEWMODE_VERT)

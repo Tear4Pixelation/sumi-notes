@@ -1450,6 +1450,17 @@ void setCanvasBackground(unsigned int darkRgb, unsigned int lightRgb)
     ScribbleApp::app->reloadConfig();
 }
 
+void setCollapseButtonColors(unsigned int containerRgb, unsigned int iconRgb)
+{
+  const Color container = Color::fromRgb(containerRgb), icon = Color::fromRgb(iconRgb);
+  if(ScribbleArea::COLLAPSE_BUTTON_COLOR == container && ScribbleArea::COLLAPSE_BUTTON_ICON_COLOR == icon)
+    return;
+  ScribbleArea::COLLAPSE_BUTTON_COLOR = container;
+  ScribbleArea::COLLAPSE_BUTTON_ICON_COLOR = icon;
+  if(ScribbleApp::app && ScribbleApp::cfg && ScribbleApp::cfg->Int("collapsePageCue") == ScribbleArea::CUE_BUTTON)
+    ScribbleApp::app->reloadConfig();
+}
+
 bool editorTabBar()
 {
   return ScribbleApp::app && ScribbleApp::app->topBarMode() == 2;

@@ -3305,6 +3305,43 @@ int ScribbleTest::collapsePressTest()
       "a press on a whole page changes nothing");
   mtinput(INPUTEVENT_RELEASE, 400, topBefore + 20, INPUTEVENT_NONE, 0, 0);
 
+  // the expand button (collapsePageCue 4) is on the page only: the gap below it is not the button's
+  const int wasCue = scribbleDoc->cfg->Int("collapsePageCue");
+  auto collapseSecond = [&](int cue) {
+    area->expandedPages.clear();
+    area->shownPages.clear();
+    scribbleDoc->cfg->set("collapsePageCue", cue);
+    area->loadConfig(scribbleDoc->cfg);
+    input->singleTouchMode = INPUTMODE_PAN;  // reset by loadConfig(), as above
+    area->updateCollapsedPages(0);
+    area->doPan(0, 200 - screenTop(1));
+    return area->pageLayoutHeight(second) < second->height();
+  };
+  // `below` the page's shown end, in the middle, in document units
+  auto buttonSpot = [&](Dim below) {
+    Point origin = area->getPageOrigin(1);
+    return area->dimToScreen(Point(origin.x + second->width()/2, origin.y + area->pageLayoutHeight(second) + below));
+  };
+  check(collapseSecond(ScribbleArea::CUE_BUTTON), "(setup) the second page is collapsed again");
+  Point spot = buttonSpot(8);
+  mtinput(INPUTEVENT_PRESS, spot.x, spot.y, INPUTEVENT_NONE, 0, 0);
+  mtinput(INPUTEVENT_RELEASE, spot.x, spot.y, INPUTEVENT_NONE, 0, 0);
+  area->cancelScrolling();
+  check(area->pageLayoutHeight(second) < second->height(), "a finger in the gap below the expand button does nothing");
+  // the pen on the button: the page opens and nothing is drawn
+  check(collapseSecond(ScribbleArea::CUE_BUTTON), "(setup) collapsed for the pen");
+  const int wasMode = scribbleDoc->scribbleMode->getMode();
+  scribbleDoc->scribbleMode->setMode(MODE_STROKE);
+  const int strokesBefore = second->strokeCount();
+  spot = buttonSpot(-14);
+  ie(spot.x, spot.y, 0.5, INPUTSOURCE_PEN, INPUTEVENT_PRESS);
+  ie(spot.x + 30, spot.y, 0.5, INPUTSOURCE_PEN, INPUTEVENT_MOVE);
+  ie(spot.x + 30, spot.y, 0, INPUTSOURCE_PEN, INPUTEVENT_RELEASE);
+  check(area->pageLayoutHeight(second) == second->height(), "the pen on the expand button expands the page");
+  check(second->strokeCount() == strokesBefore, "the pen on the expand button draws nothing");
+  scribbleDoc->scribbleMode->setMode(wasMode);
+  scribbleDoc->cfg->set("collapsePageCue", wasCue);
+
   input->cancelAction();
   scribbleDoc->cfg->set("collapsePageEnds", 0);
   area->loadConfig(scribbleDoc->cfg);
@@ -3728,11 +3765,13 @@ int ScribbleTest::pageExtentsTest()
   // the cue: on a collapsed page end only, and in the view only
   area->zoomTo(1, 400, 300);
   area->gotoPage(0);
-  area->expandPage(0);
+  area->expandPage(0, false);
   auto drawPage = [&](int pagenum, int cue) {
     area->collapseCue = cue;
     Point origin = area->getPageOrigin(pagenum);
-    Rect rect = Rect::ltwh(origin.x, origin.y, area->page(pagenum)->width(), area->pageLayoutHeight(area->page(pagenum)));
+    // with the gap below, where the folded paper is
+    Rect rect = Rect::ltwh(origin.x, origin.y, area->page(pagenum)->width(),
+        area->pageLayoutHeight(area->page(pagenum)) + area->pageSpacing);
     Image image(int(rect.width()/2), int(rect.height()/2), Image::PNG);
     Painter painter(Painter::PAINT_SW, &image);
     painter.beginFrame();
@@ -3755,16 +3794,62 @@ int ScribbleTest::pageExtentsTest()
   check(area->pageLayoutHeight(area->page(0)) == area->page(0)->height()
       && area->pageLayoutHeight(area->page(2)) < area->page(2)->height(), "(setup) a whole and a collapsed page");
   Image wholeNoCue = drawPage(0, ScribbleArea::CUE_NONE), collapsedNoCue = drawPage(2, ScribbleArea::CUE_NONE);
-  for(int cue = ScribbleArea::CUE_FADE; cue <= ScribbleArea::CUE_FOLD; ++cue) {
+  for(int cue = ScribbleArea::CUE_STACK; cue <= ScribbleArea::CUE_BUTTON; ++cue) {
     check(drawPage(0, cue) == wholeNoCue, fstring("cue %d: a whole page shows none", cue));
     check(drawPage(2, cue) != collapsedNoCue, fstring("cue %d: a collapsed page shows it", cue));
     Image thumbNoCue = drawThumb(2, ScribbleArea::CUE_NONE);
     check(area->pageLayoutHeight(area->page(2)) < area->page(2)->height(), "(setup) the thumbnail's page is collapsed");
     check(drawThumb(2, cue) == thumbNoCue, fstring("cue %d: a thumbnail does not have it", cue));
     area->gotoPage(0);
-    area->expandPage(0);
+    area->expandPage(0, false);
   }
-  area->collapseCue = ScribbleArea::CUE_FADE;
+  // a page unfolding: the first frame is the view as it was, the last one the expanded layout, and the layout
+  //  itself (what a press uses) is the expanded one all along
+  auto drawView = [&]() {
+    Image image(400, 300, Image::PNG);
+    Painter painter(Painter::PAINT_SW, &image);
+    painter.beginFrame();
+    painter.scale(0.5, 0.5);
+    Rect view = area->screenToDim(Rect::ltwh(0, 0, 800, 600));
+    painter.translate(-view.left, -view.top);
+    area->drawImage(&painter, view);
+    painter.endFrame();
+    return image;
+  };
+  area->collapseCue = ScribbleArea::CUE_BUTTON;
+  area->gotoPage(2);
+  area->expandedPages.clear();
+  area->shownPages.clear();
+  area->updateCollapsedPages();
+  Page* unfolding = area->page(2);
+  const Dim foldedHeight = area->pageLayoutHeight(unfolding);
+  check(foldedHeight < unfolding->height(), "(setup) the page to unfold is collapsed");
+  Image folded = drawView();
+  area->expandPage(2);
+  check(area->pageLayoutHeight(unfolding) == unfolding->height(), "an unfolding page has its full layout at once");
+  check(drawView() == folded, "the first frame of the unfolding is the view as it was");
+  area->setExpandProgress(2, 0.3);
+  const Dim early = area->pageDrawnHeight(unfolding);
+  Image part = drawView();
+  area->setExpandProgress(2, 0.6);
+  check(early > foldedHeight && area->pageDrawnHeight(unfolding) > early, "the page unfolds over time");
+  area->setExpandProgress(2, 1);
+  Image unfolded = drawView();
+  check(part != folded && part != unfolded, "a frame half way is neither the folded nor the unfolded view");
+  area->stopExpandAnim();
+  check(drawView() == unfolded, "the last frame of the unfolding is the expanded page");
+  // scrolled away while it unfolds, the page collapses again: nothing of the animation is left on it
+  area->expandedPages.clear();
+  area->shownPages.clear();
+  area->updateCollapsedPages(0);
+  area->expandPage(2);
+  check(area->pageDrawnHeight(unfolding) < area->pageLayoutHeight(unfolding), "(setup) the page unfolds again");
+  area->gotoPage(area->numPages() - 1);
+  area->updateCollapsedPages();
+  check(area->pageLayoutHeight(unfolding) == foldedHeight && area->pageDrawnHeight(unfolding) == foldedHeight,
+      "a page that collapses while it unfolds is drawn at its collapsed height");
+  area->stopExpandAnim();
+  area->collapseCue = ScribbleArea::CUE_STACK;
 #endif
 
   scribbleDoc->newDocument();

@@ -416,6 +416,9 @@ void setSystemLightTheme(bool light);
 //  build's fixed greys.  Both at once, because Invert Colors takes the dark one whatever the theme is.  May be
 //  called before init(); later a change redraws every pane.  View only: exports and thumbnails never draw it
 void setCanvasBackground(unsigned int darkRgb, unsigned int lightRgb);
+// the expand button the canvas draws on a page with a hidden end (collapsePageCue 4), 0xRRGGBB, in the theme
+//  shown now.  As setCanvasBackground()
+void setCollapseButtonColors(unsigned int containerRgb, unsigned int iconRgb);
 // a device that comes with a pen (iPad): one finger scrolls from the first launch rather than drawing until
 //  the pen is first seen - what the core's own pen detection does (ScribbleInput, penType), done up front.
 //  Nothing once a pen was detected or the user's choice is stored

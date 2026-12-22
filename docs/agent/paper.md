@@ -219,16 +219,39 @@ collapse during that gesture shifted (a pinch holds the layout, so not there).
 
 ## Marking a collapsed page
 
-`collapsePageCue` (`ScribbleArea::CollapseCue`, no preference UI; `--collapsePageCue=2` to try one): 0 none,
-**1 fade** (default: the paper runs out into the canvas background within the empty lines kept below the
-writing), 2 torn lower edge, 3 dashed fold line in the page's rule color.
+`collapsePageCue` (`ScribbleArea::CollapseCue`; Settings > Advanced > Display, "Hidden page end marker"): 0
+nothing, 1 folded underneath (two narrower sheet edges in the gap), 2 turned-up corner, 3 wavy edge,
+**4 expand button** (default, the user's pick on 2026-12-22: a notch in the page's lower edge). A fade, zigzag teeth
+and a dashed line were tried before and dropped ("the fade is hideous"), do not bring them back.
 - Drawn by `drawCollapseCue()`, called only from `drawImage()` for a page laid out shorter than it is: a page
   whose content reaches its end shows nothing, and thumbnails (`fullPageLayout`), export and saving never
-  come through there. One quad or path per collapsed page, no image or offscreen pass, and on a scroll the
+  come through there. A few paths per collapsed page, no image or offscreen pass, and on a scroll the
   canvas layer shifts it like the rest.
-- Colors are the canvas background `drawImage()` was given and the page's `ruleColor`; no colors of their own.
-- The fade is a **box** gradient. nanovg's linear gradient given in page units is only about 200 units wide,
-  so most of the page's width had no fade.
+- **The folded sheets are in the gap below the page, never past it**: the next page is drawn afterwards and would cover it.
+  So `drawImage()` also draws a page when only the gap after it is dirty; a strip uncovered by a pan can start there.
+- Colors: the canvas background `drawImage()` was given, and the page's own paper for the folded parts, as shown
+  (night mode included), a step darker or, on dark paper, lighter. That is mixed in `drawCollapseCue()`: a
+  translucent white layer blends in linear light and turned black paper mid grey. On dark paper the wave gets a lit
+  edge, as its shadow does not show. The button has the floating toolbar's colors, from the Qt host
+  (`Tokens.collapseButton*` -> `SumiHost::setCollapseButtonColors()`).
+- **The expand button** (`collapseButtonRect()`) is on the page only, docked to its lower edge like a notch: a pill
+  across the gap did not say which of the two pages it opens (user, 2026-12-22). It scales with the page, like
+  everything on the canvas. `collapseButtonHit()` is tested at the start of `doPressEvent()` (pen, mouse, a finger that
+  draws: the page opens, the tool does nothing; not with the pen button or eraser). A finger that pans opens the
+  page wherever it lands on it (`panPressed()`). For a finger the target is at least 44 px, never into the gap.
+  Pinned by `collapsePressTest`.
+
+## Unfolding
+
+A page that expands unfolds in `EXPAND_ANIM_MS` (220 ms, eased out), its marker fading out on the way.
+- **Drawing only**: `expandPage()` applies the expanded layout at once, and `drawImage()` alone uses
+  `pageDrawnHeight()`, which hides what has not unfolded yet. So presses, pans and scroll limits never see a layout
+  in between. Do not animate `collapsedHeights` instead.
+- Only the distance to the bottom of the view is animated (`setExpandProgress()`): an A4 page is often two views
+  tall, and a move over all of it leaves the view within a frame or two.
+- Each frame redraws the whole view (the canvas layer cannot be shifted when only part of it moves).
+- A press that writes expands without it, so nothing moves next to the pen.
+- Pinned by the last checks of `pageExtentsTest`.
 
 # Page extents cache
 

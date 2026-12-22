@@ -303,7 +303,11 @@ protected:
   //  where it is on screen; a change to the layout pans to compensate and redraws the whole view
   void updateCollapsedPages(int anchorPage = -1);
   // show `pagenum` at full height (until it leaves the view), anchored on itself
-  void expandPage(int pagenum);
+  void expandPage(int pagenum, bool animate = true);
+  void startExpandAnim(int pagenum, Dim growth);
+  bool setExpandProgress(int pagenum, Dim progress);
+  void stopExpandAnim();
+  Dim pageDrawnHeight(const Page* pg) const;
   // a single finger landing on a page with a collapsed end expands that page, anchored on it
   void panPressed(const InputEvent& event) override;
   void scheduleFocusExpand();
@@ -313,8 +317,9 @@ protected:
   int measurePages();
   // Marks a collapsed page end, in page units; drawn by drawImage() only, so no thumbnail, export or
   //  saved file can have it
-  enum CollapseCue { CUE_NONE = 0, CUE_FADE = 1, CUE_TORN = 2, CUE_FOLD = 3 };
   void drawCollapseCue(Painter* painter, const Page* pg, Dim shownHeight, Color background) const;
+  Rect collapseButtonRect(const Page* pg, Dim shownHeight) const;
+  int collapseButtonHit(const Point& pos, bool touch) const;
   bool collapseActive() const { return collapsePageEnds && viewMode == VIEWMODE_VERT; }
   // the page at the middle of the view, which becomes the current page on a scroll or zoom (doPan())
   int dominantPageNum() const;
@@ -481,7 +486,7 @@ private:
   std::vector<Dim> layoutHeights;  // updateCollapsedPages()'s scratch, kept for its memory
   bool collapseLaidOut = false;  // the first layout has been done
   bool collapseHeldByPinch = false;  // an update was put off until the fingers lift
-  int collapseCue = CUE_FADE;
+  int collapseCue = CUE_BUTTON;
   Timer* measureTimer = NULL;
   int measureNext = 0;  // pages before this one are known, or could not be loaded
   unsigned int measureLayersKey = 0;
@@ -489,6 +494,13 @@ private:
   static constexpr int MEASURE_IDLE_MS = 600;
   static constexpr int MEASURE_STEP_MS = 10;
   Timer* focusExpandTimer = NULL;
+  // the page that is unfolding (expandPage()): how much of its layout height is not drawn yet
+  Timer* expandAnimTimer = NULL;
+  unsigned int expandAnimPage = 0;
+  Dim expandAnimGrowth = 0, expandAnimHidden = 0, expandAnimProgress = 1;
+  std::chrono::steady_clock::time_point expandAnimStart;
+  static constexpr int EXPAND_ANIM_MS = 220;
+  static constexpr int EXPAND_ANIM_FRAME_MS = 8;
   bool updatingCollapse = false;
   bool fullPageLayout = false;  // thumbnails: lay out every page at full height
   static constexpr int FOCUS_EXPAND_DWELL_MS = 700;
@@ -724,6 +736,12 @@ public:
   static Color BACKGROUND_COLOR_DARK;
   static Color BACKGROUND_COLOR_LIGHT;
   static Color BACKGROUND_COLOR;
+  // how a collapsed page end is marked (config collapsePageCue, drawCollapseCue())
+  enum CollapseCue { CUE_NONE = 0, CUE_STACK = 1, CUE_CORNER = 2, CUE_WAVE = 3, CUE_BUTTON = 4 };
+  // the expand button on a collapsed page's end (CUE_BUTTON); the Qt host sets its scheme's colors
+  //  (SumiHost::setCollapseButtonColors)
+  static Color COLLAPSE_BUTTON_COLOR;
+  static Color COLLAPSE_BUTTON_ICON_COLOR;
   // the canvas's night mode map, or NULL - for UI that shows document colors (pen swatches)
   const ColorMap* nightColorMap() { return viewColorMap(); }
 };

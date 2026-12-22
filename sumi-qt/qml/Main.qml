@@ -183,6 +183,8 @@ Window {
         anchors.bottomMargin: (window.framed ? Tokens.paneMargin : 0) + safeArea.marginBottom
         canvasDark: Tokens.canvasDark
         canvasLight: Tokens.canvasLight
+        collapseButton: Tokens.collapseButton
+        collapseButtonIcon: Tokens.collapseButtonIcon
         onNotice: text => snackbar.show(text)
         // the core's confirmations and errors; it waits for the answer unless id is 0
         onMessageBoxRequested: (id, type, title, message, buttons) => messageDialog.show(id, type, title, message, buttons)

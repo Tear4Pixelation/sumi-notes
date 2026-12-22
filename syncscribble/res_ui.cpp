@@ -161,6 +161,9 @@ const char* prefInfoXML = R"#(
       title="Blank lines below writing" description="Room kept free under your last line when a page grows" />
   <pref name="collapsePageEnds" type="bool" group="General"
       title="Hide empty page ends while scrolling (experimental)" description="Pages out of focus hide their empty end; the page you stop on opens to full size" />
+  <pref name="collapsePageCue" type="int" group="General"
+      enum="Expand button;Folded underneath;Turned-up corner;Wavy edge;Nothing" enumvals="4;1;2;3;0"
+      title="Hidden page end marker" description="How a page with a hidden empty end looks" />
   <pref name="eraseOnImage" type="bool" group="General"
       title="Erase on pictures and PDFs" description="The eraser can cut into pictures and imported PDF pages" />
   <pref name="highlighterOpacity" type="int" group="General"

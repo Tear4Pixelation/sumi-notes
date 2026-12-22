@@ -34,6 +34,9 @@ QtObject {
     readonly property color canvasDark: MaterialColors.surfaceDimOfDark
     readonly property color canvasLight: MaterialColors.surfaceDimOfLight
     readonly property color canvas: MaterialColors.dark ? canvasDark : canvasLight
+    // the expand button the core draws on a page with a hidden end: as the floating toolbars
+    readonly property color collapseButton: toolbarContainer
+    readonly property color collapseButtonIcon: iconOnToolbar
     // menus (Hiki's HikiMenuDefaults.colors): the toolbar's container; standard style dims the icons
     readonly property color menuText: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface
     readonly property color menuIcon: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurfaceVariant

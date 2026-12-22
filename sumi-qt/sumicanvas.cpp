@@ -202,6 +202,13 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
     if(m_ready)
       requestFrame();
   });
+  connect(this, &SumiCanvas::collapseButtonChanged, this, [this](){
+    if(!m_collapseButton.isValid() || !m_collapseButtonIcon.isValid())
+      return;
+    SumiHost::setCollapseButtonColors(m_collapseButton.rgb() & 0xFFFFFF, m_collapseButtonIcon.rgb() & 0xFFFFFF);
+    if(m_ready)
+      requestFrame();
+  });
   // SUMI_INPUT_DIAGNOSTICS=1: the readout on from the start, whatever the setting (testing)
   m_inputDiagnostics = qEnvironmentVariableIntValue("SUMI_INPUT_DIAGNOSTICS") != 0;
   Haptics::setLogging(m_inputDiagnostics);

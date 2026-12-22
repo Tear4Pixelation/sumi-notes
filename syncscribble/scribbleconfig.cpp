@@ -41,9 +41,9 @@ void ScribbleConfig::init()
   // display only: pages out of focus are shown without their empty end in the vertical layout
   //  (ScribbleArea::updateCollapsedPages(), docs/agent/paper.md)
   cfg["collapsePageEnds"] = 0;
-  // how a collapsed page end is marked, ScribbleArea::CollapseCue: 0 not at all, 1 fade, 2 torn edge, 3
-  //  dashed fold line.  No preference for it: the alternatives are there to compare
-  cfg["collapsePageCue"] = 1;
+  // how a collapsed page end is marked, ScribbleArea::CollapseCue: 0 not at all, 1 folded underneath,
+  //  2 turned-up corner, 3 wavy edge, 4 expand button
+  cfg["collapsePageCue"] = 4;
   // reflow w/ insert space tool ... always does live reflow now
   cfg["reflow"] = 1;
   cfg["separatorEndsReflow"] = 1;
