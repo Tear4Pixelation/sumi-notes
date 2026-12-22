@@ -902,6 +902,9 @@ Page* ScribbleDoc::generatePage(int where, const PageProperties* props) const
   Page* newPage = NULL;
   Page* refPage = document->numPages() > 0 ?
       document->pages[std::max(0, std::min(where, document->numPages()-1))] : NULL;
+  // Page::unload() drops ruleNode but keeps isCustomRuling: load the page again before its ruling is copied
+  if(!props && refPage && refPage->isCustomRuling && (!refPage->ensureLoaded(false) || !refPage->ruleNode))
+    refPage = NULL;
   if(props)
     newPage = new Page(*props);
   // if page that will preceed page being inserted has custom ruling, duplicate it

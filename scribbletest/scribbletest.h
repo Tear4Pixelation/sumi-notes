@@ -95,6 +95,7 @@ public:
   int collapsePressTest();
   int collapseZoomTest();
   int pageExtentsTest();
+  int unloadedRulingTest();
   int fitSnapPageTest();
   // an arrow popup opened from the selection popup keeps its content inside its background wherever the
   //  selection popup sits, including where either one has to be moved to stay on screen

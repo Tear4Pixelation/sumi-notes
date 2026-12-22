@@ -3454,6 +3454,34 @@ int ScribbleTest::collapseZoomTest()
 // The page extents cache (docs/agent/paper.md, "Page extents cache"): with it a reopened notebook is laid out
 //  in full before any page but the visible ones is loaded; without a valid one pages are measured, never
 //  guessed.  Also what marks a collapsed page, and where that must not show up.
+// The ghost page copies the last page's custom ruling, and every preference change rebuilds it.  The last page
+//  may have been loaded and unloaded again (idle measuring, the memory limit): this used to crash, reading the
+//  ruleNode that Page::unload() had dropped.
+int ScribbleTest::unloadedRulingTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const std::string& what) {
+    if(!ok) { ++nbad; printf("FAIL: unloaded ruling: %s\n", what.c_str()); }
+  };
+  const std::string file = outPath + "/unloaded_ruling_out.svgz";
+  scribbleDoc->newDocument();
+  scribbleDoc->newPage();
+  scribbleDoc->newPage();
+  scribbleDoc->document->pages.back()->ruleNode->removeClass("write-std-ruling");
+  scribbleDoc->saveDocument(file.c_str());
+  scribbleDoc->openDocument(file.c_str());
+  Page* last = scribbleDoc->document->pages.back();
+  check(last->ensureLoaded(false) && last->isCustomRuling, "the last page has a custom ruling");
+  last->unload();
+  check(last->isCustomRuling && !last->ruleNode, "an unloaded page keeps the flag and drops the ruling");
+  scribbleDoc->ghostPage.reset(new Page(PageProperties(100, 100, 0, 0, 0)));
+  scribbleDoc->updateGhostPage();
+  Page* ghost = scribbleDoc->ghostPage.get();
+  check(ghost && ghost->isCustomRuling && ghost->ruleNode, "the ghost page copies the ruling of an unloaded page");
+  scribbleDoc->newDocument();
+  return nbad;
+}
+
 int ScribbleTest::pageExtentsTest()
 {
   int nbad = 0;
@@ -9798,6 +9826,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += currentPageTest();
   nUnitFailed += collapsePressTest();
   nUnitFailed += collapseZoomTest();
+  nUnitFailed += unloadedRulingTest();
   nUnitFailed += pageExtentsTest();
   nUnitFailed += fitSnapPageTest();
   nUnitFailed += arrowPopupTest();
