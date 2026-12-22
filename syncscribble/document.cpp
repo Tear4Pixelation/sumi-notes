@@ -989,6 +989,16 @@ bool Document::checkAndClearErrors()
   return false;
 }
 
+unsigned int Document::hiddenLayersKey() const
+{
+  unsigned int key = 0;
+  for(const LayerInfo& layer : layers.layers) {
+    if(layer.hidden)
+      key = (key ^ (unsigned int)(layer.id + 1))*16777619u + 1;
+  }
+  return key;
+}
+
 bool Document::isModified() const
 {
   if(dirtyCount != 0)

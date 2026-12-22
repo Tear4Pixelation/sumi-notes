@@ -594,6 +594,91 @@ void ScribbleTest::benchTest()
     benchMem("after_big_reload");
   }
 
+  // Collapsed page ends (collapsePageEnds) in a notebook of partly written pages, scrolled from top to bottom
+  //  twice, opened anew each time.  The second time what was measured the first time is remembered
+  //  (PageExtentCache).  *_layout_changes counts the frames in which a page other than one leaving focus
+  //  changed its height, *_opened_loaded the pages loaded by opening alone
+  {
+    const std::string partsvgz = dir + "/parts.svgz";
+    const std::string prevDir = UndoPersist::dir;
+    const bool prevEnabled = UndoPersist::enabled;
+    UndoPersist::dir = dir + "/undo-history/";
+    UndoPersist::enabled = true;
+    scribbleDoc->newDocument();
+    for(int ii = 1; ii < npages; ++ii)
+      scribbleDoc->newPage();
+    for(int ii = 0; ii < npages; ++ii) {
+      Page* page = scribbleDoc->document->pages[ii];
+      const int lines = 3 + (ii*7) % 17;
+      for(int line = 0; line < lines; ++line) {
+        for(int word = 0; word < 12; ++word) {
+          Path2D ink;
+          for(int point = 0; point < 60; ++point) {
+            Point at(60 + 50*word + 0.7*point, 45 + 40*line + 9*std::sin(point*0.4 + word));
+            if(point) ink.lineTo(at); else ink.moveTo(at);
+          }
+          SvgPath* node = new SvgPath(ink);
+          node->setAttr<color_t>("fill", Color::NONE);
+          node->setAttr<color_t>("stroke", Color::BLACK);
+          node->setAttr<float>("stroke-width", 1.5f);
+          page->addStroke(new Element(node));
+        }
+      }
+    }
+    scribbleDoc->saveDocument(partsvgz.c_str());
+    scribbleDoc->newDocument();
+    removeFile(UndoPersist::sidecarPath(partsvgz));
+    ScribbleApp::cfg->set("collapsePageEnds", 1);
+    scribbleMode->setMode(MODE_PAN);
+    for(const char* pass : {"collapse_first", "collapse_again"}) {
+      const std::string name = pass;
+      t0 = benchNowMs(); c0 = benchCpuMs();
+      scribbleDoc->openDocument(partsvgz.c_str());
+      scribbleArea->gotoPos(0, Point(-10, -10));
+      benchFullFrame();
+      benchTotal(name + "_open", t0, c0);
+      auto loadedPages = [&]() {
+        int loaded = 0;
+        for(Page* page : scribbleDoc->document->pages) loaded += page->loadStatus != Page::NOT_LOADED;
+        return loaded;
+      };
+      benchOut((name + "_opened_loaded").c_str(), loadedPages(), "count");
+      std::vector<double> frames;
+      int layoutChanges = 0;
+      const int last = scribbleDoc->document->numPages() - 1;
+      const int step = 120;  // a wheel notch
+      t0 = benchNowMs(); c0 = benchCpuMs();
+      for(int ii = 0; ii < 100000 && scribbleArea->getCurrPageNum() < last; ++ii) {
+        std::vector<Dim> before;
+        for(Page* page : scribbleDoc->document->pages) before.push_back(scribbleArea->pageLayoutHeight(page));
+        auto expandedBefore = scribbleArea->expandedPages;
+        double f0 = benchNowMs();
+        scribbleArea->scrollBy(0, -step);
+        benchFrame();
+        frames.push_back(benchNowMs() - f0);
+        bool changed = false;
+        for(int jj = 0; jj <= last; ++jj) {
+          Page* page = scribbleDoc->document->pages[jj];
+          changed = changed || (!expandedBefore.count(page->uid) && before[jj] != scribbleArea->pageLayoutHeight(page));
+        }
+        layoutChanges += changed;
+      }
+      benchTotal(name + "_scroll", t0, c0);
+      benchOut((name + "_scroll_frames").c_str(), frames.size(), "count");
+      benchStats((name + "_scroll_frame").c_str(), frames);
+      benchOut((name + "_layout_changes").c_str(), layoutChanges, "count");
+    }
+    ScribbleApp::cfg->set("collapsePageEnds", 0);
+    scribbleDoc->newDocument();
+    if(!getenv("SUMI_BENCH_KEEP")) {
+      UndoPersist::documentDeleted(partsvgz);
+      removeFile(partsvgz);
+    }
+    UndoPersist::dir = prevDir;
+    UndoPersist::enabled = prevEnabled;
+    scribbleMode->setMode(MODE_STROKE);
+  }
+
   // PDF import: a generated vector PDF, rasterized at the default resolution
   if(PdfImport::isAvailable()) {
     // SUMI_BENCH_PDF_PAGES for a longer import; the metric keeps its name

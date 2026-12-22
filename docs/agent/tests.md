@@ -182,6 +182,16 @@ text fragment both fail it.
   a lone finger (touch pans) pressed on a collapsed page expands it with that page, the page above and the
   point under the finger unmoved to within 1 px; the same press then pans by exactly its travel; a press on a
   page with nothing collapsed changes nothing.
+- `ScribbleTest::collapseZoomTest()` - no page in the view shrinks through Ctrl+wheel, the zoom buttons, the
+  zoom field, fit width and a pinch ended each way (release, one finger first, cancel). **Runs on page 21**: the
+  bug it pins grows with the distance from the document's top and does not show on the first pages. The page
+  under the middle of the view is judged even when it is no longer in view, because shrinking is what takes it
+  out of view. During a pinch, pages that leave the view keep their height too.
+- `ScribbleTest::pageExtentsTest()` - the page extents cache ([paper.md](paper.md#page-extents-cache)): a
+  reopened notebook knows every height with only the visible pages loaded, scrolling it changes no height,
+  damaged/stale/missing sidecars are measured instead, hidden layers, edits, rename and delete; and the marks
+  on a collapsed page: on it, not on a whole page or a thumbnail. Every remembered height is compared with
+  one measured from the loaded page. It turns `undoPersistSteps` off and closes the sidebar: both load pages.
 
 - `ScribbleTest::fitSnapPageTest()` - a zoom snap (pinch `roundZoom` and Ctrl+wheel `wheelZoomFinish`, both
   layouts) keeps the page at the middle current when the fingers are over the next page, scrolling under
@@ -425,7 +435,9 @@ generated page of 300 handwritten words, drawn through the real input path, then
 all of it, zoom, goto page, pen move latency on a full page (mean/p95/max per event, the event plus its frame),
 rect select / select all / move / undo / redo / delete, stroke and free erasers, 240 px page thumbnails, save
 and load as .html and .svgz, PDF import of a generated vector PDF (`SUMI_BENCH_PDF_PAGES`, default 2) and
-scrolling through it (`SUMI_BENCH_PDF_PACED=1` adds `pdf_paced_scroll_frame`: a fresh import scrolled with 150 ms
+scrolling through it, a notebook of partly written pages scrolled with collapsed page ends on, first without and
+then with a page extents cache (`collapse_first_*`, `collapse_again_*`: open, pages loaded by opening, frame
+times, `_layout_changes` = frames in which a page changed its height; `SUMI_BENCH_PDF_PACED=1` adds `pdf_paced_scroll_frame`: a fresh import scrolled with 150 ms
 idle before each step, where decoding ahead has time to work), startup to first
 frame, and VmRSS/VmHWM at several points (plus `heap_*`, glibc's live heap `mallinfo2().uordblks`: RSS
 keeps the pages of freed memory, so a smaller heap may only show there). Each total also has a `_cpu` twin (main thread CPU time).
