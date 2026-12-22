@@ -15,7 +15,7 @@ Ctrl+wheel zoom all work, and the QML toolbar follows tool changes the core make
 ```
 cd syncscribble
 make mupdf-submodules     # once: mupdf and the five of its submodules that are built
-../tools/build-gate.sh make QT_HOST=1 DEBUG=1 USE_SYSTEM_SDL=1 -j8 corelib   # -> QtHostDebug/libsumicore.a
+make QT_HOST=1 DEBUG=1 USE_SYSTEM_SDL=1 -j8 corelib   # -> QtHostDebug/libsumicore.a (agents: through Hashiru's run_job)
 cmake -S ../sumi-qt -B ../sumi-qt/build && cmake --build ../sumi-qt/build
 AGENT_DISPLAY_APP=/path/to/wrapper.sh ../tools/agent-display.sh run -- --library=/some/scratch/lib
 ```

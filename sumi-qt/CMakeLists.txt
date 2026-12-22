@@ -1,8 +1,9 @@
 # Sumi on Qt Quick - the spike (docs/agent/qt-spike.md).
 # The C++ core is built by syncscribble's Makefile as a static library first:
-#   cd syncscribble && ../tools/build-gate.sh make QT_HOST=1 DEBUG=1 USE_SYSTEM_SDL=1 PDF_IMPORT=0 corelib
+#   cd syncscribble && make QT_HOST=1 DEBUG=1 USE_SYSTEM_SDL=1 PDF_IMPORT=0 corelib
 # then this project links it:
-#   cmake -S sumi-qt -B sumi-qt/build && ../tools/build-gate.sh cmake --build sumi-qt/build
+#   cmake -S sumi-qt -B sumi-qt/build && cmake --build sumi-qt/build
+# (agents run both through Hashiru's run_job)
 cmake_minimum_required(VERSION 3.21)
 project(SumiQt LANGUAGES C CXX)
 # iOS: ios/iosplatform.mm (UIKit safe area, window controls, status bar appearance)

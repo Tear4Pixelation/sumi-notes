@@ -26,11 +26,12 @@ description: How we work when the user hands over a list of features to implemen
      files, and take a screenshot only when the result must be seen (blind and scripted).
    - Ask for a terse final report: what changed, files, how verified, open issues. No diffs.
    - Don't re-verify what a subagent already verified; don't poll - wait for notifications.
-5. **Build sparingly, and only through the gate.** The user's PC cannot take many
+5. **Build sparingly, and only through Hashiru.** The user's PC cannot take many
    subagents compiling at once. Batch edits, build when a chunk is done (not after every
-   change), and never run bare `make`/`./gww`: use `tools/build-gate.sh make ...` (from
-   `syncscribble/`). It caps all agents together at 90% CPU / 80% RAM and queues builds
-   beyond 2 at a time - if it prints "queued", just wait. Tell every subagent this.
+   change), and never run bare `make`/`./gww` in a shell: run them with the Hashiru MCP
+   tool `run_job` (from `syncscribble/`), which keeps all agents within the CPU/RAM budget
+   the user sets; pick `-j` with `get_budget`. A job reported as paused was paused by the
+   user: wait for it. Tell every subagent this.
 6. **Verify** per CLAUDE.md: tests that fail against the broken code, a screenshot of the
    result for UI work, and update the matching `docs/agent/*.md` for non-obvious decisions.
 7. **Integrate.** Each subagent commits on its worktree branch. Merge branches one at a time

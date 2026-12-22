@@ -42,7 +42,7 @@ done
 extra="--updateCheck=0 $*"
 
 app="$APP_DIR/$build/Sumi"
-[[ -x "$app" ]] || { echo "no binary at $app - build it first (from syncscribble/: ../tools/build-gate.sh make USE_SYSTEM_SDL=1 BENCH=1)" >&2; exit 1; }
+[[ -x "$app" ]] || { echo "no binary at $app - build it first (from syncscribble/: make USE_SYSTEM_SDL=1 BENCH=1)" >&2; exit 1; }
 # the test modes exist only with SCRIBBLE_TEST (basics.h: not in a plain NDEBUG Release build) - without
 #  them --perftest/--benchtest are ignored and every run would just time out
 grep -qa "is not a valid test mode" "$app" || { echo "$app has no test modes compiled in - use a BENCH=1 (or DEBUG=1) build" >&2; exit 1; }

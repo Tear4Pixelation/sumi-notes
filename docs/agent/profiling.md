@@ -11,7 +11,7 @@ sanitizer runtime at the top of every profile.
 
 ```
 cd syncscribble
-../tools/build-gate.sh make USE_SYSTEM_SDL=1 DEBUG=0 PROFILE=1 BUILDDIR=Profile
+make USE_SYSTEM_SDL=1 DEBUG=0 PROFILE=1 BUILDDIR=Profile      # agents: through Hashiru's run_job
 cp -r ../scribbleres/fonts Profile/      # as for Release
 ```
 
