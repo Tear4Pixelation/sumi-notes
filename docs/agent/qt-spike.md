@@ -371,8 +371,11 @@ centre.
   overridden to act on the Qt window.
 - **Menus** (`MenuPopup`/`MenuGroup`/`MenuItemDelegate`, contents in `EditorMenus.qml`) are Hiki's menu:
   connected group surfaces (outer corner 16, inner 8), 48 items, trailing shortcut, `chevron_right`
-  submenu opened beside its item inside the same popup (flipped when it does not fit), danger items in
-  `error`. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
+  submenu opened beside its item inside the same popup, danger items in
+  `error`. A right-aligned menu opens submenus to the left first, others to the right first, and the submenu
+  slides up to stay in the window: the menu itself must never move. `openSubmenu()` lays the submenu out
+  *before* picking the side - measured empty it seemed to fit on the right, the popup's margins then shoved the
+  menu left, and a click on Export landed on Export PDF. Entries whose action the core lacks are dropped when the menu opens. The popup is modal with
   `dim: false` so the closing press does not reach the canvas; Escape is a window `Shortcut` while open.
 - **Selection popup**: QML draws `SelectionBar` where `SumiHost::selectionPopup` says, flipped and clamped
   into the canvas. **Visibility is derived, not opened and closed (2026-12-11, the user's rule): the bar shows
