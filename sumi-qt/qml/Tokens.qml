@@ -38,9 +38,9 @@ QtObject {
     readonly property color menuText: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurface
     readonly property color menuIcon: vibrant ? MaterialColors.onTertiaryContainer : MaterialColors.onSurfaceVariant
     readonly property color menuDanger: MaterialColors.error
-    // top app bar (holds the tabs): no container, the window's surface - the canvas color, so bar and
-    //  floating toolbars sit on one plane instead of a dark band (user: the darker bar "didn't seem quite
-    //  right"), and the frame's while the sidebar is pinned
+    // top app bar (holds the tabs): lifted off the canvas (user, 2026-12-22; a bar darker than it "didn't seem
+    //  quite right"), as M3's app bar with content under it, and one surface with the pinned sidebar's frame
+    readonly property color topBarContainer: windowFrame
     readonly property color iconOnTopBar: MaterialColors.onSurfaceVariant         // trailing icons
     readonly property color leadingIconOnTopBar: MaterialColors.onSurface         // Home
     // tabs are joined surfaces like the toolbars: the open ones quiet, the active one in the toolbar's color

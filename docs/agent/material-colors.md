@@ -53,7 +53,8 @@ is the content's own color at 0.08 hovered, 0.10 focused or pressed; disabled co
 content dims, never the row it sits on. Text fields: caret `primary` (`TextCaret.qml`, `error` in a field
 showing one), selection `primary` at 0.4 behind text that keeps its color.
 
-**The canvas around the pages** (`Tokens.canvas`, also the top bar over it) is `surfaceDim`. In dark that is
+**The canvas around the pages** (`Tokens.canvas`) is `surfaceDim`; the top bar over it is lifted to
+`surfaceContainer` (`Tokens.topBarContainer`, user 2026-12-22), Compose's app bar with content scrolled under it. In dark that is
 the value of `surface`, Scaffold's container; in light `surface` is almost white (1.05:1 to paper) and the
 page, whose shadow falls only right and down, lost its left edge; `surfaceDim` gives 1.40:1. The core draws it:
 `SumiHost::setCanvasBackground(dark, light)` writes `ScribbleArea::BACKGROUND_COLOR_DARK/LIGHT`, `loadConfig()`
@@ -89,7 +90,7 @@ Not plain roles, on purpose:
 ## Tests
 
 `scribbletest/canvasbackgroundtest.sh SUMIQT DOCUMENT` runs the app on the agent display and compares pixels
-around the page with the top bar's: both themes, both split panes, after switching the theme in Settings,
+around the page with `surfaceDim`, and checks that the top bar differs: both themes, both split panes, after switching the theme in Settings,
 Invert Colors. All six comparisons fail on the core's own greys.
 
 
@@ -99,7 +100,7 @@ distinguishes, plus black, white and gray) and 6 contrast levels. **The values c
 TypeScript** (`bun scribbletest/materialcolor_ref.ts`), never from this port; regenerate them only after a
 submodule update. `./materialcolortest scribbletest/materialcolor_ref.txt 2021` compares the 2021 colors and
 must fail. It also checks the contrast of the role pairs `Tokens.qml` makes and prints them for both specs.
-Lowest, in light: an icon on the canvas (top bar) 4.58, toolbar icons, tab and secondary menu text 4.97 (was
+Lowest, in light: toolbar icons, tab and secondary menu text 4.97 (was
 7.24); outlines 3.03 on the canvas, 3.30 elsewhere. All pass 4.5 for text and 3 for graphics at rest. Under a
 hover or press layer light text drops to 4.06 at worst (Material's own pairs do); the check asks 3 there.
 
