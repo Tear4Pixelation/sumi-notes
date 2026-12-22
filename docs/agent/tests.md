@@ -30,6 +30,10 @@ changes keeping the red handle's phase (`setPitchesAbout`) and the coordinate sy
 (step of 2 cells, y up, clipping; each mutation-checked), is
 tested the same way in `scribbletest/regiontest.cpp` (`runRegionTests()`; command in its header).
 
+The Qt UI's Material color roles (the 2025 spec port against values from Google's TypeScript, and contrast) are
+in `scribbletest/materialcolortest.cpp` (standalone only; command in its header) - see
+[material-colors.md](material-colors.md#tests).
+
 The crop dialog's shape math (rounded outlines, the nonzero coverage mask, the `__crop` format) is in
 `scribbletest/cropshapetest.cpp` (`runCropShapeTests()`, standalone; command in its header), and
 `ScribbleTest::imageCropTest()` covers the kept original through save and load and Edit Image as one undo

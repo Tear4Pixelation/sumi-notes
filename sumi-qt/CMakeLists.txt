@@ -43,7 +43,9 @@ file(GLOB MCU_SOURCES
   "${MCU_DIR}/cpp/temperature/*.cc" "${MCU_DIR}/cpp/quantize/lab.cc"
   "${MCU_DIR}/cpp/utils/*.cc")
 list(FILTER MCU_SOURCES EXCLUDE REGEX "_test\\.cc$")
-add_library(materialcolor STATIC ${MCU_SOURCES})
+# plus Sumi's Qt-free layer on it: the role list, and the 2025 color spec the C++ port lacks
+#  (docs/agent/material-colors.md)
+add_library(materialcolor STATIC ${MCU_SOURCES} materialroles.cpp colorspec2025.cpp)
 target_include_directories(materialcolor PUBLIC "${MCU_DIR}")
 target_include_directories(materialcolor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/absl-shim")
 # temperature_cache.h uses std::optional without including <optional> (upstream; it compiles there by

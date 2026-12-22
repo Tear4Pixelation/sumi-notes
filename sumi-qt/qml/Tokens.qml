@@ -3,8 +3,8 @@ import QtQuick
 import Sumi
 
 // The Qt UI's design tokens.  Colors are Material 3 roles only, generated from a seed by MaterialColors
-//  (material-color-utilities, 2021 color spec); a component token here names the role it takes, never a
-//  hex value.  Moving to the 2025 spec changes the generated values, not these names.
+//  (Google's 2025 color spec, materialroles.h); a component token here names the role it takes, never a
+//  hex value.
 // Shapes, sizes and motion are Hiki's floating toolbar (Hiki: hiki/docs/ui-formatting-bar.md,
 //  editor/FormattingBar.kt): M3 Expressive floating toolbars, 48 high instead of 64, joined like
 //  segmented buttons where they meet.

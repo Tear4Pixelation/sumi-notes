@@ -322,9 +322,8 @@ The look is **Hiki's formatting bar** (user decision; Hiki repo `hiki/docs/ui-fo
 
 **Colors are Material 3 roles from the start** (user decision 2026-12-08): `MaterialColors`
 (`materialcolors.h/.cpp`, a C++ QML singleton) generates every role of a `DynamicScheme` with Google's
-material-color-utilities (submodule `material-color-utilities/`, C++ port, **2021 color spec** - the C++
-port has no 2025 spec; that port is the separate low-priority roadmap item, and it changes values, not
-role names). Inputs: seed (Sumi's accent `#2EA3CF` until the seed is decided), dark (true; not yet tied
+material-color-utilities (submodule `material-color-utilities/`, C++ port) and, since 2026-12-22, Sumi's
+port of its **2025 color spec** - see [material-colors.md](material-colors.md). Inputs: seed (Sumi's accent `#2EA3CF` until the seed is decided), dark (true; not yet tied
 to the core's uiTheme), variant (TonalSpot), contrast (0). `Tokens.qml` holds every size and maps each
 component color onto a role, Hiki's way: vibrant = `tertiaryContainer` bar with `tertiary` selected,
 standard (default since 2026-12-08, user: the toolbars a plain surface like the tab row) =
@@ -335,7 +334,8 @@ only for neutral tonal parts, tertiary only for search hits. The toolbars sit `t
 the top bar. No hex value in QML.
 
 - The library builds as the `materialcolor` static target: cam, contrast, dislike, dynamiccolor,
-  palettes, scheme, temperature, plus `quantize/lab.cc` (LabFromInt). `utils.cc` includes **abseil** for one
+  palettes, scheme, temperature, plus `quantize/lab.cc` (LabFromInt) and Sumi's `materialroles.cpp` and
+  `colorspec2025.cpp`. `utils.cc` includes **abseil** for one
   call (`HexFromArgb`); `sumi-qt/absl-shim/` provides exactly that, on the target's include path only, so
   no platform needs abseil. Arch has abseil headers in `/usr/include` - the shim wins because `-I` comes
   first; `g++ -H` on `utils.cc` shows which one is used. `temperature_cache.h` lacks

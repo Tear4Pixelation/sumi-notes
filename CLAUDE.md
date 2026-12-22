@@ -47,7 +47,7 @@ The main application lives in `syncscribble/`. Everything else is a git submodul
 - `pugixml`, `stb`, `miniz` - vendored XML, image, and compression libraries
 - `SDL` - platform layer (uses branches `write-linux`/`write-mac`/`write-win`, not upstream master - see per-platform build steps below)
 - `mupdf` - PDF reader used for PDF import; compiled inline rather than linked (see `syncscribble/mupdf.mk`)
-- `material-color-utilities` - Google's Material color library (upstream, not a fork); only the Qt frontend (`sumi-qt/`) uses it, for Material 3 color roles (C++ port, 2021 spec)
+- `material-color-utilities` - Google's Material color library (upstream, not a fork); only the Qt frontend (`sumi-qt/`) uses it, for Material 3 color roles (its C++ port has only the 2021 spec; the 2025 spec is ported in `sumi-qt/colorspec2025.cpp`)
 
 Because everything is included via `../` relative paths in the Makefile, always run builds from `syncscribble/`, and clone with `git clone --recurse-submodules`.
 
@@ -154,6 +154,7 @@ relevant file before changing that area.
 - [crash-journal.md](docs/agent/crash-journal.md) - unsaved edits journaled 2 s after each change (changed pages as snapshots + manifest with page order, config and the undo history), replayed on the next open after a crash/kill, removed by a full save; fingerprint-keyed like the undo sidecar
 - [ios-build.md](docs/agent/ios-build.md) - manual iOS workflow, ad hoc signing secrets set up from Linux, installing on the iPad
 - [qt-spike.md](docs/agent/qt-spike.md) - Qt Quick frontend spike (`sumi-qt/`): core built as `libsumicore.a` (`make QT_HOST=1 corelib`), drawn into Qt's GL frame, plain-type `qthost_api.h` boundary, M3E toolbar in QML with Material color roles (`MaterialColors`), skipped modal dialogs, run with `QT_QPA_PLATFORM=xcb` in the agent display
+- [material-colors.md](docs/agent/material-colors.md) - the Qt UI's Material color roles: C++ port of Google's 2025 color spec (`sumi-qt/colorspec2025.cpp`, phone platform), the 2021/2025 switch `ACTIVE_COLOR_SPEC`, expected values from upstream's TypeScript, contrast of the pairs in use, what ugui would need
 
 Other design documents at the repo root: `SHAPES_SPEC.md`, `COLORS_SPEC.md`, `COLORS_HANDOFF.md`,
 `LAYERS_INVESTIGATION.md`, `SIDEBAR_SPEC.md`, `JAGGED_STROKES.md`.
