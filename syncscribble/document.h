@@ -110,4 +110,11 @@ public:
   Document::loadresult_t loadBgzDoc(IOStream* instrm);
   const char* fileName() const { return blockStream ? blockStream->name() : ""; }
   void checkMemoryUsage(int currpage);
+
+  // --- page extents (Page::contentExtent(), PageExtentCache) ---
+  // identifies which layers are hidden: their content has no bounds
+  unsigned int hiddenLayersKey() const;
+  std::string fileFingerprint;  // UndoPersist::fingerprint() of the file as opened or last saved
+  bool extentsUsed = false;  // the layout asked for extents, so they are worth keeping
+  bool extentsUnsaved = false;  // measured something the sidecar does not have
 };

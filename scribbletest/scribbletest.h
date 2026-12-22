@@ -93,6 +93,8 @@ public:
   // collapsed page ends: a finger pressed on a collapsed page expands it with the view held still, a pan
   //  from that press still pans, and a press on a page with nothing collapsed changes nothing
   int collapsePressTest();
+  int collapseZoomTest();
+  int pageExtentsTest();
   int fitSnapPageTest();
   // an arrow popup opened from the selection popup keeps its content inside its background wherever the
   //  selection popup sits, including where either one has to be moved to stay on screen

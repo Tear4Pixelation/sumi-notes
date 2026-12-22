@@ -23,6 +23,7 @@ SOURCES = \
   syncundo.cpp \
   undopersist.cpp \
   crashjournal.cpp \
+  pageextents.cpp \
   atomicfile.cpp \
   selection.cpp \
   smartscale.cpp \

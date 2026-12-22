@@ -29,6 +29,19 @@ public:
 // 1 page = 1 <svg> node
 class Document;
 
+// What the layout needs to know about a page's content to collapse its empty end (ScribbleArea), kept while
+//  the page is not loaded and across sessions (PageExtentCache).  Page::contentExtent() is the way to it
+struct PageExtent
+{
+  bool known = false;
+  bool fromCache = false;  // read from the sidecar, not yet compared with the loaded page
+  bool imageBackground = false;
+  unsigned int revision = 0;  // the Page::revision measured
+  unsigned int layersKey = 0;  // Document::hiddenLayersKey() then: hidden layers have no bounds
+  Dim bottom = 0;  // of the lowest content, 0 on an empty page
+  Dim yRuling = 0;  // a page that was never loaded does not know its ruling
+};
+
 class Page {
 public:
   PageProperties props;
@@ -71,6 +84,12 @@ public:
   unsigned int uid = nextUid();
   static unsigned int nextUid() { static unsigned int lastUid = 0; return ++lastUid; }
   //int autoSavedDirtyCount = NOT_AUTO_SAVED;  // dirtyCount value of last autosave
+  // see contentExtent(); written here and by PageExtentCache only
+  PageExtent extent;
+  // The page's content extent, or NULL if it is not known without loading the page.  Never loads it: a
+  //  loaded page is measured (once per revision), an unloaded one answers from when it was last loaded or
+  //  from the document's cache
+  const PageExtent* contentExtent();
   int blockIdx = -1;
   std::string fileName;
   std::string autoSaveFileName;

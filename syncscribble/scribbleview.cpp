@@ -157,6 +157,7 @@ void ScribbleView::zoomBy(Dim s, Dim px, Dim py)
 // set new zoom value, centered at point px, py
 void ScribbleView::zoomTo(Dim newZoom, Dim px, Dim py)
 {
+  ViewChange change(this);
   Point p0 = screenToDim(Point(px, py));
   setZoom(newZoom);
   // change origin so that screen point (px, py) corresponds to
@@ -167,6 +168,7 @@ void ScribbleView::zoomTo(Dim newZoom, Dim px, Dim py)
 
 void ScribbleView::zoomIn()
 {
+  ViewChange change(this);
   if(mZoom != zoomSteps[zoomStepsIdx])
     roundZoom(getViewWidth()/2, getViewHeight()/2);
   if(zoomStepsIdx < NUM_ZOOM_STEPS-1)
@@ -175,6 +177,7 @@ void ScribbleView::zoomIn()
 
 void ScribbleView::zoomOut()
 {
+  ViewChange change(this);
   if(mZoom != zoomSteps[zoomStepsIdx])
     roundZoom(getViewWidth()/2, getViewHeight()/2);
   if(zoomStepsIdx > 0)
@@ -406,6 +409,7 @@ void ScribbleView::panZoomMove(const InputEvent& event, int prevpoints, int next
     return;
 
   if(npoints >= 2 && nextpoints < 2) {
+    ViewChange change(this);
     pinchZooming = false;
     showFitHint(false);
     if(mZoom != initPanZoom)
@@ -425,8 +429,8 @@ void ScribbleView::panZoomMove(const InputEvent& event, int prevpoints, int next
       return;
     }
     if(ABS(newPointerDist - prevPointerDist) >= TOUCH_TOLERANCE) {
+      pinchZooming = true;  // before the first step: what it holds back must not run for that one either
       zoomBy(newPointerDist / prevPointerDist, com.x, com.y);
-      pinchZooming = true;
       prevPointerDist = newPointerDist;
       // while the fingers are still down: "Fit" if letting go here would snap to fit width
       showFitHint(nearFitWidth());
@@ -458,6 +462,7 @@ void ScribbleView::panZoomFinish(const InputEvent& event)
   showFitHint(false);
   // any zooming prevents clicking or kinetic scroll
   if(mZoom != initPanZoom) {
+    ViewChange change(this);
     roundZoom(prevPointerCOM.x, prevPointerCOM.y);
     return;
   }
@@ -507,6 +512,7 @@ void ScribbleView::panZoomFinish(const InputEvent& event)
 
 void ScribbleView::panZoomCancel()
 {
+  ViewChange change(this);
   pinchZooming = false;
   showFitHint(false);
   if(mZoom != initPanZoom)

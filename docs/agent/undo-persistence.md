@@ -46,6 +46,9 @@ The most recent undo (and redo) steps of a document survive saving, closing and 
   wrong element.
 - **Cleanup**, at most once a run on the first save: sidecars not rewritten for 60 days, leftover
   `.tmp`/`.sumi-tmp` files, then the oldest until the folder is under 64 MB.
+- **`.extents` files in the same folder** are the page extents cache (`pageextents.cpp`,
+  [paper.md](paper.md#page-extents-cache)): same key, fingerprint, and moved, deleted and cleaned up by the
+  same functions. They are independent: either may be missing or dropped without the other.
 - **Sync**: while a doc has a `ScribbleSync` (a shared session), nothing is persisted and its sidecar is
   removed - the history then holds peers' items, and a session re-sends the whole history when it
   starts, so a persisted copy would send them back later as ours. A restored history in a document that
