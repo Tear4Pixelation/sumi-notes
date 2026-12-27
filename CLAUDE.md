@@ -19,8 +19,9 @@ English text, so a renamed `_()` string must change in `scribbleres/strings/stri
 
 **Deliberately still "Write"** - each is identity or storage, and renaming it strands data or breaks upgrades:
 the config file on Windows/Android/iOS (`write.xml`, `.write.xml`), the `.write-library`
-marker, every `write-*` class and `text/writeconfig` inside documents, the Android package
-`com.styluslabs.writeqt` (and its Java folder) plus the app-private fallback library `files/Write/`, the
+marker, every `write-*` class and `text/writeconfig` inside documents, the Android Java package
+`com.styluslabs.writeqt` (class names only; the app id is `de.gipflig.sumi`, in `build.gradle` and
+`ANDROID_APP_ID`) plus the app-private fallback library `files/Write/`, the
 `"styluslabs"` salt in sync password hashing (protocol), the `write-*` SDL branches, `xcode/Write`, and the
 WiX component ids / `Software\Stylus Labs\Write` registry key. The default *new* library is `Documents/Sumi/`;
 existing installs keep theirs because `libraryPath` is saved. On Linux/macOS the config moved to

@@ -5,7 +5,8 @@ android {
     compileSdkVersion 30
     namespace 'com.styluslabs.writeqt'
     defaultConfig {
-        applicationId "com.styluslabs.writeqt"
+        // also ANDROID_APP_ID in ../androidhelper.h; namespace is only the Java package
+        applicationId "de.gipflig.sumi"
         versionCode 24
         versionName "3.0.24"
         // SDK 18 for GLES 3.0 (linking fails for ES3.1 fns for armv7), SDK 21 for GLES 3.1

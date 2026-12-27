@@ -105,7 +105,7 @@ void DocumentList::createUI()
   privateDirBtn = createMenuItem("Android/data");
   privateDirBtn->onClicked = [this]() {
     const char* appstorage = SDL_AndroidGetExternalStoragePath();
-    setCurrDir(appstorage ? appstorage : "/sdcard/Android/data/com.styluslabs.writeqt/files");
+    setCurrDir(appstorage ? appstorage : "/sdcard/Android/data/" ANDROID_APP_ID "/files");
   };
   driveMenu->addItem(privateDirBtn);
 #endif
@@ -569,7 +569,7 @@ void DocumentList::setCurrDir(const char* path)
 #elif PLATFORM_ANDROID
   drivesBtn->setVisible(!breadCrumbs.back()->isVisible());
   if(drivesBtn->isVisible())
-    privateDirBtn->setChecked(StringRef(currDir.c_str()).contains("Android/data/com.styluslabs.writeqt"));
+    privateDirBtn->setChecked(StringRef(currDir.c_str()).contains("Android/data/" ANDROID_APP_ID));
     //sharedDirBtn->setChecked(!privateDirBtn->isChecked());
 #endif
 

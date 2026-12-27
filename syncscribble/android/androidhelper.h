@@ -4,6 +4,10 @@
 #include <string>
 #include <vector>
 
+// must match applicationId in android/app/build.gradle (the Java package, com.styluslabs.writeqt, is separate:
+//  it is only a class name, which JNI lookups depend on)
+#define ANDROID_APP_ID "de.gipflig.sumi"
+
 class ScribbleApp;
 
 class AndroidHelper

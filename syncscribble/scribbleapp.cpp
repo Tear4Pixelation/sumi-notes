@@ -70,7 +70,7 @@ ScribbleApp::ScribbleApp(int argc, char* argv[])
 #if PLATFORM_ANDROID
   const char* appstorage = SDL_AndroidGetExternalStoragePath();
   if(!appstorage)
-    appstorage = "/sdcard/Android/data/com.styluslabs.writeqt/files";  // prevent crash
+    appstorage = "/sdcard/Android/data/" ANDROID_APP_ID "/files";  // prevent crash
   docRoot = "/sdcard/styluslabs/write/";
   // can't seem to move files into app storage on Android 11, so trash folder needs to be outside it
   tempPath = "/sdcard/styluslabs/.temp/";
@@ -390,7 +390,7 @@ void ScribbleApp::init()
   //  files permission or reset to Android/data app folder
   const char* currfolder = cfg->String("currFolder");
   if(!hasAndroidPermission()) {
-    if(!StringRef(currfolder).contains("com.styluslabs.writeqt") && !requestAndroidPermission()) {
+    if(!StringRef(currfolder).contains(ANDROID_APP_ID) && !requestAndroidPermission()) {
       cfg->set("currFolder", docRoot.c_str());
       cfg->set("reopenLastDoc", false);  // prevent opening of document from changing currFolder
       openOrCreateDoc();  // showing dialog prevents delayedShowDocList from working
@@ -941,7 +941,7 @@ bool ScribbleApp::sdlEventHandler(SDL_Event* event)
         auto choice = messageBox(Question, _("Leave a review?"),
             _("You can support the development of Sumi by leaving a review."), {_("OK"), _("Cancel")});
         if(choice == _("OK"))
-          openURL("http://play.google.com/store/apps/details?id=com.styluslabs.writeqt");
+          openURL("http://play.google.com/store/apps/details?id=" ANDROID_APP_ID);
       }
 #endif
       if((PLATFORM_LINUX && clipboardExternal) || (cfg->Bool("preloadClipboard") && clipboardSerial != systemClipboardSerial()))
@@ -2122,7 +2122,7 @@ static std::string fallbackLibraryBase(const std::string& cfgFile)
 {
 #if PLATFORM_ANDROID
   const char* appstorage = SDL_AndroidGetExternalStoragePath();
-  return FSPath(appstorage ? appstorage : "/sdcard/Android/data/com.styluslabs.writeqt/files", "Write/").c_str();
+  return FSPath(appstorage ? appstorage : "/sdcard/Android/data/" ANDROID_APP_ID "/files", "Write/").c_str();
 #else
   return FSPath(cfgFile).parent().child("library/").c_str();
 #endif
