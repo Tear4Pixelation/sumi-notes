@@ -2766,7 +2766,8 @@ int ScribbleTest::windingFillBoundsTest()
 //  used to forget the timer's handle without removing the timer (hiding a widget does not drop its timers),
 //  so every reopen started another renderer beside the old ones; a floating sidebar closes on every press
 //  outside it.  With N renderers each turn renders N thumbnails: no fling, deferred actions late, and a
-//  document switch (a whole new grid to render) of 15 s.  Pinned here by counting the sidebar's timers.
+//  document switch (a whole new grid to render) of 15 s.  Pinned here by counting the sidebar's timers
+//  (but for the one that scrolls to the current page, which it may have as well).
 int ScribbleTest::thumbRendererTest()
 {
   int nbad = 0;
@@ -2781,7 +2782,7 @@ int ScribbleTest::thumbRendererTest()
   }
   auto sidebarTimers = [&](){
     return std::count_if(gui->timers.begin(), gui->timers.end(),
-        [&](const Timer& timer){ return timer.widget == sidebar; });
+        [&](const Timer& timer){ return timer.widget == sidebar && &timer != sidebar->pageScrollTimer; });
   };
   Sidebar::View oldView = sidebar->view();
   bool wasOpen = sidebar->isOpen();
@@ -5264,6 +5265,7 @@ int ScribbleTest::dashStyleTest()
 
   // one dashed, one solid: the selection has no one style, so the popup must show none checked
   scribbleDoc->doUndoRedo(true);
+  scribbleArea->clearSelection();  // redo keeps it, and a pen press with a selection only clears that
   scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 3));
   scribbleMode->setMode(MODE_STROKE);
   ie(120, 360, 0, pen, press);  ie(200, 400, 0, pen);  ie(0, 0, 0, pen, release);
@@ -11048,6 +11050,7 @@ void ScribbleTest::test14()
   // why not...
   doCommand(ID_UNDO);
   doCommand(ID_REDO);
+  scribbleArea->clearSelection();  // undo and redo keep it, and the next pen press would only clear it
 
   // test smoothing and simplification
   scribbleDoc->app->setPen(ScribblePen(Color::BLACK, 1.2, ScribblePen::TIP_FLAT | ScribblePen::WIDTH_PR, 1.0, 2.0));

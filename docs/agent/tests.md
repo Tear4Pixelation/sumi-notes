@@ -312,7 +312,7 @@ heading blue. See [night-mode.md](night-mode.md).
   reschedule of a periodic timer that has fallen behind, it fails. Background in
   [page-management.md](page-management.md#thumbnails).
 - `ScribbleTest::thumbRendererTest()` - the Pages view keeps one thumbnail renderer: opened, closed and
-  reopened four times, the sidebar owns at most one timer, and none once closed (counted in
+  reopened four times, the sidebar owns at most one timer besides `pageScrollTimer`, and none once closed (counted in
   `SvgGui::timers`, no `processTimers()` in between). Mutation-checked: with `setOpen(false)` only clearing
   `thumbTimer` again, both checks fail. Background in [page-management.md](page-management.md#thumbnails).
 - `ScribbleTest::zeroSizeLayoutTest()` - ugui's `Widget::setLayoutBounds()` given a node of zero width (a
@@ -372,9 +372,12 @@ checks fail against in-place writing ([document-library.md](document-library.md#
 tab's later save keeps it; two checks fail without the loaded-copy path
 ([editor-tabs.md](editor-tabs.md#library-edits-of-an-open-document)).
 
-The "at most one renderer after closing and reopening the Pages view" thumbnail renderer check (and 15 of 17
-thumbnails, plus one numbered test reported as "1 failed tests ()") fail on origin/master `0ab448a` exactly as
-on `qt` (both ugui Debug, agent display, Dec 2026): not a `qt` regression.
+**Reference thumbnails** (`testN_ref.html` embeds one) were redone on 2026-12-27: they were 240 x 400 from before
+thumbnails became page-shaped (240 x 339), so all but a few "failed" for months and hid real changes. After an
+intended change, look at the `testN_out.png` files, then copy the `<img id='thumbnail'>` line of `testN_out.html`
+into the reference where everything from `<svg` on is identical.
+**A test that draws after an undo or redo must clear the selection first**: undo keeps it (`25b2a6f`), and a pen
+press with a selection only clears that. `test14` and `dashStyleTest()` lost a stroke this way.
 **Trap:** a `--test` run saves its config at exit to `Debug/write.xml` beside the binary, with relative pen
 presets (`savedWidths rel:...`), and every later run loads it: then three "pen width presets" checks fail too
 (on master as well). Delete `syncscribble/Debug/write.xml` before a run whose counts you compare.

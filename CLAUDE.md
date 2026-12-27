@@ -211,4 +211,4 @@ end to end: stroke, toolbar click, tool switch and Ctrl+Z undo.
 Before driving the app, read [docs/agent/agent-display.md](docs/agent/agent-display.md): keyboard goes
 through cage's Xwayland and the pointer through Wayland, a click must be one invocation (`click X Y`, never
 `move` then `click`), close the document list before drawing, and `--test` exits with the failed-thumbnail
-count (16 of 17 is the normal baseline).
+count (0 is the baseline since 2026-12-27).

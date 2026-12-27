@@ -53,6 +53,18 @@ ideviceinstaller install Sumi.ipa                                         # olde
 `-R` is needed because `gh` in this checkout resolves to upstream `styluslabs/Write` (404 on `ios.yml`);
 `gh repo set-default Tear4Pixelation/sumi-notes` makes it unnecessary. The build log prints which app id it signed and when the profile expires.
 
+### Without a cable (over the air)
+
+Linux `usbmuxd` has no Wi-Fi mode, so there is no wireless install or debugging from here. iOS installs an ad hoc IPA
+from an `itms-services` link though: put the IPA and a `manifest.plist` (`items[0]`: `assets` with kind
+`software-package` and the IPA's URL; `metadata` with bundle-identifier, bundle-version, kind `software`, title) behind
+HTTPS with a valid certificate and open this in Safari on the iPad:
+
+`itms-services://?action=download-manifest&url=<https URL of manifest.plist>`
+
+First tried on 2026-12-27 with a GitHub pre-release (`ipad-645`); not yet confirmed on the iPad. The repository is public and the IPA's profile names the
+team and the device ids: ask before publishing one, and delete it once installed (`gh release delete <tag> --cleanup-tag`).
+
 ## Crash logs and symbols
 
 The IPA's binary is stripped. `Makefile.ios` runs `dsymutil` before `strip` (release builds only) and

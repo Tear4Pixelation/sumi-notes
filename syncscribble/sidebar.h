@@ -69,6 +69,7 @@ public:
   void setTabsViewAvailable(bool available);
 
 private:
+  friend class ScribbleTest;  // thumbRendererTest() tells the scroll timer from a thumbnail renderer
   Widget* tabsViewItem = NULL;
   bool tabsViewAvailable = true;
   void createUI();

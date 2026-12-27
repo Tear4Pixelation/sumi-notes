@@ -50,15 +50,11 @@ kernel `uinput`, which is seat-global, and a headless cage
   cage then resizes the app, which it always maximizes. Use widths that are a multiple of 4,
   or grim fails on the pixman stride (392, not 390).
 - `--test` works here: the headless backend renders on the GPU via
-  `/dev/dri/renderD128`, so it is a real GL run, not llvmpipe. Result as of this
-  setup: **0 failed tests, 0 failed unit checks, 16 of 17 failed thumbnails.**
-  Read that exit code carefully - `ScribbleTest` exits with the *failed thumbnail
-  count*, so a clean run of the checks that matter still exits non-zero. The
-  thumbnail comparison renders pixels and differs across GPUs and drivers;
-  `scribbletest.cpp:470` says as much ("we've had so many problems with
-  thumbnails"), and 16 of 17 failing uniformly is that, not 16 regressions - the
-  document content matched for every fixture, only the embedded thumbnail image
-  differed.
+  `/dev/dri/renderD128`, so it is a real GL run, not llvmpipe. Baseline since 2026-12-27:
+  **0 failed tests, 0 failed unit checks, 0 failed thumbnails.** `ScribbleTest` exits with the *failed
+  thumbnail count* (plus 256 per failed test). The thumbnail comparison is exact pixels, so another GPU, driver or
+  font can fail it with the document content matching; if all of them fail at once, look at the size first
+  ([tests.md](tests.md), "Reference thumbnails").
 - **Xwayland crashes with several displays up.** With 3+ other agents' sessions running, a new cage's
   Xwayland died at start (`glamor0: GL error: GL_OUT_OF_MEMORY`, then SIGSEGV) and took the app with it
   ("X connection to :N broken", no `Tests completed`), every retry. Prefixing the call with
