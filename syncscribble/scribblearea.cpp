@@ -105,6 +105,8 @@ void ScribbleArea::loadConfig(ScribbleConfig* _cfg)
   collapsePageEnds = cfg->Bool("collapsePageEnds");
   if(!collapsePageEnds)
     expandedPages.clear();
+  if(!collapsePageEnds)
+    unseenNewPages.clear();
   collapseCue = cfg->Int("collapsePageCue");
   reflowWordSep = cfg->Float("minWordSep", 0.3f);
   selColMode = RuledSelector::ColMode(cfg->Int("columnDetectMode"));
@@ -186,6 +188,7 @@ void ScribbleArea::reset()
   currPage = NULL;
   // collapsed page ends: the next document starts with every page collapsed except the one in focus
   expandedPages.clear();
+  unseenNewPages.clear();
   collapsedHeights.clear();
   shownPages.clear();
   collapseLaidOut = collapseHeldByPinch = false;
@@ -750,7 +753,9 @@ void ScribbleArea::updateCollapsedPages(int anchorPage)
     bool nearview = top < view.bottom + margin && top + shown > view.top - margin;
     Dim height = pg->height();
     bool expanded = !active || expandedPages.count(pg->uid);
-    if(active && expanded && !inview && !(editing && ii == currPageNum)) {
+    if(active && inview)
+      unseenNewPages.erase(pg->uid);
+    if(active && expanded && !inview && !(editing && ii == currPageNum) && !unseenNewPages.count(pg->uid)) {
       expandedPages.erase(pg->uid);
       expanded = false;
     }
@@ -814,6 +819,18 @@ void ScribbleArea::updateCollapsedPages(int anchorPage)
   updatingCollapse = false;
   if(again)
     updateCollapsedPages(anchorPage);  // ends: each time at least one more page is loaded
+}
+
+// ScribbleDoc::insertPage() calls this before the view moves to the new page (which may still be outside it) and
+//  again after: on the way there the page can pass through the view and leave it, and be collapsed
+void ScribbleArea::keepNewPageWhole(int pagenum)
+{
+  if(!collapsePageEnds || pagenum < 0 || pagenum >= numPages())
+    return;
+  unseenNewPages.insert(page(pagenum)->uid);
+  expandPage(pagenum, false);
+  // expandPage() lays out only when the page was collapsed; the update also notes that it is in the view
+  updateCollapsedPages(pagenum);
 }
 
 void ScribbleArea::expandPage(int pagenum, bool animate)
@@ -898,34 +915,52 @@ Dim ScribbleArea::pageDrawnHeight(const Page* pg) const
       std::max(Dim(1), height - expandAnimHidden) : height;
 }
 
-// A finger pressed on a page whose end is collapsed shows that page whole at once, whether the press
-//  becomes a pan, a tap or the first finger of a pinch - only the pressed page, anchored on itself (as a
-//  press that writes does), so what is under the finger and everything above stays put; only what is
-//  below that page's shown end moves down.  Runs before panZoomStart() records the pan's start, so the
-//  pan that follows starts from the expanded layout and nothing jumps.  A press on a page with nothing
-//  collapsed changes nothing.  The pen and the mouse never get here for this: only a lone finger does.
-void ScribbleArea::panPressed(const InputEvent& event)
+// A finger tap on a page whose end is collapsed shows that page whole, anchored on itself: what is under the
+//  finger and everything above stays put, only what is below the page's shown end moves down.  A tap, not a
+//  press: scrolling is one press after the other, and each used to open the page it landed on.  A tap that
+//  only stopped a fling does not count either.  pos is in Dim coordinates; true if a page was expanded.
+bool ScribbleArea::expandTapped(const Point& pos)
 {
-  if(event.source != INPUTSOURCE_TOUCH || event.points.size() != 1 || !collapseActive()
-      || collapsedHeights.empty())
-    return;
-  Point pressDim = screenToDim(Point(event.points[0].x, event.points[0].y));
-  int pressedPage = dimToPageNum(pressDim);
-  if(pressedPage < 0 || pressedPage >= numPages() || !collapsedHeights.count(page(pressedPage)->uid))
-    return;
-  // only a press on the page itself (not in the gap past its shown end)
-  Dim pageTop = getPageOrigin(pressedPage).y;
-  if(pressDim.y < pageTop || pressDim.y > pageTop + pageLayoutHeight(page(pressedPage)))
-    return;
-  expandPage(pressedPage);
+  if(panStoppedFling || !collapseActive() || collapsedHeights.empty())
+    return false;
+  int pagenum = dimToPageNum(pos);
+  if(pagenum < 0 || pagenum >= numPages() || !collapsedHeights.count(page(pagenum)->uid))
+    return false;
+  // only a tap on the page itself (not in the gap past its shown end)
+  Dim pageTop = getPageOrigin(pagenum).y;
+  if(pos.y < pageTop || pos.y > pageTop + pageLayoutHeight(page(pagenum)))
+    return false;
+  expandPage(pagenum);
+  return true;
+}
+
+bool ScribbleArea::doTouchButton(Point pos)
+{
+  int pagenum = panStoppedFling ? -1 : collapseButtonHit(screenToDim(pos), true);
+  if(pagenum < 0)
+    return false;
+  expandPage(pagenum);
+  return true;
 }
 
 // the page in focus - the one at the middle of the view, the current page (dominantPageNum()) - expands
-//  once the view has stayed put for FOCUS_EXPAND_DWELL_MS; every pan restarts the wait
+//  once the view has stayed put for FOCUS_EXPAND_DWELL_MS; every pan restarts the wait.  Not after a finger
+//  scrolled: it rests between two swipes, or to read, for longer than any wait that would not feel slow, and
+//  a tap opens the page at once (expandTapped())
 void ScribbleArea::scheduleFocusExpand()
 {
   if(!collapseActive() || !ScribbleApp::gui || !widget)
     return;
+  const Rect view = screenToDim(screenRect);
+  const bool scrolling = scribbleInput->scribbling == ScribbleInput::SCRIBBLING_PAN || flingV.x != 0 || flingV.y != 0;
+  if(scrolling && scribbleInput->currInputSource == INPUTSOURCE_TOUCH)
+    touchScrollView = view;
+  if(view == touchScrollView) {  // also a later update that did not move the view
+    if(focusExpandTimer)
+      ScribbleApp::gui->removeTimer(focusExpandTimer);
+    focusExpandTimer = NULL;
+    return;
+  }
   focusExpandTimer = ScribbleApp::gui->setTimer(FOCUS_EXPAND_DWELL_MS, NULL, focusExpandTimer, [this]() {
     if(!collapseActive()) {
       focusExpandTimer = NULL;
@@ -3143,7 +3178,7 @@ bool ScribbleArea::doTouchTap(Point pos)
   }
   if(!currSelection) {
     // empty canvas; false so a second tap still counts as a double tap
-    if(pagenum < numPages())
+    if(!expandTapped(gpos) && pagenum < numPages())
       scheduleTapPaste(gpos);
     return false;
   }
@@ -4193,7 +4228,7 @@ void ScribbleArea::doPressEvent(const InputEvent& event)
   }
 
   // the expand button on a collapsed page's end, for the pen, the mouse and a finger that draws (one that pans
-  //  comes through panPressed()): shows the page whole, and the tool does nothing
+  //  taps it: doTouchButton()): shows the page whole, and the tool does nothing
   if(!(modemod & (MODEMOD_PENBTN | MODEMOD_ERASE | MODEMOD_EDGEMASK))) {
     const int expandPageNum = collapseButtonHit(gpos, event.source == INPUTSOURCE_TOUCH);
     if(expandPageNum >= 0) {
@@ -5484,6 +5519,7 @@ void ScribbleArea::doReleaseEvent(const InputEvent& event)
       if(!newpage) {
         scribbleDoc->startAction(newpagenum | UndoHistory::MULTIPAGE);
         scribbleDoc->document->insertPage(scribbleDoc->generatePage(newpagenum), newpagenum);
+        keepNewPageWhole(newpagenum);
         pageSizeChanged();
         uiChanged(UIState::InsertPage);
       }

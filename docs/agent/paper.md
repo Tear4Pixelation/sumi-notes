@@ -178,16 +178,23 @@ the undo history, saving, export, sync, thumbnails and the sidebar see the full 
   has not moved for `FOCUS_EXPAND_DWELL_MS` (700 ms; every pan restarts the timer, and it waits while a
   finger is down, a fling runs or any edit is in progress) that page joins `expandedPages`. A press that
   starts any tool other than pan expands the pressed page at once (anchored on itself, so the press stays
-  where it was on the page). **A lone finger pressed on a collapsed page** expands that page at once too,
-  whether the press goes on to pan, tap or become the first finger of a pinch (`ScribbleArea::panPressed()`,
-  a hook `ScribbleView::panZoomStart()` calls *before* it records the pan's starting origin, so the pan that
-  follows starts from the expanded layout and never jumps). Only the pressed page (not every collapsed one):
-  anchored on itself, the content under the finger and everything above stay put and only what is below
-  its shown end moves down; expanding pages above the finger would move it. A press in the gap below a
-  page's shown end, on a page with nothing collapsed, a pen or mouse pan, or two fingers landing
-  at once changes nothing here (a finger that draws goes through the tool path above). Pinned by
+  where it was on the page). **A finger tap on a collapsed page** (`expandTapped()`,
+  from `doTouchTap()`) expands that page as the finger lifts, unless it hit a link, tape or shape, or dropped a
+  selection; the expand button (`doTouchButton()`) comes before all of those. **Never on the press**: it did
+  that until 2026-12-23, and as scrolling is one press after the other, every swipe opened the page it landed on.
+  A tap that only stopped a fling (`panStoppedFling`) opens nothing. **After a finger scrolled there is no dwell
+  expand either** (`touchScrollView`): the pauses between swipes are longer than any wait that does not feel slow.
+  The dwell stays for the wheel, the scroller and jumps to a page. Only the tapped page expands,
+  anchored on itself: the content under the finger and everything above stay put and only what is below
+  its shown end moves down; expanding pages above the finger would move it. A tap in the gap below a
+  page's shown end, or on a page with nothing collapsed, changes nothing (a finger that draws goes through the
+  tool path above). Pinned by
   `collapsePressTest`. An expanded page collapses again only once **no part of it is in the view**
   (and it is not the page being edited) - a visible page never shrinks.
+- **A new page starts whole** (user, Dec 2026: "like I tapped it"). `ScribbleDoc::insertPage()` calls
+  `keepNewPageWhole()` in every view before the layout is updated and again after `gotoPage()`: the page is
+  expanded and stays in `unseenNewPages` until it has been in the view once, because on the way there it counts as
+  out of view and would collapse. From then on it is an ordinary expanded page. Pinned by `collapsePressTest`.
 - **A visible page never shrinks, zooming included.** `zoomTo()` sets the zoom and then pans back to the zoom
   point; the layout used to be updated in between, by a view that far down a long document is pages away, so
   the page on screen counted as out of view and collapsed (at 90% on page 20; page 2 never shows it). Now a
@@ -237,8 +244,8 @@ and a dashed line were tried before and dropped ("the fade is hideous"), do not 
 - **The expand button** (`collapseButtonRect()`) is on the page only, docked to its lower edge like a notch: a pill
   across the gap did not say which of the two pages it opens (user, 2026-12-22). It scales with the page, like
   everything on the canvas. `collapseButtonHit()` is tested at the start of `doPressEvent()` (pen, mouse, a finger that
-  draws: the page opens, the tool does nothing; not with the pen button or eraser). A finger that pans opens the
-  page wherever it lands on it (`panPressed()`). For a finger the target is at least 44 px, never into the gap.
+  draws: the page opens, the tool does nothing; not with the pen button or eraser). A finger that pans opens
+  the page with a tap anywhere on it (`expandTapped()`), and on the button even with something selected. For a finger the target is at least 44 px, never into the gap.
   Pinned by `collapsePressTest`.
 
 ## Unfolding

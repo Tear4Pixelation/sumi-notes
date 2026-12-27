@@ -304,12 +304,15 @@ protected:
   void updateCollapsedPages(int anchorPage = -1);
   // show `pagenum` at full height (until it leaves the view), anchored on itself
   void expandPage(int pagenum, bool animate = true);
+  // a page the user just added starts whole, as if tapped, and collapses only after it was seen and left
+  void keepNewPageWhole(int pagenum);
   void startExpandAnim(int pagenum, Dim growth);
   bool setExpandProgress(int pagenum, Dim progress);
   void stopExpandAnim();
   Dim pageDrawnHeight(const Page* pg) const;
-  // a single finger landing on a page with a collapsed end expands that page, anchored on it
-  void panPressed(const InputEvent& event) override;
+  // a finger tap (never a press, which may be a scroll) on a page with a collapsed end expands that page
+  bool expandTapped(const Point& pos);
+  bool doTouchButton(Point pos) override;
   void scheduleFocusExpand();
   // Measures the pages nothing is known about (Page::contentExtent()) while the app is idle, one at a time -
   //  a notebook opened for the first time, or without a valid cache.  Any pan or press puts it off
@@ -481,6 +484,7 @@ private:
   bool collapsePageEnds = false;
   std::unordered_map<unsigned int, Dim> collapsedHeights;  // laid out height of each collapsed page
   std::unordered_set<unsigned int> expandedPages;  // shown at full height until they leave the view
+  std::unordered_set<unsigned int> unseenNewPages;  // of those, just added and not in the view yet (keepNewPageWhole())
   // pages in the view after the last updateCollapsedPages(): what the user sees, which must not shrink
   std::vector<unsigned int> shownPages;
   std::vector<Dim> layoutHeights;  // updateCollapsedPages()'s scratch, kept for its memory
@@ -494,6 +498,7 @@ private:
   static constexpr int MEASURE_IDLE_MS = 600;
   static constexpr int MEASURE_STEP_MS = 10;
   Timer* focusExpandTimer = NULL;
+  Rect touchScrollView;  // the view a finger last scrolled to: no page expands by itself there
   // the page that is unfolding (expandPage()): how much of its layout height is not drawn yet
   Timer* expandAnimTimer = NULL;
   unsigned int expandAnimPage = 0;

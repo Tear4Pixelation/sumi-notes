@@ -945,9 +945,12 @@ void ScribbleDoc::insertPage(Page* page, int where)
   where = document->insertPage(page, where);
   if(where >= document->numPages() - 1)
     updateGhostPage();
+  for(unsigned int ii = 0; ii < nViews; ii++)
+    views[ii]->keepNewPageWhole(where);
   // view the new page
   pageCountChanged(where, document->numPages() - 1);
   activeArea->gotoPage(where);
+  activeArea->keepNewPageWhole(where);
   uiChanged(UIState::InsertPage);
 }
 

@@ -371,7 +371,8 @@ Dim ScribbleView::pointerDist(const std::vector<InputPoint>& points)
 
 void ScribbleView::panZoomStart(const InputEvent& event)
 {
-  panPressed(event);
+  // ScribbleInput has just called cancelScrolling() for this press, which keeps the velocity it stopped
+  panStoppedFling = prevFlingV.x != 0 || prevFlingV.y != 0;
   pinchZooming = false;
   initPanOrigin = screenToDim(Point(0,0));
   initPanZoom = mZoom;
@@ -472,7 +473,9 @@ void ScribbleView::panZoomFinish(const InputEvent& event)
   if(event.modemod & MODEMOD_CLICK) {
     // undo the little bit of panning
     setCornerPos(initPanOrigin);
-    if(event.modemod & MODEMOD_DBLCLICK)
+    if(event.source == INPUTSOURCE_TOUCH && doTouchButton(prevPointerCOM))
+      scribbleInput->lastClickTime = 0;  // not half of a double click
+    else if(event.modemod & MODEMOD_DBLCLICK)
       doDblClickAction(prevPointerCOM);
     else if(doClickAction(prevPointerCOM)
         || (event.source == INPUTSOURCE_TOUCH && doTouchTap(prevPointerCOM))) {

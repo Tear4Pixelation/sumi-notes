@@ -3312,19 +3312,46 @@ int ScribbleTest::collapsePressTest()
   const Point pressOnPage = area->dimToPageDim(area->screenToDim(Point(400, pressY)));
   const Dim firstTop = screenTop(0), secondTop = screenTop(1);
 
-  // a finger pressed on the collapsed page: whole at once, nothing on screen moved
+  // a finger scrolling: the page it lands on stays as it is, during the swipe and once it rests
+  check(area->focusExpandTimer != NULL, "(setup) a view that was not scrolled by a finger expands its page");
   mtinput(INPUTEVENT_PRESS, 400, pressY, INPUTEVENT_NONE, 0, 0);
-  check(area->pageLayoutHeight(second) == second->height(), "a finger press expands the pressed page");
-  check(std::abs(screenTop(1) - secondTop) <= 1, "the pressed page did not move");
-  check(std::abs(screenTop(0) - firstTop) <= 1, "the page above did not move");
-  Point underFinger = area->dimToScreen(area->pageDimToDim(pressOnPage));
-  check(std::abs(underFinger.y - pressY) <= 1, "the content under the finger did not move");
-  // the same press then pans as before, by exactly the finger's travel
+  check(area->pageLayoutHeight(second) == collapsedHeight, "a finger press does not expand the page");
   mtinput(INPUTEVENT_MOVE, 400, pressY - 25, INPUTEVENT_NONE, 0, 0);
   mtinput(INPUTEVENT_MOVE, 400, pressY - 50, INPUTEVENT_NONE, 0, 0);
   mtinput(INPUTEVENT_RELEASE, 400, pressY - 50, INPUTEVENT_NONE, 0, 0);
   area->cancelScrolling();
-  check(std::abs(screenTop(1) - (secondTop - 50)) <= 1, "the press still pans, without a jump");
+  check(std::abs(screenTop(1) - (secondTop - 50)) <= 1, "the finger scrolls by its travel");
+  check(area->pageLayoutHeight(second) == collapsedHeight, "a swipe does not expand the page");
+  check(area->focusExpandTimer == NULL, "nothing expands by itself after a swipe");
+  area->pageSizeChanged();
+  check(area->focusExpandTimer == NULL, "nor after an update that did not move the view");
+  area->doPan(0, 200 - screenTop(1));
+
+  auto tap = [&](Dim xpos, Dim ypos) {
+    input->lastClickTime = 0;  // each tap on its own, never the second half of a double tap
+    mtinput(INPUTEVENT_PRESS, xpos, ypos, INPUTEVENT_NONE, 0, 0);
+    mtinput(INPUTEVENT_RELEASE, xpos, ypos, INPUTEVENT_NONE, 0, 0);
+  };
+  // a tap that catches a fling only stops it
+  area->flingV = Point(0, -1000);
+  tap(400, pressY);
+  check(area->flingV.y == 0 && area->pageLayoutHeight(second) == collapsedHeight,
+      "a tap that stops a fling does not expand the page");
+
+  // a tap on the collapsed page: whole at once, nothing on screen moved
+  tap(400, pressY);
+  check(area->pageLayoutHeight(second) == second->height(), "a finger tap expands the tapped page");
+  check(std::abs(screenTop(1) - secondTop) <= 1, "the pressed page did not move");
+  check(std::abs(screenTop(0) - firstTop) <= 1, "the page above did not move");
+  Point underFinger = area->dimToScreen(area->pageDimToDim(pressOnPage));
+  check(std::abs(underFinger.y - pressY) <= 1, "the content under the finger did not move");
+  // a swipe on the whole page
+  mtinput(INPUTEVENT_PRESS, 400, pressY, INPUTEVENT_NONE, 0, 0);
+  mtinput(INPUTEVENT_MOVE, 400, pressY - 25, INPUTEVENT_NONE, 0, 0);
+  mtinput(INPUTEVENT_MOVE, 400, pressY - 50, INPUTEVENT_NONE, 0, 0);
+  mtinput(INPUTEVENT_RELEASE, 400, pressY - 50, INPUTEVENT_NONE, 0, 0);
+  area->cancelScrolling();
+  check(std::abs(screenTop(1) - (secondTop - 50)) <= 1, "a swipe on the whole page pans, without a jump");
   check(area->pageLayoutHeight(second) == second->height(), "the page stays whole while in view");
 
   // a press on a page with nothing collapsed changes nothing
@@ -3359,6 +3386,10 @@ int ScribbleTest::collapsePressTest()
   mtinput(INPUTEVENT_RELEASE, spot.x, spot.y, INPUTEVENT_NONE, 0, 0);
   area->cancelScrolling();
   check(area->pageLayoutHeight(second) < second->height(), "a finger in the gap below the expand button does nothing");
+  check(collapseSecond(ScribbleArea::CUE_BUTTON), "(setup) collapsed for the finger");
+  spot = buttonSpot(-14);
+  tap(spot.x, spot.y);
+  check(area->pageLayoutHeight(second) == second->height(), "a finger tap on the expand button expands the page");
   // the pen on the button: the page opens and nothing is drawn
   check(collapseSecond(ScribbleArea::CUE_BUTTON), "(setup) collapsed for the pen");
   const int wasMode = scribbleDoc->scribbleMode->getMode();
@@ -3372,6 +3403,29 @@ int ScribbleTest::collapsePressTest()
   check(second->strokeCount() == strokesBefore, "the pen on the expand button draws nothing");
   scribbleDoc->scribbleMode->setMode(wasMode);
   scribbleDoc->cfg->set("collapsePageCue", wasCue);
+
+  // a page just added starts whole, wherever it goes in and wherever the view was, and collapses only once it
+  //  was seen and has left the view
+  auto newPageWhole = [&](int viewed, int where, const char* what) {
+    area->gotoPage(viewed);
+    scribbleDoc->newPage(where);
+    int added = std::min(where, area->numPages() - 1);
+    Page* page = area->page(added);
+    check(area->pageLayoutHeight(page) == page->height(), what);
+    area->doPan(0, -30);
+    area->updateCollapsedPages();
+    check(area->pageLayoutHeight(page) == page->height(), "a new page stays whole while it is in view");
+    // to the farther end: collapsed pages are short, so page 3 can still be in the view from the first one
+    area->gotoPage(added >= area->numPages()/2 ? 0 : area->numPages() - 1);
+    area->updateCollapsedPages();
+    check(area->pageLayoutHeight(page) < page->height(), "a new page collapses once it has left the view");
+  };
+  for(int ii = 0; ii < 4; ++ii)
+    scribbleDoc->newPage();
+  newPageWhole(0, INT_MAX, "a page added at the end, far from the view, starts whole");
+  newPageWhole(area->numPages() - 1, INT_MAX, "a page added at the end from the last page starts whole");
+  newPageWhole(3, 3, "a page added before the current one starts whole");
+  newPageWhole(3, 4, "a page added after the current one starts whole");
 
   input->cancelAction();
   scribbleDoc->cfg->set("collapsePageEnds", 0);

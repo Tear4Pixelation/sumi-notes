@@ -56,9 +56,9 @@ public:
   virtual bool doTimerEvent(Timestamp t);
   virtual void doRefresh() { reqRepaint(); }
 
-  // called by panZoomStart() before it records where the pan starts, so a layout change made here (a
-  //  collapsed page end expanded under a finger, ScribbleArea) is part of the starting point, not a jump
-  virtual void panPressed(const InputEvent& event) {}
+  // a panning finger tapped a control drawn on the canvas (ScribbleArea: the expand button of a collapsed
+  //  page); it comes before links and everything else under the tap
+  virtual bool doTouchButton(Point pos) { return false; }
   void panZoomStart(const InputEvent& event);
   void panZoomMove(const InputEvent& event, int prevpoints, int nextpoints);
   void panZoomFinish(const InputEvent& event);
@@ -131,6 +131,8 @@ protected:
   // the view shows another part of the document, or the same at another zoom (ViewChange)
   virtual void viewChanged() {}
   int viewChangeDepth = 0;
+  // the press that began this pan stopped a fling: a tap that only catches the scrolling
+  bool panStoppedFling = false;
   // a view keeping a retained copy of its drawImage() output, which a pan shifts instead of redrawing
   virtual bool usesCanvasLayer() const { return false; }
   // Float layer (prepareFloat()): content that moves as a whole for a while (ScribbleArea: a dragged
