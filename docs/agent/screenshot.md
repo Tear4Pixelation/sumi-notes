@@ -37,6 +37,11 @@ cropped result as a PNG and adds nothing to the document, so it skips the kept-o
 - wasm: `downloadFile()` (browser download).
 - Linux / Windows / macOS (no share sheet): `FilePicker::saveFile` "Save Screenshot" with `Screenshot.png`
   suggested; the image is copied into a `shared_ptr` since the dialog is async.
+**A shared image is opaque, a copied one is not** (user, Dec 2026). The capture is transparent (`whiteToAlpha`) so a
+copy fits any page, but another app has no paper: dark ink vanished on a dark chat or viewer. The Share branch of
+`ScribbleArea::finishScreenshot()` lays the source on the page's paper color (`onPaper()`) *before* `cropToShape()`,
+so the paper fills the shape and what a rounded or polygon crop cuts away stays transparent. Pinned by
+`ScribbleTest::screenshotPaperTest()` (alone: `--screenshottest`).
 The file is always PNG (a plain rectangle crop of the render is PNG too, there is no JPEG source).
 
 ## The dialog (`ImageCropDialog`)

@@ -69,6 +69,24 @@ void whiteToAlpha(unsigned char* rgba, int w, int h)
   }
 }
 
+Image onPaper(const Image& src, Color paper)
+{
+  Image image(src.width, src.height, Image::PNG);
+  const unsigned char* from = src.constBytes();
+  unsigned char* to = image.bytes();
+  if(!from || !to)
+    return image;
+  const int paperRgb[3] = {paper.red(), paper.green(), paper.blue()};
+  size_t count = size_t(src.width)*src.height;
+  for(size_t i = 0; i < count; ++i, from += 4, to += 4) {
+    const int alpha = from[3];
+    for(int channel = 0; channel < 3; ++channel)
+      to[channel] = (unsigned char)((from[channel]*alpha + paperRgb[channel]*(255 - alpha) + 127)/255);
+    to[3] = 255;
+  }
+  return image;
+}
+
 Image renderPageRegion(Page* page, const Rect& region, Dim scale, int layers)
 {
   int width = std::max(1, int(std::ceil(region.width()*scale)));

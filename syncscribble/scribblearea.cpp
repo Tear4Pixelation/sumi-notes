@@ -3539,14 +3539,20 @@ void ScribbleArea::finishScreenshot(const ScreenshotCapture& capture, const Imag
 {
   const Rect& region = capture.region;
   Dim scale = capture.scale;
+  if(choice == ImageCropDialog::CHOICE_SHARE) {
+    // another app has no paper to put it on, so it takes its own along (a copy stays transparent, for any page).
+    //  Before the crop: what a rounded or polygon shape cuts away stays cut away
+    Rect sharedCrop;
+    Image shot = cropToShape(onPaper(source, capture.page->props.color), shape, &sharedCrop);
+    if(shot.width <= 0 || shot.height <= 0)
+      return;
+    app->shareImage(shot, "Screenshot");  // the PNG only; nothing is added to the document
+    return;
+  }
   Rect crop;
   Image shot = cropToShape(source, shape, &crop);
   if(shot.width <= 0 || shot.height <= 0)
     return;
-  if(choice == ImageCropDialog::CHOICE_SHARE) {
-    app->shareImage(shot, "Screenshot");  // the PNG only; nothing is added to the document
-    return;
-  }
   // at its real size: the crop in page units, where it was on the source page
   Rect bbox = Rect::ltwh(region.left + crop.left/scale, region.top + crop.top/scale,
       crop.width()/scale, crop.height()/scale);

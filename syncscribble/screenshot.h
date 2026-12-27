@@ -35,6 +35,9 @@ Dim screenshotScale(const Rect& region);
 //  exactly as it did.  Paper disappears, ink keeps its look on white, and anti-aliased edges stay clean
 //  on any other paper.  Exposed for the standalone test.
 void whiteToAlpha(unsigned char* rgba, int w, int h);
+// The reverse for an image that leaves the app (Share): `src` on `paper`, opaque.  Transparent, dark ink vanished
+//  on the dark background of a chat or a viewer
+Image onPaper(const Image& src, Color paper);
 // The part of `src` inside `shape`: cropped to the shape's pixel bounds (returned in `pixelBounds`, in
 //  src's pixels) and, unless the shape is a plain rectangle, transparent outside it (then always PNG).
 //  A plain rectangle keeps the source's encoding, so a cropped photo stays a JPEG.

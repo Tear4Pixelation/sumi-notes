@@ -4925,6 +4925,19 @@ std::string ScribbleApp::runTest(std::string runtype)
     int nbad = test.topBarStateTest();
     return fstring("top bar state: %d failed\n", nbad);
   }
+  else if(runtype == "collapsetest") {
+    // expanding, collapsing and adding pages alone (also part of `test`)
+    ScribbleTest test(SCRIBBLE_TEST_PATH);
+    int nbad = test.collapsePressTest();
+    fflush(stdout);
+    return fstring("collapsed pages: %d failed\n", nbad);
+  }
+  else if(runtype == "screenshottest") {
+    ScribbleTest test(SCRIBBLE_TEST_PATH);
+    int nbad = test.screenshotPaperTest();
+    fflush(stdout);
+    return fstring("screenshot paper: %d failed\n", nbad);
+  }
   else if(runtype == "inputtest") {
     // see 83a76eea88eb for TouchInputFilter::notifyTouchEvent test
     ScribbleTest test(activeDoc(), scribbleMode);

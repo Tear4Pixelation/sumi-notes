@@ -93,6 +93,7 @@ public:
   // collapsed page ends: a finger pressed on a collapsed page expands it with the view held still, a pan
   //  from that press still pans, and a press on a page with nothing collapsed changes nothing
   int collapsePressTest();
+  int screenshotPaperTest();
   int collapseZoomTest();
   int pageExtentsTest();
   int unloadedRulingTest();

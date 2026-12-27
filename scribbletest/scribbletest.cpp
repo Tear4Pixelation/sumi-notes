@@ -3243,6 +3243,37 @@ int ScribbleTest::zoomSnapTest()
   return nbad;
 }
 
+// a shared screenshot is opaque, on the page's paper, and looks as the capture does over that paper
+int ScribbleTest::screenshotPaperTest()
+{
+  int nbad = 0;
+  auto check = [&](bool ok, const char* what) {
+    if(!ok) { ++nbad; printf("FAIL: screenshot paper: %s\n", what); }
+  };
+  Image capture(4, 1, Image::PNG);
+  // nothing, black ink, ink's anti-aliased edge, half of red
+  const unsigned char pixels[16] = {0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 128, 255, 0, 0, 128};
+  memcpy(capture.bytes(), pixels, sizeof(pixels));
+  Image shared = onPaper(capture, Color::fromRgb(0xFFF0C8));
+  const unsigned char expected[16] = {255, 240, 200, 255, 0, 0, 0, 255, 127, 120, 100, 255, 255, 120, 100, 255};
+  check(shared.width == 4 && shared.height == 1, "the size is the capture's");
+  bool same = true;
+  for(int i = 0; i < 16; ++i)
+    same = same && std::abs(int(shared.constBytes()[i]) - int(expected[i])) <= 1;
+  check(same, "transparent pixels take the paper's color, ink stays");
+  // cut to a shape afterwards, the corners stay out
+  CropShape shape;
+  shape.rect = Rect::wh(40, 40);
+  shape.radius = 20;
+  Image blank(40, 40, Image::PNG);
+  memset(blank.bytes(), 0, 40*40*4);
+  Rect bounds;
+  Image rounded = cropToShape(onPaper(blank, Color::WHITE), shape, &bounds);
+  check(rounded.constBytes()[3] == 0, "a rounded corner stays transparent");
+  check(rounded.constBytes()[(20*rounded.width + 20)*4 + 3] == 255, "the middle is opaque paper");
+  return nbad;
+}
+
 int ScribbleTest::collapsePressTest()
 {
   int nbad = 0;
@@ -9910,6 +9941,7 @@ void ScribbleTest::runAll(bool runsynctest)
   nUnitFailed += zoomSnapTest();
   nUnitFailed += currentPageTest();
   nUnitFailed += collapsePressTest();
+  nUnitFailed += screenshotPaperTest();
   nUnitFailed += collapseZoomTest();
   nUnitFailed += unloadedRulingTest();
   nUnitFailed += pageExtentsTest();

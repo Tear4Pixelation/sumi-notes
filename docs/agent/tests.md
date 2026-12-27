@@ -181,7 +181,10 @@ text fragment both fail it.
 - `ScribbleTest::collapsePressTest()` - collapsed page ends ([paper.md](paper.md#collapsed-page-ends-experimental-collapsepageends-default-off)):
   a lone finger (touch pans) pressed on a collapsed page expands it with that page, the page above and the
   point under the finger unmoved to within 1 px; the same press then pans by exactly its travel; a press on a
-  page with nothing collapsed changes nothing.
+  page with nothing collapsed changes nothing. Also: an added page starts whole wherever it goes in, stays whole
+  in view and collapses once it left it. Alone: `Sumi --collapsetest`.
+- `ScribbleTest::screenshotPaperTest()` - a shared screenshot is opaque on the page's paper color, the part a
+  rounded crop cuts away stays transparent. Alone: `Sumi --screenshottest`.
 - `ScribbleTest::collapseZoomTest()` - no page in the view shrinks through Ctrl+wheel, the zoom buttons, the
   zoom field, fit width and a pinch ended each way (release, one finger first, cancel). **Runs on page 21**: the
   bug it pins grows with the distance from the document's top and does not show on the first pages. The page
