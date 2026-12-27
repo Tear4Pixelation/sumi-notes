@@ -119,6 +119,14 @@ Item {
         }
     }
 
+    // "Fit" over the pane being zoomed (the active one: every zoom gesture makes its pane active first)
+    FitHint {
+        canvas: panes.canvas
+        readonly property rect place: panes.paneRect(panes.split && panes.canvas.activePane === 1 ? 1 : 0)
+        x: Math.round(place.x + (place.width - width) / 2)
+        y: Math.round(place.y + (place.height - height) / 2)
+    }
+
     // the second pane, fresh: what should it show (ugui's split placeholder)
     Rectangle {
         id: placeholder

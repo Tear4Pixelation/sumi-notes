@@ -6,6 +6,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QStringList>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <atomic>
 class QEventLoop;
@@ -62,7 +63,8 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(int pageCount READ pageCount NOTIFY uiChanged)
   // the navigation bar's zoom readout and its field's range (1 = 100%)
   Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
-  // a pinch is on that would snap to fit width on release (ugui's "Fit" toast); announced by zoomChanged too
+  // a pinch, Ctrl+wheel or zoom button drag is on that would snap to fit width on release (ugui's "Fit" toast);
+  //  announced by zoomChanged too
   Q_PROPERTY(bool fitHint READ fitHint NOTIFY zoomChanged)
   Q_PROPERTY(qreal minZoom READ minZoom NOTIFY readyChanged)
   Q_PROPERTY(qreal maxZoom READ maxZoom NOTIFY readyChanged)
@@ -104,10 +106,13 @@ class SumiCanvas : public QQuickItem
   Q_PROPERTY(QVariantList regionMarks READ regionMarks NOTIFY uiChanged)
   Q_PROPERTY(QVariantList regionLines READ regionLines NOTIFY uiChanged)
   Q_PROPERTY(bool editorTabBar READ editorTabBar NOTIFY uiChanged)
-  // the sidebar's lists, kept only while `listsWanted` (building the outline loads every page, once per
-  //  document, so it is not done while no sidebar shows it).  outline: {title, level, page, hasChildren}
+  // the sidebar's lists, kept only while `listsWanted`.  Building them never loads a page; while
+  //  `outlineWanted` (the Outline view shows) the pages not read yet are read in idle slices and the outline
+  //  fills in (outlineLoading until then).  outline: {title, level, page, hasChildren}
   //  in page order; layers: {id, name, locked, hidden, zIndex}, top layer first, as the sidebar lists them.
   Q_PROPERTY(bool listsWanted READ listsWanted WRITE setListsWanted NOTIFY listsWantedChanged)
+  Q_PROPERTY(bool outlineWanted READ outlineWanted WRITE setOutlineWanted NOTIFY outlineWantedChanged)
+  Q_PROPERTY(bool outlineLoading READ outlineLoading NOTIFY outlineLoadingChanged)
   Q_PROPERTY(QVariantList outline READ outline NOTIFY listsChanged)
   Q_PROPERTY(QVariantList layers READ layers NOTIFY listsChanged)
   Q_PROPERTY(int currentLayer READ currentLayer NOTIFY listsChanged)
@@ -261,6 +266,11 @@ public:
   QVariantList regionMarks() const { return m_regionMarks; }
   QVariantList regionLines() const { return m_regionLines; }
   bool listsWanted() const { return m_listsWanted; }
+  bool outlineWanted() const { return m_outlineWanted; }
+  void setOutlineWanted(bool wanted);
+  bool outlineLoading() const { return m_outlineLoading; }
+  // nothing is being drawn, scrolled or zoomed on the canvas: PagesView draws thumbnails only then
+  Q_INVOKABLE bool restingForIdleWork() const;
   void setListsWanted(bool wanted);
   QVariantList outline() const { return m_outline; }
   QVariantList layers() const { return m_layers; }
@@ -361,6 +371,7 @@ public:
   Q_INVOKABLE void jumpToPage(int pagenum);
   Q_INVOKABLE void goToLastPage();                  // the status bar's Last Page (ID_LASTPAGE)
   Q_INVOKABLE void zoomFitWidth();  // the zoom button: fit width, as the snap
+  Q_INVOKABLE void dragZoom(qreal zoom);  // the zoom button's drag: as setZoom(zoom, false), with the fit hint
   Q_INVOKABLE void setZoom(qreal zoom, bool snap);  // about the view's centre, clamped
   // the clock button (MainWindow::toggleTimeRange): on/off, or detailed (ugui: Shift+click) - size and strokes
   Q_INVOKABLE void toggleTimeRange(bool detailed);
@@ -617,6 +628,8 @@ signals:
   void penChanged();
   void shapeProgressChanged();  // not uiChanged: see shapeProgress
   void listsWantedChanged();
+  void outlineWantedChanged();
+  void outlineLoadingChanged();
   void listsChanged();
   void prefsChanged();
   void libraryChanged();
@@ -798,6 +811,12 @@ private:
   QPointF m_regionEdgeTop, m_regionEdgeBottom;
   QVariantList m_regionMarks, m_regionLines;
   bool m_listsWanted = false;
+  bool m_outlineWanted = false;
+  bool m_outlineLoading = false;
+  QTimer m_outlineLoadTimer;           // one idle slice of reading pages for the outline per tick
+  QElapsedTimer m_outlineListedTimer;  // since the entries found so far were last shown
+  void updateOutlineLoading();
+  void outlineLoadTick();
   QVariantList m_outline;
   QVariantList m_layers;
   int m_currentLayer = -1;

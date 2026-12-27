@@ -197,6 +197,9 @@ Window {
         }
         // the outline and layers are listed only while a sidebar shows them
         listsWanted: window.sidebarOpen
+        // "tabs" shows the outline while the tab bar is on (Sidebar.shownView)
+        outlineWanted: window.sidebarOpen && (window.sidebarView === "outline"
+            || (window.sidebarView === "tabs" && editorTabBar))
         onReadyChanged: if (ready) {
             canvas.inputDiagnostics = canvas.inputDiagnostics || canvas.configInt("inputDiagnostics", 0) !== 0
             canvas.haptics = canvas.configInt("haptics", 1) !== 0
@@ -433,7 +436,11 @@ Window {
             visible: window.sidebarOpen && !window.sidebarPinned && !window.compact
             readonly property real topInset: Tokens.toolbarTopMargin + Tokens.toolbarHeight + Tokens.sidebarFloatingGap
             y: topInset
-            height: parent.height - topInset - Tokens.toolbarMargin
+            // ends above the navigation bar where the two would overlap (on the left, or in a narrow window)
+            readonly property bool overNavigation: navigationBar.visible
+                && x < navigationBar.x + navigationBar.width && x + width > navigationBar.x
+            height: (overNavigation ? navigationBar.y - Tokens.sidebarFloatingGap : parent.height - Tokens.toolbarMargin)
+                - topInset
             width: Tokens.sidebarWidth
             x: window.sidebarOnLeft ? Tokens.toolbarMargin : parent.width - width - Tokens.toolbarMargin
             canvas: canvas
@@ -450,8 +457,8 @@ Window {
             onNavigated: window.sidebarOpen = false
         }
 
-        // back/forward, the page stepper and the zoom (the ugui status bar), bottom left; below the floating
-        //  sidebar, which covers it while open on the left
+        // back/forward, the page stepper and the zoom (the ugui status bar), bottom left; the floating
+        //  sidebar ends above it
         //  On a phone it is centred, with Undo / Redo first and their History panel stacked above it
         NavigationBar {
             id: navigationBar

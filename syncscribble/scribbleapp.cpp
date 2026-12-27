@@ -1945,6 +1945,14 @@ void ScribbleApp::setMode(int mode)
   win->updateMode();
 }
 
+#if SUMI_QT_HOST
+void ScribbleApp::hostPressClosesPaste(const ScribbleArea* area)
+{
+  hostPressClosedPaste = (hostSelPopupOpen && hostSelPopupPasteOnly) || (area && area->emptyAreaMarked());
+  hostSelPopupOpen = false;
+}
+#endif
+
 void ScribbleApp::showSelToolbar(Point pos, bool pasteOnly)
 {
   // sel toolbar only opened on pen up, so don't make pressed (because outside_pressed event will invoke 2nd

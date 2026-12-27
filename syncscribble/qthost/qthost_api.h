@@ -228,7 +228,7 @@ int pageCount();
 void goToLastPage();
 // the active pane's zoom, 1 = 100%; mixed into uiStateHash
 float zoomLevel();
-// the "Fit" hint: a pinch is in progress and releasing now would snap to fit width (ScribbleView::fitHintShown)
+// the "Fit" hint: a pinch, Ctrl+wheel or zoom button drag is in progress and ending it now would snap to fit width (ScribbleView::fitHintShown)
 bool fitHint();
 // how many haptic-worthy core events (a shape snapping, an angle snap) have happened; the host ticks once for
 //  each increase.  Counts whether or not haptics are enabled - that is the host's setting
@@ -268,10 +268,12 @@ void zoomFitWidth();
 // cfg MIN_ZOOM / MAX_ZOOM, which the zoom field clamps to
 float minZoom();
 float maxZoom();
-// ScribbleArea::zoomCenter about the view's centre, clamped to the range: the zoom button's drag (snap false
-//  while dragging, true at the end, as ugui snaps on release) and a typed percent (never snapped, so a
-//  deliberate 105% is not pulled to fit width)
+// ScribbleArea::zoomCenter about the view's centre, clamped to the range: the end of the zoom button's drag
+//  (snap true, as ugui snaps on release) and a typed percent (never snapped, so a deliberate 105% is not
+//  pulled to fit width).  Takes the fit hint down
 void setZoom(float zoom, bool snap);
+// the zoom button's drag, each step: setZoom(zoom, false) that keeps the fit hint up to date
+void dragZoom(float zoom);
 // the status bar's time range (ugui's clock button and label, MainWindow::timeRangeText): the active pane's
 //  selection's first and last stroke times, else its page's, plus page size and stroke counts when
 //  displayTimeRange is 2; 0 (empty) while displayTimeRange is 0 or there are no timestamps.  Mixed into
@@ -293,7 +295,8 @@ void closeSelectionPopup();
 //  selectPenWidth are the selection's width, and the setters below edit the selection (each its own undo
 //  step, as the ugui popup's controls)
 struct SelectionState {
-  bool hasInk;          // anything selected (an empty selection gesture only offers Screenshot)
+  bool hasInk;          // anything selected (an empty selection gesture offers Screenshot and Paste)
+  bool pasteIntoArea;   // an area marked with nothing in it, and something to paste there (actionTapPaste)
   bool inkStyle;        // the selection takes a color, width and line style (the toolbar is on it)
   bool image;           // one image selected: Edit Image
   bool smartScaleOn;    // Resize Handwriting on: Skip Lines shows
@@ -577,9 +580,16 @@ bool createNotebook(const char* name, const char* tagIds, bool coverOn, unsigned
     const char* layout);
 
 // --- the sidebar's lists (docs/agent/sidebar.md), of the active document ---
-// The outline: outlineCount() rebuilds the list (loading pages not yet loaded, once per document, as the
-//  ugui sidebar does) and the others read entry `idx` of it.  Levels are the displayed (normalized) ones.
+// The outline: outlineCount() rebuilds the list and the others read entry `idx` of it.  Levels are the displayed
+//  (normalized) ones.  It never loads a page (that blocked for seconds in a long notebook): entries of pages not
+//  read yet are missing until loadOutlineStep() has gone through them.
 int outlineCount();
+bool outlineComplete();             // every page's entry is known
+// reads pages not read yet for about budgetMs (at least one page), or nothing while the canvas is in use;
+//  true when all are known
+bool loadOutlineStep(int budgetMs);
+// the canvas is not being drawn on, scrolled or zoomed: a moment for work that would hold up a frame
+bool restingForIdleWork();
 int outlineTitle(int idx, char* out, int maxLen);
 int outlineLevel(int idx);
 int outlinePage(int idx);

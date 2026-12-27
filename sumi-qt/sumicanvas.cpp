@@ -224,6 +224,8 @@ SumiCanvas::SumiCanvas(QQuickItem* parent) : QQuickItem(parent)
   // the whole UI is re-read once the current page has stayed this long (syncFromCore, pageChanged)
   m_settleFrameTimer.setSingleShot(true);
   connect(&m_settleFrameTimer, &QTimer::timeout, this, &SumiCanvas::requestCanvasFrame);
+  m_outlineLoadTimer.setInterval(16);
+  connect(&m_outlineLoadTimer, &QTimer::timeout, this, &SumiCanvas::outlineLoadTick);
   m_pageSettleTimer.setSingleShot(true);
   m_pageSettleTimer.setInterval(250);
   connect(&m_pageSettleTimer, &QTimer::timeout, this, [this](){
@@ -1584,7 +1586,7 @@ void SumiCanvas::refreshSelection()
   if(!SumiHost::selectionState(&state))
     return;
   const QVariantMap selection{
-    {"hasInk", state.hasInk}, {"inkStyle", state.inkStyle}, {"image", state.image},
+    {"hasInk", state.hasInk}, {"pasteIntoArea", state.pasteIntoArea}, {"inkStyle", state.inkStyle}, {"image", state.image},
     {"smartScaleOn", state.smartScaleOn}, {"layerId", state.layerId}, {"layerCount", state.layerCount},
     {"color", colorFromArgb(state.color)}, {"dashStyle", state.dashStyle}};
   if(selection != m_selection) {
@@ -2580,9 +2582,55 @@ void SumiCanvas::setListsWanted(bool wanted)
   if(wanted == m_listsWanted)
     return;
   m_listsWanted = wanted;
+  QElapsedTimer listsTimer;
+  listsTimer.start();
   if(wanted)
     rebuildLists();
+  // SUMI_FRAME_STATS: what opening the sidebar costs before its first frame (docs/agent/qt-spike.md, "Pages view")
+  if(qtFrameStats.level > 0 && wanted)
+    std::fprintf(stderr, "QTSIDEBAR lists %.1f ms\n", listsTimer.nsecsElapsed()/1e6);
+  updateOutlineLoading();
   emit listsWantedChanged();
+}
+
+void SumiCanvas::setOutlineWanted(bool wanted)
+{
+  if(wanted == m_outlineWanted)
+    return;
+  m_outlineWanted = wanted;
+  updateOutlineLoading();
+  emit outlineWantedChanged();
+}
+
+bool SumiCanvas::restingForIdleWork() const { return !m_ready || SumiHost::restingForIdleWork(); }
+
+// also from rebuildLists(): another document may have pages to read
+void SumiCanvas::updateOutlineLoading()
+{
+  const bool loading = m_ready && m_listsWanted && m_outlineWanted && !SumiHost::outlineComplete();
+  if(loading == m_outlineLoading)
+    return;
+  m_outlineLoading = loading;
+  if(loading) {
+    m_outlineListedTimer.start();
+    m_outlineLoadTimer.start();
+  }
+  else
+    m_outlineLoadTimer.stop();
+  emit outlineLoadingChanged();
+}
+
+void SumiCanvas::outlineLoadTick()
+{
+  static constexpr int LOAD_BUDGET_MS = 8;
+  static constexpr int SHOW_FOUND_MS = 500;
+  if(!coreAvailable())
+    return;
+  const bool done = SumiHost::loadOutlineStep(LOAD_BUDGET_MS);
+  if(done || m_outlineListedTimer.elapsed() >= SHOW_FOUND_MS) {
+    m_outlineListedTimer.restart();
+    rebuildLists();  // ends the loading when it is done
+  }
 }
 
 void SumiCanvas::rebuildLists()
@@ -2619,6 +2667,7 @@ void SumiCanvas::rebuildLists()
     m_pages = pages;
     emit listsChanged();
   }
+  updateOutlineLoading();
 }
 
 int SumiCanvas::configInt(const QString& name, int fallback) const
@@ -2663,6 +2712,15 @@ void SumiCanvas::zoomFitWidth()
   if(!coreAvailable())
     return;
   SumiHost::zoomFitWidth();
+  syncFromCore();
+  requestFrame();
+}
+
+void SumiCanvas::dragZoom(qreal zoom)
+{
+  if(!coreAvailable())
+    return;
+  SumiHost::dragZoom(float(zoom));
   syncFromCore();
   requestFrame();
 }

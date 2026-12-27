@@ -1117,7 +1117,17 @@ void setZoom(float zoom, bool snap)
   ScribbleArea* area = activeArea();
   if(!area || !(zoom > 0))
     return;
+  area->updateFitHint(false);
   area->zoomCenter(std::min(std::max(zoom, minZoom()), maxZoom()), snap);
+}
+
+void dragZoom(float zoom)
+{
+  ScribbleArea* area = activeArea();
+  if(!area || !(zoom > 0))
+    return;
+  area->zoomCenter(std::min(std::max(zoom, minZoom()), maxZoom()), false);
+  area->updateFitHint(true);
 }
 
 static std::string activeTimeRange()
@@ -1191,6 +1201,7 @@ bool selectionState(SelectionState* out)
     return false;
   const Selection* sel = area->selection();
   out->hasInk = sel && !sel->strokes.empty();
+  out->pasteIntoArea = area->emptyAreaMarked() && app->clipboard && app->clipboard->count() > 0;
   out->inkStyle = out->hasInk && app->penToolbar->mode == PenToolbar::SELECTION_MODE;
   out->image = area->selectedImage() != NULL;
   out->smartScaleOn = area->smartScaleOn();
@@ -2490,8 +2501,51 @@ static std::vector<OutlineEntry> listedOutline;
 int outlineCount()
 {
   ScribbleDoc* doc = activeDoc();
-  listedOutline = doc ? doc->outline(true) : std::vector<OutlineEntry>();
+  listedOutline = doc ? doc->outline(false) : std::vector<OutlineEntry>();
   return int(listedOutline.size());
+}
+
+bool outlineComplete()
+{
+  ScribbleDoc* doc = activeDoc();
+  if(!doc)
+    return true;
+  for(const Page* page : doc->document->pages) {
+    if(page->loadStatus == Page::NOT_LOADED && !page->outlineRead)
+      return false;
+  }
+  return true;
+}
+
+bool restingForIdleWork()
+{
+  ScribbleArea* area = activeArea();
+  return !area || area->restingForIdleWork();
+}
+
+bool loadOutlineStep(int budgetMs)
+{
+  ScribbleDoc* doc = activeDoc();
+  ScribbleArea* area = activeArea();
+  if(!doc || !area)
+    return true;
+  if(!area->restingForIdleWork())
+    return false;
+  const Timestamp start = mSecSinceEpoch();
+  for(Page* page : doc->document->pages) {
+    if(page->loadStatus != Page::NOT_LOADED || page->outlineRead)
+      continue;
+    if(mSecSinceEpoch() - start >= budgetMs)
+      return false;
+    // unloaded again, as ScribbleArea::measurePages() does (nothing can refer to content loaded only just now),
+    //  so listing a long notebook does not keep all of it in memory.  A shared session keeps its pages
+    if(page->ensureLoaded(false) && !doc->scribbleSync && page->dirtyCount == 0) {
+      page->contentExtent();  // what measurePages() would load it for
+      page->unload();
+    }
+    page->outlineRead = true;  // a page that fails to load is not tried again
+  }
+  return true;
 }
 
 static const OutlineEntry* listedEntry(int idx)

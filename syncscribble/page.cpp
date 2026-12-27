@@ -750,6 +750,7 @@ bool Page::loadSVG(SvgDocument* doc)
   //  of that name, which usvg does support, so the parser could plausibly claim it as a presentation
   //  attribute.  The other page attributes above predate CSS support and are left as they are.
   outlineTitle = contentNode->getStringAttr("__outline", "");
+  outlineRead = true;
   outlineLevel = std::min(std::max(0,
       int(contentNode->getFloatAttr("__outlinelevel", atof(contentNode->getStringAttr("__outlinelevel", "0"))))),
       int(MAX_OUTLINE_LEVEL));

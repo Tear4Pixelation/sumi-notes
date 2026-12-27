@@ -313,6 +313,10 @@ public:
   // the Qt host draws its own selection popup where showSelToolbar would open ugui's (qthost.cpp)
   bool hostSelPopupOpen = false;
   bool hostSelPopupPasteOnly = false;
+  // a press on the canvas closes the tap-paste popup (or an empty marked area's bar); the tap that press turns into must not offer Paste again
+  //  (ScribbleArea::scheduleTapPaste), which ugui gets by consuming the press.  Per press: the next one resets it
+  bool hostPressClosedPaste = false;
+  void hostPressClosesPaste(const ScribbleArea* area);
   Point hostSelPopupPos;
   // the Qt Settings wrote a pref: what the Preferences dialog's OK does, at once (the ghost page for the
   //  default page size, a new libraryPath moving the documents), then the config is saved

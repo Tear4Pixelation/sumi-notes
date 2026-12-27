@@ -130,6 +130,7 @@ qt_add_qml_module(SumiQt
     qml/HistoryButton.qml
     qml/ModalDrawer.qml
     qml/Snackbar.qml
+    qml/FitHint.qml
     qml/Tooltips.qml
     qml/TooltipHover.qml
     qml/PlainTooltip.qml

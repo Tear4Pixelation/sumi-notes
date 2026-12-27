@@ -59,6 +59,8 @@ public:
   // by undo of either, and by sync, and would silently point at the wrong page whenever one of
   // those was missed.  Living on the page, an entry moves with its page for free.
   std::string outlineTitle;
+  // the outline entry above has been read from the file (or the attempt failed): stays set through unload()
+  bool outlineRead = false;
   int outlineLevel = 0;
   // Link anchor (docs/agent/links.md): a stable name for this page that a link targets as "#pg-...", so
   //  the link survives the page moving.  Cache of the __pageid attribute on contentNode, assigned on the

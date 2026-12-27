@@ -1,6 +1,9 @@
 #include "pageprovider.h"
 #include "qthost_api.h"
 
+#include <QElapsedTimer>
+#include <cstdio>
+
 // about the ugui Pages view's 8 MB of PNG bytes, as decoded pixels: a few hundred thumbnails of a sidebar cell
 static constexpr qint64 maxCacheBytes = 48 * 1024 * 1024;
 
@@ -68,8 +71,13 @@ QImage PageProvider::requestImage(const QString& id, QSize* size, const QSize& r
   if(!image.isNull())
     touch(key);
   else {
+    static const bool logTimes = qEnvironmentVariableIntValue("SUMI_FRAME_STATS") > 0;
+    QElapsedTimer renderTimer;
+    renderTimer.start();
     if(!SumiHost::renderPageThumbnail(uid, widthPx, copyThumbnail, &image))
       return QImage();
+    if(logTimes)
+      std::fprintf(stderr, "QTSIDEBAR thumbnail %u %.1f ms\n", uid, renderTimer.nsecsElapsed()/1e6);
     insert(uid, revision, widthPx, image);
   }
   if(size)

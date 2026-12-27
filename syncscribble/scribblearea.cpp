@@ -976,6 +976,14 @@ void ScribbleArea::scheduleFocusExpand()
   });
 }
 
+static constexpr int IDLE_WORK_REST_MS = 150;
+
+bool ScribbleArea::restingForIdleWork() const
+{
+  return currMode == MODE_NONE && !pinchZooming && flingV.x == 0 && flingV.y == 0
+      && mSecSinceEpoch() - lastActivity >= IDLE_WORK_REST_MS;
+}
+
 void ScribbleArea::scheduleMeasure()
 {
   if(!collapseActive() || !ScribbleApp::gui || !widget)
@@ -1112,6 +1120,11 @@ void ScribbleArea::invalidatePage(Page* p)
   // recent strokes are always on currPage since groupStrokes() is called in setPageNum()
   if(currPage == p)
     recentStrokes.clear();
+}
+
+bool ScribbleArea::emptyAreaMarked() const
+{
+  return !currSelection && !shotRegion.empty() && shotRegionPage >= 0 && shotRegionPage < numPages();
 }
 
 void ScribbleArea::clearShotRegion()
@@ -1400,7 +1413,9 @@ bool ScribbleArea::hostSelBarPlace(Point* globalPos, bool* exists)
   if(!pages)
     hostPageSelAnchor = Point(NAN, NAN);
   // a Paper Patch has its own panel (RegionPanel.qml) and never had the bar
-  *exists = (strokes && !selectedRegion()) || pages;
+  //  a selection gesture that caught nothing left its area: the bar offers what can be done with that
+  const bool emptyArea = !pages && emptyAreaMarked();
+  *exists = (strokes && !selectedRegion()) || pages || emptyArea;
   // being drawn, dragged, scaled or rotated: whatever a pen, mouse or drawing finger does to it.  A pan or pinch
   //  (SCRIBBLING_PAN, also a palm when touch pans) leaves the bar up, following the selection
   if(!*exists || scribbleInput->scribbling == ScribbleInput::SCRIBBLING_DRAW)
@@ -1410,6 +1425,10 @@ bool ScribbleArea::hostSelBarPlace(Point* globalPos, bool* exists)
     Rect b = currSelection->getBGBBox();
     pos = b.isValid() ? dimToScreen(Point(b.right, b.bottom) + getPageOrigin(currSelPageNum)) + hostSelBarOffset
         : screenRect.center();
+  }
+  else if(emptyArea) {
+    Rect b = shotRegion.getBBox();
+    pos = dimToScreen(Point(b.right, b.bottom) + getPageOrigin(shotRegionPage));
   }
   else
     pos = hostPageSelAnchor.isNaN() ? screenRect.center() : dimToScreen(hostPageSelAnchor);
@@ -3193,6 +3212,10 @@ void ScribbleArea::scheduleTapPaste(Point gpos)
 {
   if(!app->clipboard || app->clipboard->count() < 1 || placingTags())
     return;
+#if SUMI_QT_HOST
+  if(app->hostPressClosedPaste)
+    return;  // this tap dismissed the popup
+#endif
   tapPasteTime = scribbleInput->initPointerTime;
   tapPastePos = gpos;
   tapPasteTimer = ScribbleApp::gui->setTimer(TAP_PASTE_DELAY_MS, NULL, tapPasteTimer, [this]() {
@@ -3224,6 +3247,11 @@ void ScribbleArea::pasteAtTap()
   if(!app->clipboard || app->clipboard->count() < 1)
     return;
   Clipboard* clipboard = app->clipboard.get();
+  // the bar of an area marked with nothing in it: into the middle of that area, which has then done its job
+  if(emptyAreaMarked()) {
+    tapPastePos = shotRegion.getBBox().center() + getPageOrigin(shotRegionPage);
+    clearShotRegion();
+  }
   if(clipboard->content->firstChild()->hasClass("write-page")) {
     doPaste(clipboard, app->clipboardPage, app->clipboardFlags);  // whole pages have no point to go to
   }

@@ -1539,7 +1539,7 @@ void Application::hostPointer(int pane, int sdlType, long long touchId, unsigned
   // a press anywhere on the canvas closes a tap-paste popup, as an outside press closes ugui's (a selection's
   //  bar is not closed: it shows while the selection exists, qthost.cpp selectionPopup)
   if(sdlType == SDL_FINGERDOWN) {
-    ScribbleApp::app->hostSelPopupOpen = false;
+    ScribbleApp::app->hostPressClosesPaste(area);
     // a press in the other half of a split makes it the active one and still draws, as the ugui pane's
     //  container taking focus does (MainWindow::createScribbleAreaWidget, FOCUS_GAINED)
     if(area != ScribbleApp::app->activeArea())
@@ -1588,7 +1588,7 @@ void Application::hostTouch(int pane, int sdlType, long long fingerId, float x, 
     //  palm is fingers (Qt gives no contact size there, so palmThreshold cannot drop it): a palm contact
     //  landing beside one already resting, after the Pencil lifted, took the popup away before it was seen.
     if(touchPoints.empty() && !gui->multiTouchActive && !gui->penDown)
-      ScribbleApp::app->hostSelPopupOpen = false;
+      ScribbleApp::app->hostPressClosesPaste(area);
     // the first finger makes its pane the active one, as a mouse press does (hostPointer)
     if(touchPoints.empty() && area != ScribbleApp::app->activeArea())
       ScribbleApp::app->setActiveArea(area);

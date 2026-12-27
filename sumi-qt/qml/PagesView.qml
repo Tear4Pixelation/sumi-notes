@@ -9,8 +9,8 @@ import Sumi
 // The grid follows the current page: centered when the view is shown, followed when the page changes and
 //  its cell is not fully visible, but not within pageFollowPauseMs of a user scroll.
 // Thumbnails: image://page/ (PageProvider).  A GridView makes only the cells on screen and its cache
-//  buffer, and those get their thumbnail one per event loop turn (requestThumbnail), so opening a long
-//  document draws only the first screens, and never in one block.
+//  buffer.  Those get their thumbnail one per frame (requestThumbnail), and not before the view is on screen
+//  nor while the canvas is being used: a thumbnail is drawn on the GUI thread and holds everything up.
 Item {
     id: pagesView
 
@@ -49,7 +49,8 @@ Item {
         onMovementEnded: pagesView.lastUserScroll = Date.now()
     }
 
-    // --- thumbnails, one per turn: cells ask as they are made, visible ones first
+    // --- thumbnails, one per frame: cells ask as they are made, visible ones first
+    property double shownAt: 0
     property var pendingThumbnails: []
     function requestThumbnail(cell) {
         if (canvas.pageThumbnailCached(cell.page.uid, cell.page.revision, cell.thumbWidthPx)) {
@@ -66,14 +67,18 @@ Item {
     }
     Timer {
         id: thumbnailTimer
-        interval: 1
+        interval: Tokens.pageThumbnailPaceMs
         repeat: true
         onTriggered: {
+            if (Date.now() - pagesView.shownAt < Tokens.pageThumbnailDelayMs || !pagesView.canvas.restingForIdleWork())
+                return
             const cell = pagesView.pendingThumbnails.shift()
             if (cell)
                 cell.thumbWanted = true
             if (pagesView.pendingThumbnails.length === 0)
                 stop()
+            else
+                restart()   // from now: drawing takes longer than the interval, and an overdue timer fires at once
         }
     }
 
@@ -99,7 +104,12 @@ Item {
     }
     onCurrentIndexChanged: followCurrent()
     // shown (opened, the view picked, pinned or unpinned) or another document: centered
-    onActiveChanged: if (active) Qt.callLater(centerCurrent)
+    onActiveChanged: {
+        if (!active)
+            return
+        shownAt = Date.now()
+        Qt.callLater(centerCurrent)
+    }
     readonly property int documentTab: canvas.activeTab
     onDocumentTabChanged: Qt.callLater(centerCurrent)
     Timer {

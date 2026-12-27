@@ -88,6 +88,8 @@ public:
   //  dashed, until the selection is cleared - even when the gesture caught no ink
   bool hasShotRegion() const { return !shotRegion.empty(); }
   void clearShotRegion();
+  // a selection gesture that caught nothing: only its area is left, marked
+  bool emptyAreaMarked() const;
   void screenshotSelection();
   void captureScreenshot();
   void dirtyShotRegion();
@@ -143,6 +145,10 @@ public:
   void recentStrokeSelDone();
   void zoomCenter(Dim newZoom, bool snap = false);
   void zoomFitWidth();
+  // the "Fit" hint for a zoom drag outside the view (the Qt zoom button): on while ending it now would snap
+  void updateFitHint(bool zooming) { showFitHint(zooming && nearFitWidth()); }
+  // nothing going on that work on the GUI thread would hold up: no press, pinch or fling, nor one just now
+  bool restingForIdleWork() const;
 
   void setViewBox(const DocViewBox &vb);
   DocViewBox getViewBox() const;

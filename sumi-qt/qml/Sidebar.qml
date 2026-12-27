@@ -158,9 +158,9 @@ Item {
                     selected: sidebar.pinned
                     onClicked: sidebar.pinToggled()
                 }
-                // names the side it would move to (as the ugui sidebar's side toggle)
+                // an arrow to the side it would move to (user decision; ugui shows a docked-panel glyph)
                 IconButton {
-                    icon: sidebar.onLeft ? "ic_menu_sidebar_right" : "ic_menu_sidebar_left"
+                    icon: sidebar.onLeft ? "ic_menu_forward" : "ic_menu_back"
                     tooltip: sidebar.canvas.translate("Move Sidebar")
                     onClicked: sidebar.sideToggled()
                 }
@@ -396,7 +396,8 @@ Item {
             anchors.right: parent.right
             anchors.margins: Tokens.sectionHeaderPaddingStart
             wrapMode: Text.Wrap
-            text: sidebar.searchQuery !== "" ? qsTr("No matching entries.") : qsTr("No outline entries yet. + adds one for the current page.")
+            text: sidebar.canvas.outlineLoading ? qsTr("Reading the outline…")
+                : sidebar.searchQuery !== "" ? qsTr("No matching entries.") : qsTr("No outline entries yet. + adds one for the current page.")
             color: Tokens.rowSubtle
             font.family: Tokens.fontFamily
             font.pixelSize: Tokens.bodyMediumSize

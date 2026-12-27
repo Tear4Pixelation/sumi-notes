@@ -366,6 +366,8 @@ QtObject {
     readonly property int pageAutoScrollZone: 40      // a drag this near the grid's top or bottom scrolls it
     readonly property int pageAutoScrollStep: 10      // px per autoscroll tick
     readonly property int pageAutoScrollMs: 16
+    readonly property int pageThumbnailDelayMs: 260   // the Pages view opens before its first thumbnail is drawn (drawerOpenMs and a frame)
+    readonly property int pageThumbnailPaceMs: 16     // then one per frame
     readonly property int pageFollowPauseMs: 1500     // the grid follows the current page this long after a user scroll
     readonly property int pageSelectLabelWidth: 112   // the select bar's count, fixed so the buttons never slide
     readonly property color pageCellCurrent: currentContainer   // the cell of the page you are on
@@ -875,6 +877,11 @@ QtObject {
     readonly property color themeTileCurrent: currentContainer  // the document's theme: where you are
     readonly property color textOnThemeTileCurrent: textOnCurrent
     readonly property color themeTileRing: selectedContainer    // the theme picked: the active item
+
+    // --- the "Fit" hint over a pane being zoomed (FitHint.qml) ---
+    readonly property int fitHintHeight: 48
+    readonly property int fitHintPaddingH: 24
+    readonly property int fitHintTextSize: 18
 
     // --- snackbar ---
     readonly property int snackbarHeight: 48

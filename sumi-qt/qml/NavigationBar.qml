@@ -147,13 +147,13 @@ Row {
             onClicked: bar.canvas.zoomFitWidth()
             onSecondaryClicked: zoomReadout.startEditing()
             onDragStarted: dragStartZoom = bar.canvas.zoom
-            onDragged: dx => bar.canvas.setZoom(dragStartZoom * Math.pow(Tokens.zoomDragBase, Tokens.zoomDragRate * dx), false)
+            onDragged: dx => bar.canvas.dragZoom(dragStartZoom * Math.pow(Tokens.zoomDragBase, Tokens.zoomDragRate * dx))
             // ugui snaps on release (zoomCenter(getZoom(), true)): fit width when close to it
             onDragEnded: bar.canvas.setZoom(bar.canvas.zoom, true)
         }
         Readout {
             id: zoomReadout
-            // "Fit" while a pinch would snap to fit width on release (ugui's toast), via zoomChanged
+            // "Fit" while letting go would snap to fit width (with FitHint over the canvas), via zoomChanged
             text: bar.canvas.fitHint ? bar.canvas.translate("Fit") : bar.zoomPercent + "%"
             editText: String(bar.zoomPercent)
             widestText: "8888%"

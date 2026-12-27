@@ -390,6 +390,10 @@ centre.
   clears it, so after an undo the bar is gone - a tool switch out of Select Pages, Delete) hides it, because
   nothing else keeps it up. Select All, Select Similar, Invert and Select Pages from the keyboard now show it
   too (ugui opened no popup for them).
+  **An empty area has the bar as well** (user, Dec 2026): a selection gesture that caught nothing leaves its area
+  dashed (`emptyAreaMarked()`), and the bar stands at its bottom right with what makes sense there: Screenshot, and
+  Paste when there is something to paste (`SelectionState.pasteIntoArea`; lands in the middle of the area, which is
+  then cleared). A tap beside it only dismisses it, without offering the tap's Paste popup.
   - **Place**: `showSelToolbar` no longer opens anything for a selection; `hostSelBarAnchor` keeps its point as
     an offset from the selection's bottom right corner (screen px, for that `Selection*`), so the bar keeps the
     release-point placement but rides along with a pan, zoom or move. A selection made without it (Select All,
@@ -400,6 +404,8 @@ centre.
     `selectionPopupPos` NOTIFY) only when it moved, so a pan moves the bar without `uiChanged`.
   - The **tap-paste** popup (paste only, no selection) keeps the old bookkeeping: `hostSelPopupOpen` set by
     `showSelToolbar`, closed by the first canvas press (hostTouch / hostPointer) or `closeSelectionPopup`.
+    The tap that closes it does not offer Paste again (`hostPressClosedPaste`; ugui consumes that press, here it
+    still pans or double taps).
     `closeSelectionPopup` (the bar's buttons after a command) no longer hides a selection's bar: after Copy
     it stays while the selection does. The empty-gesture popup (Screenshot of an area, nothing selected) is
     still closed at once in the host, as before.
@@ -518,14 +524,16 @@ its `chip*` tokens): one control, as ugui had.
   canvas). Digits only; out of range is clamped, not refused (page 1..count; zoom to the cfg range, never
   snapped - ugui's typed zoom). Their width is fixed to the widest text ("88 / 88" for a two-digit count,
   "8888%"), so the buttons never slide (ui-floating-bar.md).
-- **Fit hint**: while a pinch would snap to fit width on release the zoom readout reads "Fit" (ugui's toast,
+- **Fit hint**: while a pinch, Ctrl+wheel or the zoom button's drag would snap to fit width on release, a "Fit" pill shows
+  in the middle of the pane (`FitHint.qml` in `SplitPanes`; the readout alone was not noticed, user 2026-12-27)
+  and the zoom readout reads "Fit" (ugui's toast,
   `ScribbleArea::nearFitWidth()` -> `ScribbleView::showFitHint()`, which now also stores `fitHintShown`;
   `SumiHost::fitHint()`). It rides `zoomChanged` (`SumiCanvas::fitHint`, announced when the percent or the hint
   changes) - nothing per pinch step in `uiStateHash`.
 - **Zoom button**: tap = Fit (`SumiCanvas::zoomFitWidth` -> `ScribbleArea::zoomFitWidth()`: fit width of the
   page at the view middle, what the snap and the Ctrl+wheel finish do, even with `continuousZoom`; the Reset
   Zoom action stays in the menus); a sideways drag zooms by `zoomDragBase ^ (zoomDragRate * dx)`
-  (ugui's 1.25 and 0.05) about the view centre, snapping on release (fit width when close: a drag from 100%
+  (ugui's 1.25 and 0.05) about the view centre (`dragZoom`, which updates the fit hint), snapping on release (fit width when close: a drag from 100%
   landed on 167%, the 1280 px window's fit); right click or long press opens the zoom readout's field (ugui:
   a popup with a percent field). `BarButton` grew `hasDrag` + `dragStarted`/`dragged(dx)`/`dragEnded`: past the
   drag threshold the press is a drag, and neither a click nor a long press (`preventStealing` keeps it when
@@ -533,11 +541,10 @@ its `chip*` tokens): one control, as ugui had.
 - **Keys while typing**: Backspace and Left/Right are the shortcuts for Previous View and Previous Page, but a
   focused `TextField` takes them first (ShortcutOverride) - verified: Backspace in the field edited it, the view
   did not move.
-- Hidden without a document (`pageCount` 0). The floating sidebar, opened on the left, covers it (drawn later);
-  a pinned one moves the canvas and the bar with it. **That is ugui's behaviour too**, checked side by side
-  (2026-12-09): ugui's floating panel is a child of `#main-container` over the canvas and covers the status
-  bar, whose right end peeks out past the panel exactly as the zoom segment does here. Kept as is; moving the
-  bar beside the panel (as `PageSelectBar` does) would be a change to both apps, not a port.
+- Hidden without a document (`pageCount` 0). The floating sidebar ends `sidebarFloatingGap` above it wherever the
+  two would overlap (`floatingSidebar.overNavigation` in `Main.qml`: on the left, or in a narrow window); a
+  pinned one moves the canvas and the bar with it. **Differs from ugui on purpose** (user decision 2026-12-27):
+  ugui's floating panel still covers its status bar.
 - **Time range**, the fourth segment (ugui's clock button and label): the first and last stroke times of the
   selection, else of the page (`ScribbleArea::updateUIState`), while `displayTimeRange` is on; 2 adds page size
   and stroke counts. Same code as ugui: the label's formatting moved into `MainWindow::timeRangeText(UIState*)`
@@ -1094,7 +1101,8 @@ Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline, layer table 
   elevated, below the toolbar row; a press elsewhere over the canvas closes it and still reaches the canvas.
   Open, pinned, side and view are the ugui sidebar's config keys (`sidebarVisible/Pinned/Left/View`).
 - Top row: Outline/Layers/Pages as a connected button group across the whole width (the tabs' look). The bottom row has pin and side at the start and close (an x) at the end
-  (user decisions). A section header
+  (user decisions). The side button is an arrow to the side it would move to (`ic_menu_forward`/`_back`), not ugui's
+  docked-panel glyph (user decision 2026-12-27). A section header
   with "+" (outline: an entry for the current page, or rename it if it has one; layers: a new layer).
 - **Rows are Hiki's tree rows**: split buttons, 40 high, 16 per level, the current entry/layer in
   `currentContainer`. Extras show on hover **and on the selected row** (Hiki's touch rule: a pen or
@@ -1121,6 +1129,14 @@ Hiki's sidebar (`hiki/docs/ui-sidebar.md`) over the core's outline, layer table 
   (flattened: no chevrons, nothing folded, like ugui's search), layers (by their shown name) and the Tabs view
   (reorder off while filtered). Closing it or switching view clears it. Not on Pages.
 - ugui has no merge-layers; nothing to port. Not yet: resizing the width.
+
+**Opening must not load the document.** The outline of a page is known only once the page is loaded, and the first
+open used to call `outline(true)`, whichever view was showing: 2.9 s frozen with 200 pages. Now `outline(false)`
+lists what is loaded, and only while the Outline view is up (`outlineWanted`) `outlineLoadTick()` loads the rest,
+8 ms per 16 ms timer tick and only while nothing is being drawn or scrolled (`restingForIdleWork()`); found entries
+appear every 500 ms, "Reading the outline…" stands there until it is done. Page thumbnails wait
+`Tokens.pageThumbnailDelayMs` for the opening animation, then come one at a time with a frame between. Measured
+(debug build, 200 pages, `SUMI_FRAME_STATS=2` prints `QTSIDEBAR`): lists 2853 -> 3 ms.
 
 ## Pages view (`PagesView.qml`, `PageThumbnail.qml`, `PageSelectBar.qml`, `PagesController.qml`)
 

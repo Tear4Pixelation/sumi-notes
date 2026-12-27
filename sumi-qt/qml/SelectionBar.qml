@@ -69,8 +69,11 @@ Item {
         id: row
         spacing: Tokens.segmentGap
 
+        // alone after a tap on empty space; beside Screenshot on an area marked with nothing in it
         ToolbarSegment {
-            visible: selectionBar.pasteOnly
+            id: pasteSegment
+            visible: selectionBar.pasteOnly || !!selectionBar.selection.pasteIntoArea
+            joinRight: tools.visible
             CommandButton { canvas: selectionBar.canvas; name: "actionTapPaste"; icon: "ic_menu_paste" }
         }
 
@@ -98,7 +101,7 @@ Item {
         ToolbarSegment {
             id: tools
             visible: !selectionBar.pasteOnly
-            joinLeft: clipboard.visible
+            joinLeft: clipboard.visible || pasteSegment.visible
             joinRight: style.visible
             joinBottom: optionsRow.visible
             // a toggle on the selection: the popup stays to show it
@@ -262,8 +265,8 @@ Item {
     ColorMenu { id: colorMenu; canvas: selectionBar.canvas }
     PenWidthMenu { id: widthMenu; canvas: selectionBar.canvas }
 
-    // Move to Layer: top layer first, as the sidebar; the layer already holding the whole selection is ticked
-    //  and disabled, a locked one shows its lock (moving there is allowed: it is how a locked layer is filled)
+    // Move to Layer: top layer first, as the sidebar; the layer already holding the whole selection is the
+    //  selected item, with a check (picking it only closes the menu), a locked one shows its lock (moving there is allowed: it is how a locked layer is filled)
     MenuPopup {
         id: layerMenu
         canvas: selectionBar.canvas
@@ -273,10 +276,11 @@ Item {
             const currentLayerId = selectionBar.selection.layerId
             groups = [layers.map(layer => ({
                 text: layer.name !== "" ? layer.name : qsTr("Layer"),
-                icon: layer.locked ? "ic_menu_lock" : "",
+                icon: layer.id === currentLayerId ? "check" : layer.locked ? "ic_menu_lock" : "",
                 checked: layer.id === currentLayerId,
-                enabled: layer.id !== currentLayerId,
                 onTriggered: () => {
+                    if (layer.id === currentLayerId)
+                        return
                     selectionBar.canvas.moveSelectionToLayer(layer.id)
                     selectionBar.canvas.closeSelectionPopup()
                 }
