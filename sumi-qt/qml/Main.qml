@@ -280,6 +280,7 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             y: Tokens.toolbarTopMargin
             compact: window.compact
+            covered: window.homeShown
             availableWidth: overCanvas.toolRowRoom
             fillWidth: window.compact ? overCanvas.toolRowRoom : 0
             compactUndoAnchor: navigationBar.undoButton

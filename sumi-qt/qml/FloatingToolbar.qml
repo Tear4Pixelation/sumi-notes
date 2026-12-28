@@ -254,6 +254,7 @@ Item {
     //  press on the page, dismisses it.  ugui's text, translated by the core: tap undoes, a press held then
     //  dragged sideways scrubs, up and down switches lanes - all true of the Qt Undo / Redo buttons too.
     //  On a phone it points at the navigation bar's Undo, above it (RichTooltip flips in the bottom half).
+    property bool covered: false          // the library is over the editor (Main.qml)
     property bool historyTipUsed: false   // shown this session (ugui: historyTipShown)
     // the History panel a phone's navigation bar opens (Main.qml); its opening takes the tip down too
     property HistoryPanel externalHistoryPanel: null
@@ -287,8 +288,9 @@ Item {
     RichTooltip {
         id: historyTip
         anchorItem: toolbar.compact && toolbar.compactUndoAnchor ? toolbar.compactUndoAnchor : undoButton
-        // the row's Help popup opens over the same place
-        suppressed: quickSettings.helpOpen
+        // the row's Help popup opens over the same place; the library covers the button, but not the overlay
+        //  the tip is in
+        suppressed: quickSettings.helpOpen || toolbar.covered
         // under the quick settings when they show, so the tip never covers them (not on a phone: Undo is at the bottom)
         anchorExtraHeight: toolbar.quickSettingsShown && toolbar.historyShown ? quickSettings.height + Tokens.segmentGap : 0
         placementKey: [toolbar.x, toolbar.y, toolbar.stackWidth, toolbar.parent ? toolbar.parent.width : 0,
