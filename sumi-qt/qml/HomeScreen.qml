@@ -27,6 +27,8 @@ Rectangle {
     property real safeInsetTop: 0
     property real safeInsetBottom: 0
     property real safeInsetLeft: 0
+    // the FAB and the select bar from the pane's bottom: the safe area counts toward the margin
+    readonly property real floatingBottomMargin: Math.max(Tokens.fabMargin, safeInsetBottom)
     readonly property real panePadding: compact ? Tokens.homePanePaddingCompact : Tokens.homePanePadding
     // two columns of cards on a 360 phone, which at the wide sizes got one
     readonly property real cardGap: compact ? Tokens.cardGapCompact : Tokens.cardGap
@@ -445,7 +447,9 @@ Rectangle {
             anchors.rightMargin: Tokens.sidebarPaddingH
             // in the drawer there is no top bar above it to keep the rows off the edge
             anchors.topMargin: home.compact ? Tokens.sidebarPaddingH : Tokens.sidebarPaddingTop
-            anchors.bottomMargin: Tokens.sidebarPaddingBottom
+            // clear of the home indicator, which counts toward the padding (the drawer adds the inset itself)
+            anchors.bottomMargin: home.compact ? Tokens.sidebarPaddingBottom
+                : Math.max(Tokens.sidebarPaddingBottom, home.safeInsetBottom)
 
             Column {
                 id: fixedRows
@@ -806,7 +810,7 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
             // the last row can scroll clear of the FAB or the select bar
-            contentHeight: groups.height + Tokens.fabSize + 2 * Tokens.fabMargin
+            contentHeight: groups.height + Tokens.fabSize + Tokens.fabMargin + home.floatingBottomMargin
             readonly property int count: home.shownDocs.length
             readonly property real cellsWidth: width - Tokens.cardRingWidth
             readonly property int columns: Math.max(1, Math.floor(cellsWidth / (home.cardMinWidth + home.cardGap)))
@@ -860,6 +864,7 @@ Rectangle {
     SplitFab {
         id: addButton
         parent: pane
+        bottomMargin: home.floatingBottomMargin
         // a mode swaps the controls: the select bar stands here while selecting
         visible: home.library !== null && !home.selectMode
         text: qsTr("New Notebook")
@@ -884,7 +889,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         // a phone: centred in the pane, which is barely wider than the bar
         anchors.rightMargin: home.compact ? Math.max(0, Math.floor((parent.width - width) / 2)) : Tokens.fabMargin
-        anchors.bottomMargin: Tokens.fabMargin
+        anchors.bottomMargin: home.floatingBottomMargin
         spacing: Tokens.segmentGap
 
         ToolbarSegment {

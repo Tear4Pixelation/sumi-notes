@@ -16,7 +16,7 @@ import Sumi
 //  - Shapes move on the DefaultEffects spring (shapeByInteraction).
 //  Colours and elevation are the FAB's (primary container, level 3), since it floats over the content.
 // Fills its parent (a press anywhere in it closes the menu); the button sits in the bottom right corner,
-//  Tokens.fabMargin in.
+//  Tokens.fabMargin in (bottomMargin from the bottom).
 Item {
     id: splitFab
 
@@ -24,6 +24,7 @@ Item {
     property string icon: ""
     property var menuItems: []    // FabMenuItems' items
     property bool menuOpen: false
+    property real bottomMargin: Tokens.fabMargin   // more where a safe area needs it
     readonly property Item anchorItem: buttons   // the two buttons, for a menu opened from an item (above them)
     signal clicked()
 
@@ -99,6 +100,7 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Tokens.fabMargin
+        anchors.bottomMargin: splitFab.bottomMargin
         width: leading.width + Tokens.splitFabGap + trailing.width
         height: Tokens.splitFabHeight
 

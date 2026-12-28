@@ -105,8 +105,9 @@ Window {
     // The window's safe area (Qt 6.9+ SafeArea; 0 on desktop): the status bar, a portrait iPhone's notch, the
     //  home indicator.  As in the ugui app (docs/agent/document-library.md, "Top inset") the top bar takes the top
     //  inset as padding above itself, its surface reaching under the status bar, and nothing below it takes any;
-    //  the bottom edge keeps the home indicator clear as the maximized window did before.  The iPadOS 26 window
-    //  controls are not part of it (iosplatform.mm): the top bar's leading padding adds them
+    //  the bottom edge keeps the home indicator clear as the maximized window did before, except for the
+    //  home screen and the pane beside a pinned sidebar, which go under it and pad their own controls.  The
+    //  iPadOS 26 window controls are not part of it (iosplatform.mm): the top bar's leading padding adds them
     Item {
         id: safeArea
         anchors.fill: parent
@@ -155,7 +156,8 @@ Window {
         visible: window.framed
         anchors.top: topBar.bottom
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: safeArea.marginBottom
+        // the home indicator counts toward the sidebar's own bottom padding, as in the library's rail
+        anchors.bottomMargin: Math.max(0, safeArea.marginBottom - Tokens.sidebarPaddingBottom)
         x: window.sidebarOnLeft ? 0 : window.width - width
         width: Tokens.sidebarWidth
         canvas: canvas
@@ -180,7 +182,8 @@ Window {
         // the pane: the sidebar's own padding is the gap on its side, paneMargin elsewhere
         anchors.leftMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.sidebarWidth : Tokens.paneMargin
         anchors.rightMargin: !window.framed ? 0 : window.sidebarOnLeft ? Tokens.paneMargin : Tokens.sidebarWidth
-        anchors.bottomMargin: (window.framed ? Tokens.paneMargin : 0) + safeArea.marginBottom
+        // framed, the pane goes under the home indicator like the library's: only what is on it keeps clear
+        anchors.bottomMargin: window.framed ? Tokens.paneMargin : safeArea.marginBottom
         canvasDark: Tokens.canvasDark
         canvasLight: Tokens.canvasLight
         collapseButton: Tokens.collapseButton
@@ -468,8 +471,9 @@ Window {
             availableWidth: parent.width - 2 * window.toolbarEdge
             x: window.compact ? Math.round((parent.width - width) / 2) : Tokens.toolbarMargin
             // minimal space below (Tokens.navigationBarBottomMargin): edge to edge the home indicator's safe
-            //  area below the canvas counts toward it; framed, it is measured inside the pane
-            y: parent.height - height - (window.framed ? Tokens.navigationBarBottomMargin
+            //  area below the canvas counts toward it; framed, it is measured inside the pane, clear of the indicator
+            y: parent.height - height - (window.framed
+                ? Math.max(Tokens.navigationBarBottomMargin, safeArea.marginBottom - Tokens.paneMargin)
                 : Math.max(0, Tokens.navigationBarBottomMargin - safeArea.marginBottom))
         }
         HistoryPanel {
@@ -560,8 +564,9 @@ Window {
         anchors.top: topBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
+        // down to the window's edge: it keeps its own controls clear of the home indicator, and the editor's
+        //  bars behind it would show below it otherwise
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: safeArea.marginBottom
         canvas: canvas
         textDialog: textDialog
         confirmDialog: confirmDialog

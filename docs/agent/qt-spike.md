@@ -500,7 +500,8 @@ The ugui status bar (`MainWindow::createScribbleAreaWidget`, bottom left) brough
 `ToolbarSegment`s, 2 apart, `toolbarMargin` from the canvas' left edge (centred on a phone), the same split
 as ugui's separators. Below it the gap is minimal, `navigationBarBottomMargin` (8; user decision 2026-12-18):
 edge to edge the home indicator's safe area counts toward it instead of adding to it (an iPhone's 34 is the
-whole gap, the bar sits right on the indicator's inset), with a pinned sidebar it is measured inside the pane.
+whole gap, the bar sits right on the indicator's inset), with a pinned sidebar it is measured inside the pane
+(more where the indicator needs it, `inset - paneMargin`).
 It used to be `toolbarEdge` (24, 8 on a phone) on top of the safe area, 44-52 on an iPad. It replaced the read-only page indicator chip (bottom right, `PageIndicator.qml`, deleted with
 its `chip*` tokens): one control, as ugui had.
 
@@ -2103,8 +2104,11 @@ a file of that name is on the default branch; a run uses the dispatched branch's
   light/dark style - `iosSetDarkAppearance` (`ios/iosplatform.mm`) sets `overrideUserInterfaceStyle` from the app
   theme. The UI pads itself with QML `SafeArea` (Qt 6.9+): the top bar takes the top inset as padding with its
   surface under the status bar, nothing below it takes any (as ugui, [document-library.md](document-library.md)
-  "Top inset"); the bottom inset (home indicator) keeps the canvas, home screen and pinned sidebar above it as the
-  old maximized window did. iPadOS 26 window controls are **not** in the safe area for an app built with the
+  "Top inset"); the bottom inset (home indicator) keeps the unframed canvas above it as the
+  old maximized window did. The home screen and the pane beside a pinned sidebar reach further (the pane ends
+  `paneMargin` above the window's edge; the bottom rows, FAB, select bar and navigation bar keep clear of the
+  indicator): stopping at the inset left a gap of inset + `paneMargin`, in which the hidden editor's navigation bar
+  cast its shadow over the library. iPadOS 26 window controls are **not** in the safe area for an app built with the
   iOS 26 SDK (only apps in compatibility mode get a top inset for them): `iosWindowControlsInsets` reads
   `UIViewLayoutRegion safeAreaLayoutRegionWithCornerAdaptation:` (horizontal and vertical) with
   `edgeInsetsForLayoutRegion:` on Qt's view, and the top bar adds the horizontal excess to its leading padding
